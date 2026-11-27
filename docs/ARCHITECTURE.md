@@ -68,7 +68,7 @@ graph TB
         Postgres[(PostgreSQL 16+ Primary & Replicas)]
         Redis[(Redis 7+ Cluster: Queues, Locks, Cache)]
         S3Bucket[(S3-Compatible Object Store: Artifacts/PDFs)]
-        AIProviders["External AI Gateway (Gemini 1.5 Pro / Claude / OpenAI)"]
+        AIProviders["External AI Gateway (Gemini / OpenAI / Claude / DeepSeek)"]
     end
 
     Clients --> CDN --> WAF --> APIGateway
@@ -318,7 +318,7 @@ sequenceDiagram
 
 ## 12. Document Processing Pipeline
 
-The ingestion pipeline handles messy bank statements (PDF, CSV, OFX, QBO) asynchronously.
+The ingestion pipeline handles bank statements in PDF, CSV, and Image/Screenshot formats (PNG, JPEG, WebP) asynchronously.
 
 ```mermaid
 sequenceDiagram
@@ -331,7 +331,7 @@ sequenceDiagram
     participant LLM as Visual / Parsing AI Model
     participant Pipeline as 17-Step Validation Pipeline
 
-    Client->>API: Upload Statement PDF/CSV
+    Client->>API: Upload Statement PDF / CSV / Image
     API->>S3: PutObject (Encrypted AES-256, isolated tenant path)
     API->>Queue: Enqueue Job: parse-statement (jobId: stmt-{id})
     API-->>Client: 202 Accepted (Statement ID, Status: PROCESSING)
@@ -352,7 +352,7 @@ sequenceDiagram
 
 ### 12.1 Multi-Bank Document Inspection & Layout Isolation Pipeline
 
-To ingest bank statements across diverse Malaysian and global financial institutions (e.g. Maybank, Maybank Islamic, CIMB, Public Bank, RHB, Hong Leong), the system processes incoming PDFs through a modular layout-aware architecture:
+To ingest bank statements across diverse Malaysian and global financial institutions (e.g. Maybank, Maybank Islamic, CIMB, Public Bank, RHB, Hong Leong, AmBank, Bank Islam), the system processes incoming PDFs through a modular layout-aware architecture (and routes uploaded PNG/JPEG/WebP statement photos/screenshots through [`ImageStatementParser`](file:///Users/mac/Desktop/projects/agentic_crm/src/modules/banking/parsers/image-statement.parser.ts) with magic-byte validation in [`image-validator.ts`](file:///Users/mac/Desktop/projects/agentic_crm/src/modules/banking/utils/image-validator.ts)):
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -524,7 +524,7 @@ graph TB
     subgraph AgentRuntime["Agent Reasoning Sandbox"]
         StateGraph["State Machine & Agent Loop"]
         PromptEngine["System Prompts & Context Builder"]
-        LLMGateway["Model Gateway (Gemini 1.5 Pro / Claude)"]
+        LLMGateway["Model Gateway (Gemini / OpenAI / Claude / DeepSeek)"]
     end
 
     subgraph ToolInterface["Controlled Tool Boundary (Least Privilege)"]

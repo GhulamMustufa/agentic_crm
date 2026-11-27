@@ -37,7 +37,7 @@ Large Language Models (AI) can hallucinate or make arithmetic errors. Because yo
 
 - The AI **proposes** ("I think this $1,420 charge is Cloudflare hosting").
 - The math code **validates** (Does Debits == Credits? Does the organization exist? Is the money positive?).
-- If the AI is unsure (confidence < 90%), it stops and sends an alert to the **Exception Resolution Center** for a human to click "Approve" or "Reject".
+- If the AI is unsure (confidence < 95%), it stops and sends an alert to the **Review & Approvals** center for a human to click **"Approve & Record"**, **"Split"**, **"Personal Draw"**, or **"Ignore / Unmatched"**.
 
 ---
 
@@ -46,29 +46,31 @@ Large Language Models (AI) can hallucinate or make arithmetic errors. Because yo
 Here is how a real user interacts with the platform step-by-step:
 
 ```
-[1. Register / Login]
+[1. Home (/) & Auth (/login, /register, /invite, /forgot-password)]
          │
          ▼
-[2. Executive Dashboard (/)] ───► See today's books status & AI activity
+[2. Executive Dashboard (/overview)] ───► See today's books status & AI activity
          │
-         ├───► [3. Banking Feed (/banking)] ──────► Upload bank statement PDF/CSV
-         │                                              │ AI extracts transactions
+         ├───► [3. Banking Feed (/banking)] ──────► Upload PDF, CSV, or Photo/Screenshot
+         │                                              │ AI/Adapter extracts transactions
          │                                              ▼
-         ├───► [4. Review & Approvals (/exceptions)] ◄─ If AI is unsure, human confirms
+         ├───► [4. Review & Approvals (/exceptions)] ◄─ Confirm, Split, or mark Personal Draw
          │
-         ├───► [5. Invoices & Bills (/invoices)] ──► Manage customer invoices & vendor bills
+         ├───► [5. Invoices & Bills (/invoices)] ──► Manage & email invoices and vendor bills
          │
          ├───► [6. Transactions (/transactions)] ──► View verified balanced records
          │
-         └───► [7. Reports (/reports)] ────────────► Live P&L, Balance Sheet & Trial Balance
+         ├───► [7. Reports (/reports)] ────────────► Live P&L, Balance Sheet & Trial Balance
+         │
+         └───► [8. Settings (/settings)] ──────────► Team invites & Fiscal Period Locking
 ```
 
-### Screen 1: Registration & Login (`/register`, `/login`)
+### Screen 1: Public Home (`/`), Registration, Login & Invitations
 
-- **What it does:** Allows a business owner to create an account, name their organization (e.g. _Acme Corp_), and set a secure password.
-- **Why it matters:** Enforces **Multi-Tenant Isolation**. This means Company A can _never_ see Company B's financial data. Every piece of data is stamped with an organization ID (`tenantId`).
+- **What it does:** Visitors see the public landing page (`/`) with a QuickBooks comparison and ROI calculator. Business owners can sign up (`/register`), log in (`/login`), reset forgotten passwords (`/forgot-password`, `/reset-password`), or accept a team invite (`/invite`).
+- **Why it matters:** Keeps each company's workspace strictly isolated. Company A can _never_ see Company B's financial data.
 
-### Screen 2: Executive Dashboard (`/`)
+### Screen 2: Executive Dashboard (`/overview`)
 
 - **What it does:** The morning overview for the CEO or CFO.
 - **What you see:**
@@ -81,28 +83,26 @@ Here is how a real user interacts with the platform step-by-step:
 
 - **What it does:** This is where raw financial documents enter the system.
 - **The Flow:**
-  1. The user drags and drops a monthly bank statement (PDF or CSV).
-  2. The AI background worker goes through 4 automatic stages:
-     - **Extracting:** Reads text and numbers from the PDF.
-     - **Classifying:** Resolves messy strings (e.g., `AMZN*MKTP US` -> _Amazon Web Services_).
-     - **Reconciling:** Matches the bank deduction to an existing unpaid vendor bill.
-     - **Complete:** Stamps the transaction into the double-entry books.
+  1. The user drags and drops a bank statement (**PDF**, **CSV**, or **Image/Screenshot** in PNG, JPEG, or WebP up to 15 MB).
+  2. Specialized bank readers (Maybank, CIMB, Public Bank, RHB, Hong Leong, AmBank, Bank Islam) or Vision AI extract rows and interpret bank-specific date formats.
+  3. The system verifies statement balance math (`Opening + Deposits - Withdrawals == Closing`), cleans vendor names (e.g., `AMZN*MKTP US` -> _Amazon_), matches open invoices (including gateway fee deductions, fuzzy typos, and multi-invoice lump-sum payments), and posts high-confidence matches (`>= 95%`) automatically.
 
 ### Screen 4: Review & Approvals (`/exceptions`)
 
-- **What it does:** The review desk for transactions needing quick confirmation. Whenever the AI is less than 90% certain of who was paid or which category applies, it stops and brings it here instead of guessing with your money.
-- **The 5 Types of Exceptions:**
+- **What it does:** The review desk for transactions needing quick confirmation. Whenever the AI is less than 95% certain, detects a balance mismatch, or sees dates inside a locked month, it pauses and brings the item here instead of guessing with your money.
+- **The 6 Types of Exceptions:**
   1. **Unrecognized Payee:** New vendor or unclear wire memo.
   2. **Invoice Mismatch:** Amount paid differs from the open invoice total.
   3. **Duplicate Entry:** The same statement or charge was detected twice.
   4. **Missing Receipt:** Card swipe missing tax receipt proof.
-  5. **File Issue:** Blurry, corrupted, or password-protected PDF.
-- **The User Actions:** The user reviews the AI suggestion and clicks **"Approve & Record"** (adds directly to books), **"Ignore / Unmatched"** (discards duplicate or leaves untouched), or **"Decide Later"**.
+  5. **File or Image Issue:** Blurry, corrupted, password-protected, or non-statement file/photo.
+  6. **Locked Period Attempt:** Backdated transactions falling inside a closed accounting month.
+- **The User Actions:** Review the AI suggestion (grouped by payee) and click **"Approve & Record"**, **"Split"** (divide across multiple categories), **"Personal Draw"** (tag personal card spend to Owner Draw `3020`), **"Ignore / Unmatched"**, or **"Decide Later"**.
 - **Deep-Dive Documentation:** See [`ACCOUNTING_CONCEPTS_AND_EXCEPTIONS.md`](./ACCOUNTING_CONCEPTS_AND_EXCEPTIONS.md) for the complete guide.
 
 ### Screen 5: Invoices & Bills (`/invoices`)
 
-- **What it does:** Tracks money coming in from clients (Accounts Receivable / Money In) and bills owed to suppliers (Accounts Payable / Money Out).
+- **What it does:** Tracks money coming in from clients (Accounts Receivable / Money In) and bills owed to suppliers (Accounts Payable / Money Out), with 1-click email dispatching to customers.
 - **What you see:**
   - List of customer invoices and vendor bills.
   - Status badges: `Paid`, `Awaiting Payment`, `Overdue`, `Draft`.
@@ -123,6 +123,10 @@ Here is how a real user interacts with the platform step-by-step:
   3. **Trial Balance:** Account-by-account invariant proof.
   4. **AI Financial Commentary:** Plain-English summary explaining cash runway and burn rate.
 
+### Screen 8: Settings & Period Locking (`/settings`)
+
+- **What it does:** Manage team member invitations, organization currency/fiscal year settings, and lock closed accounting months (`OPEN`, `CLOSED`, `LOCKED`) so historical records cannot be accidentally altered.
+
 ---
 
 ## 3. Technology Stack & Why Each Tool Was Chosen
@@ -138,8 +142,8 @@ We chose modern, battle-tested tools to ensure enterprise reliability and ease o
 | **TailwindCSS**           | Styling Framework              | Allows rapid, beautiful UI styling with consistent colors, dark mode support, and clean spacing.                                                |
 | **Prisma ORM**            | Database Toolkit               | Acts as the translator between TypeScript and SQL. Makes database queries safe, readable, and type-checked.                                     |
 | **Neon PostgreSQL**       | Cloud SQL Database             | The gold-standard relational database for financial records. Guarantees ACID compliance (transactions never partially fail).                    |
-| **Vitest & Supertest**    | Backend Test Runners           | Runs 128 automated tests in 10 seconds to verify every single math calculation and security gate.                                               |
-| **Playwright**            | Browser Automation Tester      | A robot that opens a real browser, clicks buttons, types text, and ensures the screens work for real users.                                     |
+| **Vitest & Supertest**    | Backend Test Runners           | Runs 314 automated tests across 49 test files in seconds to verify math calculations, parsers, and security gates.                              |
+| **Playwright**            | Browser Automation Tester      | Opens a real browser, clicks buttons, and verifies 6 end-to-end user flows work for real users.                                                 |
 | **Husky & Lint-Staged**   | Git Pre-commit Police          | Prevents broken code, ugly formatting, or bad commit messages from ever being pushed to GitHub.                                                 |
 
 ---
@@ -181,14 +185,16 @@ agentic_crm/
 │   ├── package.json             # Frontend dependencies and scripts
 │   ├── src/
 │   │   ├── app/                 # Next.js App Router (The Pages)
-│   │   │   ├── (auth)/          # Login, Register, Setup pages
+│   │   │   ├── page.tsx         # Public landing page, ROI calculator & comparison (/)
+│   │   │   ├── (auth)/          # Login, Register, Setup, Invite, Forgot/Reset Password
 │   │   │   └── (dashboard)/     # Main app layout with sidebar navigation
-│   │   │       ├── page.tsx     # Overview dashboard (/)
+│   │   │       ├── overview/    # Executive dashboard (/overview)
 │   │   │       ├── banking/     # Bank statement upload page (/banking)
 │   │   │       ├── exceptions/  # AI Exception Center page (/exceptions)
 │   │   │       ├── invoices/    # Invoices & Bills page (/invoices)
 │   │   │       ├── transactions/# General ledger transactions page (/transactions)
-│   │   │       └── reports/     # Financial statements P&L & Balance Sheet (/reports)
+│   │   │       ├── reports/     # Financial statements P&L & Balance Sheet (/reports)
+│   │   │       └── settings/    # Team invites & Period Locking (/settings)
 │   │   │
 │   │   ├── components/ui/       # Reusable UI widgets (Button, Card, Table, Badge, Input)
 │   │   └── lib/                 # Frontend helpers (API client, currency formatting)
@@ -223,7 +229,7 @@ Here is an example of what happens when a user performs an action:
       │  Generates JWT Access Token & Refresh Token, records an Audit Log entry
       ▼
 [User Browser]
-      │  Stores token in session and redirects to Dashboard (/)
+      │  Stores session token and redirects to Dashboard (/overview)
 ```
 
 ---
@@ -254,31 +260,30 @@ To run all automated quality tests:
 
 ```bash
 npm run typecheck       # Checks for TypeScript errors
-npm test                # Runs all 128 backend unit & integration tests
-npm run frontend:test   # Runs 5 Playwright automated browser E2E tests
+npm test                # Runs all 314 backend unit & integration tests (49 files)
+npm run frontend:test   # Runs 6 Playwright automated browser E2E test suites
 ```
 
 ---
 
 ## 7. What is Done vs. What Can Be Built in the Future
 
-### Currently Completed (Phases 1, 2, 3)
+### Currently Completed
 
-- [x] **Multi-Tenant Foundation:** Safe company onboarding, JWT auth, role-based permissions.
-- [x] **Double-Entry General Ledger:** Immutable accounts, debits/credits balance invariant.
-- [x] **Customer Invoicing & Vendor Bills:** AR/AP flows with FIFO inventory depletion.
-- [x] **Banking Statement Pipeline:** Ingestion, automated entity matching, and rule checks.
-- [x] **AI Exception Center:** Human-in-the-loop review for ambiguous transactions.
+- [x] **Multi-Tenant Foundation & Auth:** Company onboarding, JWT auth, team invitations, password recovery, and role-based permissions.
+- [x] **Double-Entry General Ledger:** Immutable accounts, debits/credits balance checks, and fiscal period locking.
+- [x] **Customer Invoicing & Vendor Bills:** AR/AP flows, email dispatching, and FIFO inventory depletion.
+- [x] **Multi-Format Banking Pipeline:** PDF, CSV, and Vision AI image/screenshot ingestion, bank-aware date parsing, and balance checksum validation.
+- [x] **Smart Reconciliation & Exception Center:** Fuzzy matching, gateway fee splitting (`6030`), multi-invoice batch matching, split transactions, and personal draw tagging (`3020`).
 - [x] **Deterministic Payroll:** Gross-to-net salary withholding formulas and ledger posting.
-- [x] **Real-time Financial Reporting:** P&L, Balance Sheet, Trial Balance.
-- [x] **Full Frontend UI:** Responsive dashboard, banking upload, invoices, transactions, reports.
-- [x] **Automated Testing Suite:** 20 test files, 128 backend tests, 5 Playwright browser tests.
+- [x] **Real-Time Financial Reporting:** P&L, Balance Sheet, Trial Balance.
+- [x] **Full Frontend UI & Marketing Home:** Public landing page (`/`), dashboard (`/overview`), banking upload, invoices, transactions, reports, and settings.
+- [x] **Automated Testing Suite:** 49 backend test files (314 tests) and 6 Playwright browser test suites.
 - [x] **CI/CD Pipeline:** GitHub Actions workflow with parallel test validation.
 
-### Future Roadmap (Ideas for Phase 4 & Beyond)
+### Future Roadmap (Ideas for Next Phases)
 
-1. **Live Bank Feed Integrations:** Connect to Plaid or Stripe Financial Connections to pull bank transactions automatically in real-time without uploading PDFs.
-2. **Real LLM Providers:** Plug in Google Gemini 2.5 Pro or Claude 3.7 to analyze complex receipts and generate natural-language financial recommendations.
-3. **Notification Bots:** Send Slack or WhatsApp alerts to the founder whenever an invoice is paid or an exception needs review.
-4. **Multi-Currency Support:** Support international transactions with automatic FX rate conversions and foreign exchange gain/loss ledger accounts.
-5. **PDF Invoice Generator:** Generate downloadable PDF invoices with custom company logos for customers.
+1. **Live Bank Feed Integrations:** Connect to Plaid or open-banking APIs to pull bank transactions automatically without uploading files.
+2. **Notification Bots:** Send Slack or WhatsApp alerts to the founder whenever an invoice is paid or an exception needs review.
+3. **Multi-Currency Support:** Support international transactions with automatic FX rate conversions and foreign exchange gain/loss ledger accounts.
+4. **PDF Invoice Generator:** Generate downloadable PDF invoices with custom company logos for customers.

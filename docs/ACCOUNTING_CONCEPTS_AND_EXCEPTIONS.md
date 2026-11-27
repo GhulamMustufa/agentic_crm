@@ -99,7 +99,7 @@ In this system, an **Exception is NOT a software bug or crash**.
 It is an **intentional safety checkpoint**:
 
 > **The Rule of Financial Safety:**  
-> If the AI bookkeeping assistant is less than **90% confident** about who a payment went to or which tax category it belongs in, it **refuses to guess blindly with your company's money**.  
+> If the AI bookkeeping assistant is less than **95% confident** about who a payment went to or which tax category it belongs in, it **refuses to guess blindly with your company's money**.  
 > Instead, it stops, drafts a suggestion, and brings it to the **Review & Approvals** screen for your quick confirmation.
 
 ---
@@ -183,7 +183,7 @@ _(System Codes: `MISSING_RECEIPT`, `MISSING_FIELDS`, `MISSING_INFORMATION`)_
 _(System Codes: `MALFORMED_PDF`, `INVALID_FILE_FORMAT`, `EXTRACTION_UNCERTAIN`, `BALANCE_MISMATCH`)_
 
 - **What happened:**
-  - The uploaded statement (PDF, CSV, or Image photo/screenshot) was corrupted, password-protected, or had unreadable magic bytes.
+  - The uploaded statement (PDF, CSV, or Image photo/screenshot in PNG, JPEG, or WebP) was corrupted, password-protected, or not a valid file format.
   - An uploaded image was **blurry or cut off**, causing the AI model to misread a smudged digit.
   - The starting balance plus all deposits and withdrawals doesn't equal the ending balance printed on the bank statement.
   - An image uploaded was not an authentic bank statement (e.g. personal selfie, dining receipt, or pet photo).

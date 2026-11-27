@@ -58,16 +58,16 @@ Growing companies migrate from QuickBooks and Xero because legacy tools create 7
 
 To guarantee complete financial accuracy and eliminate any risk of AI hallucinations affecting money, the system is strictly divided into two distinct zones:
 
-| Feature / Responsibility | AI Assistant Zone (Advisory & Extraction)                                                                                                                                                                                                                                | Deterministic Math Engine (100% Strict Rules)                                                                                                                                                                                                                                                                                           |
-| :----------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Role & Authority**     | **Advisory only — proposes suggestions**                                                                                                                                                                                                                                 | **Absolute authority — enforces financial truth**                                                                                                                                                                                                                                                                                       |
-| **What it handles**      | &bull; Reading messy PDF & CSV bank statements<br>&bull; Figuring out who was paid from raw bank memos<br>&bull; Suggesting expense and revenue categories<br>&bull; Matching incoming wires to open invoices<br>&bull; Writing plain-English summaries and explanations | &bull; Checking that Total Debits equal Total Credits ($\sum Dr = \sum Cr$)<br>&bull; Calculating real bank and account balances down to the cent<br>&bull; Gross-to-net salary withholding and tax formulas<br>&bull; Locking closed tax years and accounting periods<br>&bull; Enforcing multi-tenant company privacy & access rights |
+| Feature / Responsibility | AI Assistant Zone (Advisory & Extraction)                                                                                                                                                                                                                                                                                     | Deterministic Math Engine (100% Strict Rules)                                                                                                                                                                                                                                                                                           |
+| :----------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Role & Authority**     | **Advisory only — proposes suggestions**                                                                                                                                                                                                                                                                                      | **Absolute authority — enforces financial truth**                                                                                                                                                                                                                                                                                       |
+| **What it handles**      | &bull; Reading messy PDF, CSV, and Image/Screenshot bank statements<br>&bull; Figuring out who was paid from raw bank memos<br>&bull; Suggesting expense and revenue categories<br>&bull; Matching incoming wires to open invoices (fuzzy, gateway-fee, and batch)<br>&bull; Writing plain-English summaries and explanations | &bull; Checking that Total Debits equal Total Credits ($\sum Dr = \sum Cr$)<br>&bull; Calculating real bank and account balances down to the cent<br>&bull; Gross-to-net salary withholding and tax formulas<br>&bull; Locking closed tax years and accounting periods<br>&bull; Enforcing multi-tenant company privacy & access rights |
 
 ### 2.2 When the AI Asks for Human Confirmation (The 5 Safety Checkpoints)
 
 The system works autonomously until it encounters one of five safety checkpoints, at which point it halts and routes the item to the **Review & Approvals** center:
 
-1. **Low Confidence ($< 90\%$):** If the AI is uncertain about who was paid or which expense category applies.
+1. **Low Confidence ($< 95\%$):** If the AI is uncertain about who was paid or which expense category applies.
 2. **High-Value Payments:** Company policies that require human sign-off for large transactions (e.g. transfers over $5,000).
 3. **Official Company Actions:** Releasing payroll funds, issuing customer refund credits, or closing a fiscal period.
 4. **Missing Information:** Incomplete receipt data, unmatched bank lines, or ambiguous terms.
@@ -109,10 +109,10 @@ The system works autonomously until it encounters one of five safety checkpoints
 
 ## 4. Initial Core Workflow: Bank Statement Processing Pipeline
 
-The benchmark workflow of the Phase 1 AI Accountant is the autonomous ingestion and processing of bank statements (PDF or CSV). The pipeline follows a strict 17-step deterministic-agentic sequence:
+The benchmark workflow of the Phase 1 AI Accountant is the autonomous ingestion and processing of bank statements (PDF, CSV, or PNG/JPEG/WebP screenshots). The pipeline follows a strict 17-step deterministic-agentic sequence:
 
 ```
-[Bank Statement PDF/CSV Upload]
+[Bank Statement PDF / CSV / Image Upload]
                │
                ▼
 ┌──────────────────────────────┐
@@ -187,8 +187,8 @@ The benchmark workflow of the Phase 1 AI Accountant is the autonomous ingestion 
 ### Detailed Pipeline Stages
 
 1. **Extraction (AI-Assisted):**
-   - Ingests native PDF, scanned image PDF, or CSV/OFX/QBO files.
-   - Employs structured document parsing to extract statement metadata (institution, account identifier, opening balance, closing balance, statement period) and raw transaction rows.
+   - Ingests native PDF, CSV, and bank statement images/screenshots (`.png`, `.jpg`, `.webp` up to 15 MB) with bank-aware regional date parsing (`DD/MM` vs `MM/DD`).
+   - Employs structured document and Vision AI parsing to extract statement metadata (institution, account identifier, opening balance, closing balance, statement period), verify image authenticity/readability, and extract raw transaction rows.
 2. **Validation (Deterministic):**
    - Enforces statement-level mathematical integrity: $\text{Opening Balance} + \sum(\text{Credits}) - \sum(\text{Debits}) == \text{Closing Balance}$.
    - Validates date formats and numeric validity. If totals do not balance, the file is routed directly to the Exception Center as an extraction validation failure.
@@ -297,7 +297,7 @@ The benchmark workflow of the Phase 1 AI Accountant is the autonomous ingestion 
 #### Module 4: Banking, Statements & Ingestion
 
 - Bank account registry (checking, savings, credit cards, merchant processors like Stripe).
-- File upload pipeline accepting CSV, OFX, and PDF statements.
+- File upload pipeline accepting PDF, CSV, and image/screenshot statements (PNG, JPEG, WebP).
 - Extracted line viewer with raw string retention, normalized text, and status tags (`Pending`, `Reconciled`, `Exception`, `Duplicate`).
 
 #### Module 5: Transactions & Reconciliations

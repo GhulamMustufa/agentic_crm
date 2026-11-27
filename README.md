@@ -1,6 +1,6 @@
 # Agentic Business OS
 
-> Autonomous multi-tenant Agentic Business OS featuring deterministic double-entry accounting, AI exception orchestration, and immutable audit trails.
+> An AI-assisted accounting and back-office platform that reads your bank statements, matches payments to invoices, and keeps your financial books balanced automatically.
 
 [![CI](https://github.com/GhulamMustufa/agentic_crm/actions/workflows/ci.yml/badge.svg)](https://github.com/GhulamMustufa/agentic_crm/actions/workflows/ci.yml)
 [![Node.js](https://img.shields.io/badge/Node.js-20.x-green.svg)](https://nodejs.org/)
@@ -9,165 +9,134 @@
 
 ---
 
-## Overview
+## What Is Agentic Business OS?
 
-Agentic Business OS is an enterprise-grade multi-tenant SaaS designed to automate core business operations through deterministic software engines and controlled AI agents. Unlike simple chat assistants, this system executes concrete business workflows with zero direct LLM manipulation of authoritative financial records.
+Managing business finances usually means spending hours uploading bank statements, typing in bills, matching customer payments, and fixing small mistakes. **Agentic Business OS** does that busywork for you in the background while keeping strict math rules in charge.
 
-### Core Architecture Directives
+### How It Keeps Your Money Safe
 
-1. **Deterministic Authority:** Double-entry general ledger, account balances, monetary arithmetic, and access controls are 100% deterministic and computed on the server.
-2. **AI as Untrusted Advisory:** AI output is treated as advisory and staged for human/rules-based approval before ledger mutations occur ([ADR-0004](docs/adr/ADR-0004-ai-agent-staging-and-zero-direct-ledger-mutation.md)).
-3. **Multi-Tenant Isolation:** Tenant boundary is strictly enforced via database partitioning, row-level security, and Node.js `AsyncLocalStorage` session context.
-4. **Zero Secrets in Source:** Rigorous boundary validation, structured JSON logging with recursive PII/token redaction, and strict `.gitignore` safeguards.
-
----
-
-## Phase 0: Implemented Foundation
-
-- **Modular Monolith Core:** NestJS modular architecture with explicit layer boundaries ([ADR-0002](docs/adr/ADR-0002-modular-monolith-architecture.md)).
-- **Identity & Authentication:** Dual JWT token model (15-min access token + rotating 7-day refresh token with SHA-256 session tracking).
-- **Multi-Tenancy & RBAC:** Organization creation, slug collision safety, automated `OWNER` assignment, and granular tenant membership role checks.
-- **Cryptographic Audit Trail:** SHA-256 hash-chained immutable audit log with genesis hash chaining and tamper detection.
-- **Storage Abstraction:** Pluggable object storage (`LocalStorageDriver` & `S3StorageDriver`) with presigned URL capabilities.
-- **Background Jobs:** Worker queue contracts with exponential backoff and dead-letter routing aligned with Transactional Outbox pattern ([ADR-0003](docs/adr/ADR-0003-transactional-outbox-and-bullmq.md)).
-- **AI Gateway:** Provider abstraction layer with structured JSON schema output validation and latency simulation.
-- **Feature Flags:** Environment defaults and per-tenant dynamic overrides.
-- **Database & Migrations:** PostgreSQL 16+ relational schema with foreign key integrity and check constraints.
-- **CI/CD Pipeline:** Automated GitHub Actions quality gate enforcing linting, typechecking, tests, format, and production builds.
+1. **The AI Suggests, the Math Decides:** AI reads your statements and suggests categories or invoice matches, but it can **never** directly change your ledger or balances. Every entry is checked by strict, predictable math code first (Debits must always equal Credits).
+2. **Human Review When Unsure:** If the AI is less than **95% sure**, or if something looks unusual (a blurry photo, a duplicate, a balance mismatch, or a locked month), it pauses and puts the item in your **Review & Approvals** inbox so you can confirm it in one click.
+3. **Company Data Stays Separate:** Each business workspace is strictly isolated so one company can never see another company's users, invoices, or bank records.
+4. **Full History & Audit Trail:** Every upload, AI suggestion, approval, and change is permanently logged so nothing is ever silently altered.
 
 ---
 
-## Phase 1: Accounting Core & Financial Engine
+## System Flow & Architecture
 
-- **Chart of Accounts (COA):** Hierarchical 4-digit standard account codes (Assets 1000s, Liabilities 2000s, Equity 3000s, Revenue 4000s, Expenses 5000s) with system-locked control accounts (AR 1200, AP 2010, Retained Earnings 3999).
-- **Fiscal Years & Accounting Periods:** 12-month calendar periods with strict status locking (`OPEN`, `CLOSED`, `LOCKED`). Mutations to closed periods are strictly prevented.
-- **Double-Entry Journal Entries:** Immutable posting with strict invariant enforcement ($\sum \text{Debits} == \sum \text{Credits} > 0$). Negative lines and zero-balance entries are rejected at schema and domain boundaries.
-- **Account Balances & Rollups:** Real-time period closing balances computed deterministically based on normal balance rules (Debit-normal for Assets/Expenses, Credit-normal for Liabilities/Equity/Revenue).
-- **Financial Statements:**
-  - **Trial Balance:** Full period balance listing with debit/credit balance verification (`isBalanced: true`).
-  - **Profit & Loss (Income Statement):** Period revenue minus operating expenses = Net Income.
-  - **Balance Sheet:** Real-time Assets = Liabilities + Equity (including current period Net Income flow into Retained Earnings).
-- **Counterparties Directory:** Unified Customers and Vendors directory with normalized name matching to prevent duplicates.
-- **Invoicing & Accounts Receivable (AR):** Sales invoices with deterministic line item computation (quantity $\times$ integer cents), sales tax calculation, and automated posting of balanced AR journal entries.
-- **Vendor Bills & Accounts Payable (AP):** Expense bill tracking, AP journal entry posting, and payment terms tracking.
-- **Payments & Multi-Invoice Allocations:** Inbound customer receipts (Dr Cash, Cr AR) and outbound vendor disbursements (Dr AP, Cr Cash) with partial payment handling and allocation bounds validation.
-- **Voiding & Correction Workflows:** Invoices cannot be modified once posted. Voiding posted invoices deterministically posts an inverted reversing journal entry (`REV-...`) with full audit provenance.
+### High-Level Architecture
 
----
+```mermaid
+flowchart LR
+    User["Business Owner / Bookkeeper"] --> Web["Web App (Next.js)"]
+    Web -->|"REST API (Port 4000)"| API["Backend Server (NestJS)"]
 
-## Phase 2: Banking Ingestion, Multi-Bank Parsers & Reconciliation
+    subgraph Core["Backend Modules"]
+        Auth["Login, Team Invites & Permissions"]
+        Bank["Bank Statement Reader (PDF, CSV, Images)"]
+        AI["AI Accountant (Advisory Suggestions)"]
+        Math["Strict Math & Ledger Engine"]
+        Inv["Invoices, Bills & Email Sending"]
+        Ops["Payroll & Inventory"]
+        Review["Review & Approvals Inbox"]
+    end
 
-- **Multi-Bank Ingestion:** Native text and layout parsers for major US and international financial institutions (Chase, Silicon Valley Bank, Mercury, Maybank, ICBC).
-- **Deterministic Checksum Validation:** Verifies statement running balance arithmetic before any transaction enters the database ($\text{Opening Balance} + \text{Credits} - \text{Debits} == \text{Closing Balance}$).
-- **Transaction Line Hashing:** SHA-256 payload hashing prevents duplicate line insertions across overlapping bank statements.
-- **AI Payee Cleaner & Entity Resolution:** Normalizes raw bank strings (e.g. `AMZN MKTP US*2K` $\to$ Amazon Marketplace) into clean counterparty entities.
-- **Automated Settlement & Reconciliation:** High-confidence transactions ($\ge 95\%$) automatically match open invoices and post balanced ledger entries.
-- **Exception Center:** Real-time triage interface for ambiguous transactions, unmapped payees, and discrepancy resolution with bulk cluster actions.
+    API --> Core
+    Bank --> AI
+    AI -->|"Confidence >= 95%"| Math
+    AI -->|"Needs Human Check"| Review
+    Review -->|"User Approves / Splits"| Math
 
----
+    Math --> DB[("PostgreSQL Database")]
+    Bank --> Files["File Storage (Local or S3)"]
+    Inv --> Email["Email Service (Resend)"]
+    AI --> LLM["AI Providers (Gemini, OpenAI, Claude, DeepSeek)"]
+```
 
-## Phase 3: Financial Reporting & Executive Dashboards
-
-- **Trial Balance:** Interactive statement verifying debit/credit equilibrium across all active accounts with period filtering.
-- **Profit & Loss (Income Statement):** Real-time revenue vs. expense breakdown calculating Net Operating Income.
-- **Balance Sheet:** Verifies the fundamental accounting equation ($\text{Assets} == \text{Liabilities} + \text{Equity}$).
-- **Interactive Drill-Downs:** 1-click drill-down from reporting line items to source journal entries and bank transactions.
-
----
-
-## Phase 4: Modern Dimmed Slate Theme, Resend Email & Onboarding
-
-- **Modern Dimmed Slate Theme:** Optimized dark mode canvas (`oklch(0.21 0.02 255)`) with physical card elevation, high-contrast borders, and anti-glare typography.
-- **Resend Email Integration:** Branded transactional email delivery for team invitations and password recovery.
-- **Forgot & Reset Password Workflow:** OWASP anti-enumeration safeguards, 32-byte crypto tokens, 1-hour expiration, and complete multi-session revocation.
-- **Team Member Invitation System:** Cryptographic token invitation lifecycle (`TenantInvitation` model) supporting both brand-new user registration and 1-click account linking for existing platform users.
-- **Dual-Pane Auth Layout:** Enterprise split layout with live mathematical guarantee metrics and security feature highlights.
-
----
-
-## 🏗️ System Architecture & Data Flow
+### How a Bank Statement Moves Through the System
 
 ```mermaid
 flowchart TD
-    subgraph Ingestion["1. Statement Ingestion"]
-        PDF["Bank Statement (PDF / CSV)"] --> Upload["Dropzone Upload / API"]
-        Upload --> Hash["Compute File SHA-256 (Deduplication)"]
-        Hash --> Parser["Multi-Bank Parser (Chase, Mercury, Maybank, ICBC)"]
-        Parser --> MathCheck["Financial Checksum Engine (Opening + Credits - Debits == Closing)"]
-    end
+    Upload["1. Upload Statement (PDF, CSV, PNG, JPG, or WebP)"] --> Security["2. File & Duplicate Check"]
+    Security --> Extract["3. Read Rows & Dates (Bank Adapters or Vision AI)"]
+    Extract --> BalanceCheck{"4. Does Math Add Up? Opening + Credits - Debits == Closing"}
 
-    subgraph Extraction["2. Transaction Processing"]
-        MathCheck --> TxExtract["Extract Line Items (Integer Cents)"]
-        TxExtract --> LineHash["Transaction Hash Deduplication"]
-    end
+    BalanceCheck -->|No| FlagFile["Send File Issue to Review & Approvals"]
+    BalanceCheck -->|Yes| PeriodCheck{"5. Is Accounting Month Open?"}
 
-    subgraph AdvisoryAI["3. Advisory AI Accountant"]
-        LineHash --> Payee["Entity Resolution & Payee Cleaning"]
-        Payee --> Match["Match Invoices & Chart of Accounts"]
-        Match --> Score{"Confidence >= 95%?"}
-    end
+    PeriodCheck -->|Locked| FlagPeriod["Hold Backdated Rows in Review & Approvals"]
+    PeriodCheck -->|Open| Match["6. Clean Payee Names & Match Invoices / Categories"]
 
-    subgraph DeterministicCore["4. Deterministic Financial Core"]
-        Score -->|Yes| AutoGate["Deterministic Validation Gate"]
-        AutoGate --> PostGL["Post Balanced Journal Entry"]
-        PostGL --> SettleInv["Settle Invoice (Mark Paid)"]
-        SettleInv --> Audit["Record Cryptographic Audit Event (SHA-256)"]
-    end
+    Match --> Confidence{"7. AI Confidence >= 95%?"}
+    Confidence -->|Yes| Post["8. Post Balanced Entry & Mark Invoices Paid"]
+    Confidence -->|No| Human["8. Send to Review & Approvals Inbox"]
 
-    subgraph ExceptionCenter["5. Exception Orchestration"]
-        Score -->|No / Ambiguous| Quarantine["Quarantine to Exception Center"]
-        Quarantine --> HumanReview["1-Click CFO / Bookkeeper Triage"]
-        HumanReview -->|Approve / Correct| AutoGate
-    end
-
-    subgraph Reporting["6. Real-Time Financial Intelligence"]
-        PostGL --> TB["Trial Balance (Debit == Credit Check)"]
-        PostGL --> PnL["Profit & Loss (Income Statement)"]
-        PostGL --> BS["Balance Sheet (Assets == Liabilities + Equity)"]
-    end
+    Human -->|"Approve / Split / Personal Draw"| Post
+    Post --> Reports["9. Live Trial Balance, Profit & Loss, and Balance Sheet"]
 ```
+
+---
+
+## Key Features
+
+### 1. Statement Uploads (PDF, CSV & Screenshots)
+
+- **Multiple File Types:** Upload digital PDFs, CSV exports, or photos/screenshots (`.png`, `.jpg`, `.jpeg`, `.webp` up to 15 MB).
+- **Specialized Bank Readers:** Built-in support for Malaysian banks (**Maybank**, **Maybank Islamic**, **CIMB**, **Public Bank**, **RHB**, **Hong Leong**, **AmBank**, **Bank Islam**) plus a universal reader and Vision AI fallback for other banks worldwide.
+- **Smart Date & Math Checks:** Automatically handles regional date formats (like `DD/MM/YYYY` vs `MM/DD/YYYY` by bank), rejects non-statement images or unreadable photos, and checks that opening balance, deposits, withdrawals, and closing balance match down to the exact cent.
+- **Duplicate Protection:** Prevents the same file or overlapping transactions from being recorded twice.
+
+### 2. Smart Matching & Auto-Bookkeeping
+
+- **Pre-Loaded Vendor Knowledge:** Recognizes 100+ common SaaS, cloud, travel, and payment providers (AWS, Google, Stripe, Slack, Uber, etc.) from Day 1.
+- **Typo-Tolerant Name Matching:** Matches messy bank memos or slight customer name typos (e.g., `Staright` vs `Starlight`) to the right open invoice.
+- **Payment Gateway Fee Handling:** When Stripe or PayPal deducts a fee before paying out, the system automatically records the fee (Account `6030`) and marks the full invoice as paid.
+- **Multi-Invoice Batch Matching:** Matches a single lump-sum bank deposit to the exact combination of open invoices it pays.
+
+### 3. Review & Approvals (Exception Center)
+
+- **Clear Inbox:** Only items needing attention appear here, grouped by vendor with plain-English explanations.
+- **Quick Actions:**
+  - **Approve & Record:** Accept the AI suggestion and post it to the books.
+  - **Split Transaction:** Divide one mixed receipt (like office supplies + team meals) across multiple categories with live balance validation.
+  - **Personal Draw:** Mark an accidental personal card swipe as an owner draw (Account `3020`) so it stays out of company expenses.
+  - **Ignore / Decide Later:** Skip duplicates or hold an item for later review.
+
+### 4. Invoices, Bills, Payroll & Inventory
+
+- **Invoices & Bills:** Create customer invoices and vendor bills, email invoices directly to clients, track partial payments, and safely reverse mistakes without deleting history.
+- **Locked Accounting Months:** Close and lock past months from **Settings** so no one can accidentally edit or backdate transactions into finalized tax periods.
+- **Payroll & Inventory:** Calculate employee pay and tax deductions with fixed formulas, and track product stock levels and cost of goods sold.
+
+### 5. Live Financial Reports & Workspace Tools
+
+- **Always Up-to-Date Reports:** View your **Profit & Loss**, **Balance Sheet**, and **Trial Balance** anytime, with click-through details down to the source transaction.
+- **Team & Security:** Invite teammates by email, manage roles (`OWNER`, `ADMIN`, `CONTROLLER`, `BOOKKEEPER`, `AUDITOR`), and recover passwords securely.
+- **Public Home & Calculators:** Includes a public landing page (`/`), ROI calculator, and feature comparison alongside the app dashboard (`/overview`).
 
 ---
 
 ## Project Structure
 
-```
-├── .github/workflows/       # CI/CD pipeline definitions
-├── docs/                    # Authoritative engineering & architecture standards
-│   ├── adr/                 # Architecture Decision Records
-│   ├── ARCHITECTURE.md      # Master system design & domain map
-│   ├── CODING_STANDARDS.md  # Engineering directives
-│   └── DATABASE_SCHEMA.md   # Relational schemas & DDL
-├── frontend/                # Next.js 16 App Router application
-│   ├── e2e/                 # Playwright end-to-end test suites
-│   └── src/app/             # (auth), (dashboard), components, styles
+```text
+├── .github/workflows/       # Automated checks that run on every code push
+├── docs/                    # Plain-English guides and engineering standards
+│   ├── adr/                 # Key architecture decisions
+│   ├── SYSTEM_ONBOARDING_GUIDE.md
+│   ├── ACCOUNTING_CONCEPTS_AND_EXCEPTIONS.md
+│   ├── ARCHITECTURE.md
+│   └── PRODUCT.md
+├── frontend/                # Web app (Next.js 16 + React 19 + Tailwind CSS)
+│   ├── e2e/                 # Automated browser tests (Playwright)
+│   └── src/app/             # Public landing page, auth pages, and dashboard pages
+├── prisma/                  # Database schema, migrations, and seed script
 ├── src/
-│   ├── core/                # Reusable platform primitives
-│   │   ├── ai/              # AI provider abstraction gateway
-│   │   ├── config/          # Zod-validated environment configuration
-│   │   ├── context/         # AsyncLocalStorage tenant context
-│   │   ├── email/           # Resend email service & templates
-│   │   ├── errors/          # RFC 7807 problem details error handling
-│   │   ├── feature-flags/   # Tenant-aware feature toggling
-│   │   ├── logging/         # RFC 5424 structured JSON logging with redaction
-│   │   ├── queue/           # Background job abstraction
-│   │   ├── security/        # JWT auth, password hasher, RBAC guards
-│   │   └── storage/         # Pluggable object storage drivers
-│   ├── migrations/          # PostgreSQL DDL migrations
-│   └── modules/             # Bounded business domains
-│       ├── audit/           # Hash-chained immutable audit log
-│       ├── banking/         # Bank accounts, statement parsers, reconciliation
-│       ├── counterparties/  # Customers, vendors, name normalization
-│       ├── exceptions/      # Exception Center & proposal approval
-│       ├── identity/        # Users, authentication, session tokens, invitations
-│       ├── inventory/       # Inventory items, valuation, movements
-│       ├── invoices/        # AR invoices, AP bills, payments, allocations
-│       ├── ledger/          # Chart of accounts, periods, journal entries, balances, reports
-│       ├── organization/    # Tenants, memberships, organization settings
-│       └── payroll/         # Payroll runs, compensation, tax withholdings
+│   ├── core/                # Shared tools (AI gateway, config, email, storage, security)
+│   ├── migrations/          # SQL database migration files
+│   └── modules/             # Business features (banking, invoices, ledger, payroll, inventory, audit, etc.)
 └── test/
-    ├── integration/         # Supertest end-to-end API integration tests
-    └── unit/                # Vitest domain and service unit test suites
+    ├── integration/         # End-to-end backend API tests
+    └── unit/                # Unit tests for math, parsers, and services
 ```
 
 ---
@@ -176,82 +145,81 @@ flowchart TD
 
 ### Prerequisites
 
-- Node.js >= 20.0.0
-- npm >= 10.0.0
-- PostgreSQL 16+ (or Neon Serverless Postgres)
-- Redis 7+ (optional for local in-memory fallback)
+- **Node.js** 20 or higher
+- **npm** 10 or higher
+- **PostgreSQL** 16 or higher (or Neon Postgres)
+- **Redis** 7 or higher _(optional for local development; falls back to in-memory queues)_
 
-### Installation
+### Setup
 
 ```bash
-# Clone the repository
+# 1. Clone the repository
 git clone https://github.com/GhulamMustufa/agentic_crm.git
 cd agentic_crm
 
-# Install backend dependencies
+# 2. Install backend and frontend packages
 npm ci
-
-# Install frontend dependencies
 npm --prefix frontend ci
 
-# Configure environment variables
+# 3. Set up your environment file
 cp .env.example .env
-```
 
-### Database Sync
-
-```bash
-# Generate Prisma Client & push schema to PostgreSQL
+# 4. Sync the database schema
 npx prisma generate
 npx prisma db push
 ```
 
-### Running the System
+### Run Locally
 
 ```bash
-# Start backend API (Port 3001)
+# Run both backend (http://localhost:4000) and frontend (http://localhost:3000)
+npm run dev
+```
+
+Or run them separately:
+
+```bash
+# Backend API (Port 4000, health check at /health)
 npm run start:dev
 
-# Start frontend application (Port 3000)
+# Frontend Web App (Port 3000)
 npm --prefix frontend run dev
 ```
 
-### Quality Gates & Verification
+### Run Checks & Tests
 
 ```bash
-# Run unit & integration test suites (34 test files, 200+ unit tests)
+# Backend unit & integration tests (49 test files, 314 tests)
 npm test
 
-# Run strict TypeScript typechecking (Backend & Frontend)
+# TypeScript checks
 npm run typecheck
 npm --prefix frontend run typecheck
 
-# Run static code analysis & linting
+# Linting & formatting
 npm run lint
+npm run format:check
 npm --prefix frontend run lint
 
-# Run Playwright E2E tests
+# Browser end-to-end tests (6 Playwright suites)
 npm --prefix frontend run test:e2e
 
-# Execute production builds
+# Production builds
 npm run build
 npm --prefix frontend run build
 ```
 
 ---
 
-## Documentation Index
+## Where to Read More
 
-| Topic                                   | Authoritative Document                                                                     |
-| :-------------------------------------- | :----------------------------------------------------------------------------------------- |
-| **Plain-English Platform Guide**        | [`docs/SYSTEM_ONBOARDING_GUIDE.md`](docs/SYSTEM_ONBOARDING_GUIDE.md)                       |
-| **Accounting Codes & Exceptions Guide** | [`docs/ACCOUNTING_CONCEPTS_AND_EXCEPTIONS.md`](docs/ACCOUNTING_CONCEPTS_AND_EXCEPTIONS.md) |
-| **System Architecture & Domain Map**    | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)                                             |
-| **Product Vision & Personas**           | [`docs/PRODUCT.md`](docs/PRODUCT.md)                                                       |
-| **Master Coding Standards**             | [`docs/CODING_STANDARDS.md`](docs/CODING_STANDARDS.md)                                     |
-| **Relational Database Schemas & DDL**   | [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md)                                       |
-| **REST API Contracts & Idempotency**    | [`docs/API_STANDARDS.md`](docs/API_STANDARDS.md)                                           |
-| **Frontend & UI/UX Standards**          | [`docs/FRONTEND_STANDARDS.md`](docs/FRONTEND_STANDARDS.md)                                 |
-| **Design System & Theme Tokens**        | [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md)                                           |
-| **Git Workflow**                        | [`docs/GIT_WORKFLOW.md`](docs/GIT_WORKFLOW.md)                                             |
-| **Repository Governance**               | [`AGENTS.md`](AGENTS.md)                                                                   |
+| What You Want to Learn               | Document                                                                                   |
+| :----------------------------------- | :----------------------------------------------------------------------------------------- |
+| **Plain-English Walkthrough**        | [`docs/SYSTEM_ONBOARDING_GUIDE.md`](docs/SYSTEM_ONBOARDING_GUIDE.md)                       |
+| **Account Codes & Exceptions Guide** | [`docs/ACCOUNTING_CONCEPTS_AND_EXCEPTIONS.md`](docs/ACCOUNTING_CONCEPTS_AND_EXCEPTIONS.md) |
+| **Why Agentic OS vs. QuickBooks**    | [`docs/WHY_AGENTIC_OS_VS_QUICKBOOKS.md`](docs/WHY_AGENTIC_OS_VS_QUICKBOOKS.md)             |
+| **Product Vision & User Roles**      | [`docs/PRODUCT.md`](docs/PRODUCT.md)                                                       |
+| **Detailed System Architecture**     | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)                                             |
+| **Database Schema**                  | [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md)                                       |
+| **API Rules & Endpoints**            | [`docs/API_STANDARDS.md`](docs/API_STANDARDS.md)                                           |
+| **Coding & AI Safety Rules**         | [`AGENTS.md`](AGENTS.md)                                                                   |

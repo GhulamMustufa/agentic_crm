@@ -155,7 +155,7 @@ At the end of the year, your CPA prepares and files your corporate tax return ba
 
 #### The Agentic OS Solution:
 
-- Agentic OS features **Deterministic Fiscal Period Locking** ([`period-locking.service.ts`](file:///Users/mac/Desktop/projects/agentic_crm/src/modules/ledger/services/period-locking.service.ts)).
+- Agentic OS features **Deterministic Fiscal Period Locking** ([`ledger.service.ts`](file:///Users/mac/Desktop/projects/agentic_crm/src/modules/ledger/services/ledger.service.ts)).
 - Once a period is closed by an authorized administrator or controller, it is cryptographically locked:
   - No new transactions can be backdated into that period.
   - No existing journal entries can be altered.

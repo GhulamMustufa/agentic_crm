@@ -67,7 +67,7 @@ Metrics are exported in Prometheus format via `/metrics` (restricted to internal
 
 ## 4. Health Checks & Probes
 
-Health checks are exposed under `/health` and are partitioned into **Liveness** and **Readiness** probes for container orchestrators (Kubernetes / AWS ECS):
+Health checks are exposed under `/health` (currently returning `{ status, uptime, timestamp }`). As the deployment matures, probes can be partitioned into **Liveness** and **Readiness** probes for container orchestrators (Kubernetes / AWS ECS):
 
 1. **Liveness Probe (`GET /health/live`):**
    - Verifies that the Node.js process event loop is responsive.
