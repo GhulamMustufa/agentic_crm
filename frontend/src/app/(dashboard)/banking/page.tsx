@@ -71,6 +71,9 @@ interface LedgerAccount {
 }
 
 interface UploadResult {
+  transactionCount?: number;
+  proposalsCount?: number;
+  exceptionsCount?: number;
   statement: {
     id: string;
     fileName: string;
@@ -78,20 +81,20 @@ interface UploadResult {
     status: string;
     createdAt: string;
   };
-  transactions: Array<{
+  transactions?: Array<{
     id: string;
     transactionDate: string;
     amountCents: string | number;
     rawDescription: string;
     status: string;
   }>;
-  proposals: Array<{
+  proposals?: Array<{
     id: string;
     proposalType: string;
     confidenceScore: number;
     status: string;
   }>;
-  exceptions: Array<{
+  exceptions?: Array<{
     id: string;
     exceptionType: string;
     severity: string;
@@ -335,7 +338,7 @@ export default function BankingPage() {
               progress?:
                 { percent?: number; stage?: string; step?: number; message?: string } | number;
             };
-          }>(`/banking/statements/jobs/${jobId}?fileName=${encodeURIComponent(item.fileName)}`, {
+          }>(`/banking/statements/jobs/${jobId}`, {
             silent: true,
           });
           const { state, result, failedReason, progress } = statusRes.data;
@@ -364,26 +367,28 @@ export default function BankingPage() {
             } else if (progress.stage === 'RECONCILING') {
               updateItem({
                 status: 'RECONCILING',
-                stageName: 'Reconciling general ledger...',
+                stageName: progress.message || 'Finalizing statement…',
                 step: 4,
                 progress: progress.percent || 95,
               });
             }
           }
           if (state === 'completed' && result) {
+            const uploadStatus =
+              result.statement?.status === 'RECONCILED' ? 'Reconciled' : 'Ready to review';
             updateItem({
               status: 'COMPLETED',
-              stageName: 'Reconciled',
+              stageName: uploadStatus,
               progress: 100,
               step: 4,
               statementId: result.statement?.id,
-              transactionsCount: result.transactions?.length || 0,
+              transactionsCount: result.transactionCount ?? result.transactions?.length ?? 0,
               result,
               completedAt: Date.now(),
             });
             invalidateBanking();
             refetchStatements();
-            toast.success(`Statement "${item.fileName}" reconciled successfully!`);
+            toast.success(`Statement "${item.fileName}" ${uploadStatus.toLowerCase()}.`);
             completed = true;
             break;
           } else if (state === 'failed') {
@@ -399,31 +404,14 @@ export default function BankingPage() {
             completed = true;
             break;
           } else if (state === 'active') {
-            updateItem({ status: 'VALIDATING', stageName: 'Processing & reconciling...', step: 2 });
+            updateItem({ status: 'VALIDATING', stageName: 'Processing statement…', step: 2 });
           } else if (state === 'not_found') {
-            const statementsRes = await apiClient.get<{ data: BankStatementRecord[] }>(
-              '/banking/statements',
-              { silent: true },
-            );
-            const list = statementsRes.data || [];
-            const match = list.find((s) => s.fileName === item.fileName);
-            if (match && (match.status === 'PARSED' || match.status === 'RECONCILED')) {
-              updateItem({
-                status: 'COMPLETED',
-                stageName: 'Reconciled',
-                progress: 100,
-                step: 4,
-                completedAt: Date.now(),
-              });
-              toast.success(`Statement "${item.fileName}" completed!`);
-            } else {
-              updateItem({
-                status: 'FAILED',
-                stageName: 'Failed',
-                progress: 100,
-                errorMessage: 'Statement processing timed out or failed',
-              });
-            }
+            updateItem({
+              status: 'FAILED',
+              stageName: 'Status unavailable',
+              progress: 100,
+              errorMessage: 'Check Imported Statements before uploading this file again.',
+            });
             invalidateBanking();
             refetchStatements();
             completed = true;
@@ -508,25 +496,8 @@ export default function BankingPage() {
 
         updateItem({ progress: 30 });
 
-        // If backend returned a localhost upload URL but the client is on a production domain,
-        // rewrite the URL to point to the production backend so fetch does not fail on localhost.
-        let uploadUrl = url;
-        if (
-          typeof window !== 'undefined' &&
-          !window.location.hostname.includes('localhost') &&
-          uploadUrl.startsWith('http://localhost')
-        ) {
-          const apiBase = process.env.NEXT_PUBLIC_API_URL || '';
-          if (apiBase) {
-            uploadUrl = uploadUrl.replace(
-              /^http:\/\/localhost(:\d+)?(\/api\/v1)?/,
-              apiBase.replace(/\/+$/, ''),
-            );
-          }
-        }
-
-        // 2. Stream binary directly to Object Storage (0 server memory overhead)
-        const uploadRes = await fetch(uploadUrl, {
+        // Upload using the URL as signed by the storage service.
+        const uploadRes = await fetch(url, {
           method: 'PUT',
           body: item.file,
           headers: { 'Content-Type': mimeType },
@@ -738,7 +709,13 @@ export default function BankingPage() {
       return;
     }
 
-    const newItems: BatchQueueItem[] = validFiles.map((file) => ({
+    const uploadable = validFiles.filter((file) => file.size <= 15 * 1024 * 1024);
+    if (uploadable.length < validFiles.length) {
+      toast.error('Files over 15 MB were skipped. Split them into smaller PDFs or CSVs.');
+    }
+    if (uploadable.length === 0) return;
+
+    const newItems: BatchQueueItem[] = uploadable.map((file) => ({
       id: `${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       file,
       fileName: file.name,
@@ -753,7 +730,7 @@ export default function BankingPage() {
 
     setBatchQueue((prev) => [...newItems, ...prev]);
     toast.info(
-      `Added ${validFiles.length} statement${validFiles.length > 1 ? 's' : ''} to upload queue`,
+      `Added ${uploadable.length} statement${uploadable.length > 1 ? 's' : ''} to upload queue`,
     );
   };
 
@@ -1214,8 +1191,7 @@ export default function BankingPage() {
                     Click or drag bank statements & photos here
                   </h3>
                   <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                    Upload <strong>PDFs, CSVs, or Photos/Screenshots (.PNG, .JPG)</strong> for
-                    instant automated Vision AI processing.
+                    Add a bank statement to prepare it for review. PDF, CSV, and images up to 15 MB.
                   </p>
                 </div>
 
@@ -1359,7 +1335,7 @@ export default function BankingPage() {
                               variant="outline"
                               className="text-xs bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 font-semibold px-2 py-0.5"
                             >
-                              Reconciled ✓
+                              {item.stageName}
                             </Badge>
                           )}
                           {isFail && (
@@ -1403,16 +1379,19 @@ export default function BankingPage() {
                             <span>•</span>
                             <span>
                               <strong className="text-blue-600 dark:text-blue-400 font-mono">
-                                {item.result?.proposals?.length || 0}
+                                {item.result?.proposalsCount ?? item.result?.proposals?.length ?? 0}
                               </strong>{' '}
-                              AI matches
+                              suggestions
                             </span>
-                            {(item.result?.exceptions?.length ?? 0) > 0 && (
+                            {(item.result?.exceptionsCount ??
+                              item.result?.exceptions?.length ??
+                              0) > 0 && (
                               <>
                                 <span>•</span>
                                 <span>
                                   <strong className="text-amber-600 dark:text-amber-400 font-mono">
-                                    {item.result?.exceptions?.length}
+                                    {item.result?.exceptionsCount ??
+                                      item.result?.exceptions?.length}
                                   </strong>{' '}
                                   needs review
                                 </span>
@@ -1425,7 +1404,9 @@ export default function BankingPage() {
                                 View Transactions <ArrowRight className="w-3 h-3 ml-1" />
                               </Link>
                             </Button>
-                            {(item.result?.exceptions?.length ?? 0) > 0 && (
+                            {(item.result?.exceptionsCount ??
+                              item.result?.exceptions?.length ??
+                              0) > 0 && (
                               <Button
                                 asChild
                                 size="sm"
@@ -1433,7 +1414,8 @@ export default function BankingPage() {
                                 className="h-7 text-xs border-amber-500/30 text-amber-800 dark:text-amber-200 bg-amber-500/10 hover:bg-amber-500/20"
                               >
                                 <Link href="/exceptions">
-                                  Review Approvals ({item.result?.exceptions?.length})
+                                  Review Approvals (
+                                  {item.result?.exceptionsCount ?? item.result?.exceptions?.length})
                                 </Link>
                               </Button>
                             )}

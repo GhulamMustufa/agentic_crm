@@ -4,12 +4,14 @@ import { Inject, Injectable, Optional, forwardRef, Logger } from '@nestjs/common
 
 import { AiAccountantService } from './ai-accountant.service';
 import { StatementValidationService } from './statement-validation.service';
+import { AppConfigService } from '../../../core/config/config.service';
 import {
   ConflictError,
   NotFoundError,
   UnprocessableEntityError,
   ValidationError,
 } from '../../../core/errors/app-error';
+import { validateStatementSize } from '../../../core/storage/statement-upload';
 import { OBJECT_STORAGE_TOKEN, type IObjectStorage } from '../../../core/storage/storage.service';
 import { AuditService } from '../../audit/services/audit.service';
 import {
@@ -109,12 +111,23 @@ export class BankProcessingService {
     @Optional()
     @Inject(OBJECT_STORAGE_TOKEN)
     private readonly storage?: IObjectStorage,
+    @Optional() private readonly config?: AppConfigService,
   ) {
     this.validationService = validationService ?? new StatementValidationService();
   }
 
   private readonly logger = new Logger(BankProcessingService.name);
   private readonly processingLocks = new Set<string>();
+
+  private get reviewOnly(): boolean {
+    return this.config?.get('BANKING_REVIEW_ONLY') ?? false;
+  }
+
+  private requirePostingEnabled(): void {
+    if (this.reviewOnly) {
+      throw new UnprocessableEntityError('Ledger posting is disabled in banking review-only mode');
+    }
+  }
 
   // --- Bank Account Management ---
   async createBankAccount(
@@ -208,6 +221,11 @@ export class BankProcessingService {
     const dto = parseResult.data;
 
     // 1. Validate Bank Account (if provided)
+    validateStatementSize(
+      Buffer.isBuffer(dto.content)
+        ? dto.content.length
+        : Buffer.byteLength(dto.content, dto.mimeType === 'text/csv' ? 'utf8' : 'base64'),
+    );
     let bankAccount: BankAccountEntity | null = null;
     if (dto.bankAccountId) {
       bankAccount = await this.bankingRepo.findBankAccountById(tenantId, dto.bankAccountId);
@@ -235,28 +253,26 @@ export class BankProcessingService {
       // 2. Compute File SHA-256 for exact statement duplicate detection
       const fileSha256 = computeSha256(dto.content);
       const existingByHash = await this.bankingRepo.findBankStatementByHash(tenantId, fileSha256);
-      if (existingByHash) {
-        const isStaleProcessing =
-          existingByHash.status === 'PROCESSING' &&
-          Date.now() - new Date(existingByHash.createdAt).getTime() > 2 * 60 * 1000;
-        if (existingByHash.status === 'FAILED' || isStaleProcessing) {
-          // Delete the previously failed or stale statement to allow a clean retry without unique constraint collision
-          await this.bankingRepo.deleteBankStatement(tenantId, existingByHash.id);
-        } else {
-          // Flag Duplicate Statement Exception
-          const exception = await this.bankingRepo.createExceptionItem({
-            tenantId,
-            entityType: 'STATEMENT',
-            entityId: existingByHash.id,
-            exceptionType: 'DUPLICATE_STATEMENT',
-            severity: 'HIGH',
-            reason: `Bank statement with identical cryptographic hash (${fileSha256}) was previously uploaded on ${existingByHash.createdAt.toISOString()}`,
-            evidence: [{ fileSha256, previousStatementId: existingByHash.id }],
-          });
-          throw new ConflictError(
-            `Duplicate statement rejected: file matches existing statement ${existingByHash.id} (Exception: ${exception.id})`,
-          );
-        }
+      if (
+        existingByHash &&
+        !(await this.bankingRepo.deleteFailedBankStatementWithoutTransactions(
+          tenantId,
+          existingByHash.id,
+        ))
+      ) {
+        // Flag Duplicate Statement Exception
+        const exception = await this.bankingRepo.createExceptionItem({
+          tenantId,
+          entityType: 'STATEMENT',
+          entityId: existingByHash.id,
+          exceptionType: 'DUPLICATE_STATEMENT',
+          severity: 'HIGH',
+          reason: `Bank statement with identical cryptographic hash (${fileSha256}) was previously uploaded on ${existingByHash.createdAt.toISOString()}`,
+          evidence: [{ fileSha256, previousStatementId: existingByHash.id }],
+        });
+        throw new ConflictError(
+          `Duplicate statement rejected: file matches existing statement ${existingByHash.id} (Exception: ${exception.id})`,
+        );
       }
 
       // 3. Document Extraction (CSV, Image, or PDF)
@@ -448,25 +464,24 @@ export class BankProcessingService {
           parsedData.startDate,
           parsedData.endDate,
         );
-        if (existingByPeriod) {
-          const isStaleProcessing =
-            existingByPeriod.status === 'PROCESSING' &&
-            Date.now() - new Date(existingByPeriod.createdAt).getTime() > 2 * 60 * 1000;
-          if (existingByPeriod.status === 'FAILED' || isStaleProcessing) {
-            await this.bankingRepo.deleteBankStatement(tenantId, existingByPeriod.id);
-          } else {
-            const exc = await this.bankingRepo.createExceptionItem({
-              tenantId,
-              entityType: 'STATEMENT',
-              entityId: existingByPeriod.id,
-              exceptionType: 'DUPLICATE_STATEMENT',
-              severity: 'HIGH',
-              reason: `Statement covering period ${parsedData.startDate} to ${parsedData.endDate} already exists for bank account ${bankAccount.accountName}`,
-            });
-            throw new ConflictError(
-              `Statement period (${parsedData.startDate} to ${parsedData.endDate}) already uploaded for this account. Exception: ${exc.id}`,
-            );
-          }
+        if (
+          existingByPeriod &&
+          !(await this.bankingRepo.deleteFailedBankStatementWithoutTransactions(
+            tenantId,
+            existingByPeriod.id,
+          ))
+        ) {
+          const exc = await this.bankingRepo.createExceptionItem({
+            tenantId,
+            entityType: 'STATEMENT',
+            entityId: existingByPeriod.id,
+            exceptionType: 'DUPLICATE_STATEMENT',
+            severity: 'HIGH',
+            reason: `Statement covering period ${parsedData.startDate} to ${parsedData.endDate} already exists for bank account ${bankAccount.accountName}`,
+          });
+          throw new ConflictError(
+            `Statement period (${parsedData.startDate} to ${parsedData.endDate}) already uploaded for this account. Exception: ${exc.id}`,
+          );
         }
       }
 
@@ -787,6 +802,7 @@ export class BankProcessingService {
 
             let passedGate = false;
             if (
+              !this.reviewOnly &&
               proposal.autoPostEligible &&
               proposal.confidenceScore >= 0.95 &&
               !evalResult.isAmbiguous
@@ -822,6 +838,9 @@ export class BankProcessingService {
                   ...evalResult.evidence,
                   {
                     source: 'TRANSACTION_CONTEXT',
+                    rawMemo: tx.rawDescription,
+                    pageNumber: tx.pageNumber,
+                    sourceSequence: tx.sourceSequence,
                     reason: `Transaction amount: ${tx.amountCents.toString()}, currency: ${txCurrency}`,
                     amountCents: tx.amountCents.toString(),
                     signedAmountCents: tx.signedAmountCents.toString(),
@@ -924,7 +943,9 @@ export class BankProcessingService {
       await options?.onProgress?.({
         stage: 'RECONCILING',
         percent: 95,
-        message: 'Finalizing ledger reconciliation and balance verification...',
+        message: this.reviewOnly
+          ? 'Preparing statement for review...'
+          : 'Finalizing ledger reconciliation and balance verification...',
         step: 4,
       });
 
@@ -989,6 +1010,7 @@ export class BankProcessingService {
     proposal: ProposalEntity,
     transaction: BankTransactionEntity,
   ): Promise<void> {
+    this.requirePostingEnabled();
     // Stage 1: Active Accounts Validation in COA
     const debitAcc = await this.ledgerService.getAccountById(tenantId, proposal.debitAccountId);
     const creditAcc = await this.ledgerService.getAccountById(tenantId, proposal.creditAccountId);
@@ -1153,6 +1175,7 @@ export class BankProcessingService {
     userId: string,
     proposalId: string,
   ): Promise<ProposalEntity> {
+    this.requirePostingEnabled();
     const proposal = await this.bankingRepo.findProposalById(tenantId, proposalId);
     if (!proposal) {
       throw new NotFoundError('Proposal', proposalId);
@@ -1191,6 +1214,7 @@ export class BankProcessingService {
     proposalId: string,
     rawDto: CorrectProposalInput,
   ): Promise<ProposalEntity> {
+    this.requirePostingEnabled();
     const parseResult = correctProposalSchema.safeParse(rawDto);
     if (!parseResult.success) {
       throw new ValidationError(
@@ -1361,6 +1385,7 @@ export class BankProcessingService {
         }
 
         if (
+          !this.reviewOnly &&
           proposal.autoPostEligible &&
           proposal.confidenceScore >= 0.95 &&
           !evalResult.isAmbiguous
@@ -1427,6 +1452,9 @@ export class BankProcessingService {
     const exc = await this.bankingRepo.findExceptionItemById(tenantId, exceptionId);
     if (!exc) {
       throw new NotFoundError('Exception Item', exceptionId);
+    }
+    if (dto.status === 'RESOLVED' && exc.entityType === 'PROPOSAL') {
+      this.requirePostingEnabled();
     }
 
     const updated = await this.bankingRepo.updateExceptionStatus(
@@ -1839,6 +1867,9 @@ export class BankProcessingService {
       );
     }
     const dto = parseResult.data;
+    if (dto.action === 'APPROVE') {
+      this.requirePostingEnabled();
+    }
 
     let targetExceptionIds = dto.exceptionIds;
     if (!targetExceptionIds || targetExceptionIds.length === 0) {

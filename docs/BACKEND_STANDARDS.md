@@ -247,6 +247,12 @@ export class PostJournalEntryService {
 
 Long-running workflows (PDF OCR parsing, multi-month reconciliation, batch export) must run asynchronously via **BullMQ** backed by Redis.
 
+### Banking process roles
+
+Build once with `npm run build`. Set `PORT=4000` (or the hosting provider's port) and run `npm run start:api` for HTTP traffic and `npm run start:worker` in a separate process. Start with one worker. Both processes use the same PostgreSQL, Redis, private S3-compatible bucket, and review setting. `npm run start:prod` runs both roles in one process when `BANKING_WORKER_ENABLED` is true, which is the default. The worker accepts an orderly shutdown signal to close its active job. An abrupt stop during persistence can leave a statement requiring operator review. Reuploading cannot replace a statement that already has imported rows.
+
+Production defaults to `BANKING_REVIEW_ONLY=true`. Banking ingestion and retries can generate suggestions, and posting actions in the banking workflow are disabled. The rest of the accounting app has its own permissions.
+
 ### 7.1 Queue Rules
 
 - **Queue Naming:** Prefixed by namespace and tenant type: `business-os:statement-parsing`, `business-os:audit-logging`.

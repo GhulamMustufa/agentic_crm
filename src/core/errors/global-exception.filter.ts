@@ -67,16 +67,18 @@ export class GlobalExceptionFilter implements ExceptionFilter {
           correlationId,
           statusCode,
           errorCode,
-          path: request?.url,
+          path: request?.path,
           method: request?.method,
         },
       );
+      message = 'An unexpected internal error occurred';
+      details = undefined;
     } else {
       this.logger.warn(`Handled client exception: ${message}`, {
         correlationId,
         statusCode,
         errorCode,
-        path: request?.url,
+        path: request?.path,
         method: request?.method,
       });
     }

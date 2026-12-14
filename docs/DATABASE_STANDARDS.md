@@ -159,6 +159,10 @@ FOR UPDATE;
 
 Database schema changes must follow **Expand-and-Contract** zero-downtime practices.
 
+### Application schema rollout
+
+Create fresh environments with `npx prisma migrate deploy --config prisma7.config.ts`. The application-schema migration upgrades the original three-table schema and keeps existing tenant, transaction, and exception rows. CI applies committed migrations from an empty database. If an environment was previously set up with `db push`, back it up and compare a restored copy to the current Prisma schema before determining which migrations are already represented. Only baseline migration history after confirming the matching schema on the copy.
+
 ### 7.1 Migration Rules
 
 1. **All Migrations Must Be Tested:** Test migrations both forward (`migrate up`) and reverse (`migrate down`) in CI against a real PostgreSQL instance before merging.

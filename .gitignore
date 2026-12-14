@@ -115,3 +115,6 @@ Thumbs.db
 # 9. Local Maintenance & Utility Scripts
 # ------------------------------------------------------------------------------
 scripts/clean-banking-data.ts
+
+# Local launch materials and demo recordings
+/launch/

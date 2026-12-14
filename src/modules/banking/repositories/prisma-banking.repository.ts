@@ -319,10 +319,14 @@ export class PrismaBankingRepository implements IBankingRepository {
     return this.toBankStatementEntity(created);
   }
 
-  async deleteBankStatement(tenantId: string, id: string): Promise<void> {
-    await this.prisma.bankStatement.deleteMany({
-      where: { tenantId, id },
+  async deleteFailedBankStatementWithoutTransactions(
+    tenantId: string,
+    id: string,
+  ): Promise<boolean> {
+    const deleted = await this.prisma.bankStatement.deleteMany({
+      where: { tenantId, id, status: 'FAILED', transactions: { none: {} } },
     });
+    return deleted.count === 1;
   }
 
   async findBankStatementById(tenantId: string, id: string): Promise<BankStatementEntity | null> {

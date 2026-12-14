@@ -1,6 +1,7 @@
 import { UnrecoverableError, type Job } from 'bullmq';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { createStatementUploadKey } from '../../src/core/storage/statement-upload';
 import { StatementProcessor } from '../../src/modules/banking/queues/statement.processor';
 
 import type { IObjectStorage } from '../../src/core/storage/storage.service';
@@ -11,6 +12,8 @@ describe('StatementProcessor', () => {
   let processor: StatementProcessor;
   let bankProcessingServiceMock: Partial<BankProcessingService>;
   let storageServiceMock: Partial<IObjectStorage>;
+
+  const uploadKey = createStatementUploadKey('tenant-001');
 
   const mockStatement: BankStatementEntity = {
     id: 'stmt-001',
@@ -68,7 +71,7 @@ describe('StatementProcessor', () => {
           bankAccountId: 'bank-001',
           fileName: 'statement.pdf',
           mimeType: 'application/pdf',
-          objectKey: 'tenants/tenant-001/statement.pdf',
+          objectKey: uploadKey,
         },
       },
       updateProgress: vi.fn().mockResolvedValue(undefined),
@@ -85,7 +88,7 @@ describe('StatementProcessor', () => {
 
     const result = (await processor.process(jobMock)) as Record<string, unknown>;
 
-    expect(storageServiceMock.getObject).toHaveBeenCalledWith('tenants/tenant-001/statement.pdf');
+    expect(storageServiceMock.getObject).toHaveBeenCalledWith(uploadKey, true);
     expect(bankProcessingServiceMock.processStatementUpload).toHaveBeenCalledWith(
       'tenant-001',
       'user-001',
@@ -132,7 +135,7 @@ describe('StatementProcessor', () => {
         dto: {
           fileName: 'massive-statement.pdf',
           mimeType: 'application/pdf',
-          objectKey: 'tenants/tenant-001/massive.pdf',
+          objectKey: uploadKey,
         },
       },
       updateProgress: vi.fn().mockResolvedValue(undefined),
@@ -164,7 +167,7 @@ describe('StatementProcessor', () => {
         dto: {
           fileName: 'duplicate.pdf',
           mimeType: 'application/pdf',
-          objectKey: 'tenants/tenant-001/dup.pdf',
+          objectKey: uploadKey,
         },
       },
       updateProgress: vi.fn().mockResolvedValue(undefined),
@@ -194,7 +197,7 @@ describe('StatementProcessor', () => {
         dto: {
           fileName: 'normal.pdf',
           mimeType: 'application/pdf',
-          objectKey: 'tenants/tenant-001/normal.pdf',
+          objectKey: uploadKey,
         },
       },
       updateProgress: vi.fn().mockResolvedValue(undefined),

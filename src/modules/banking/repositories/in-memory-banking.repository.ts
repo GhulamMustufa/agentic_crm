@@ -130,11 +130,18 @@ export class InMemoryBankingRepository implements IBankingRepository {
     return { ...statement };
   }
 
-  async deleteBankStatement(tenantId: string, id: string): Promise<void> {
+  async deleteFailedBankStatementWithoutTransactions(
+    tenantId: string,
+    id: string,
+  ): Promise<boolean> {
     const stmt = this.statements.get(id);
-    if (stmt && stmt.tenantId === tenantId) {
-      this.statements.delete(id);
+    if (stmt?.tenantId !== tenantId || stmt.status !== 'FAILED') {
+      return false;
     }
+    if ([...this.transactions.values()].some((transaction) => transaction.bankStatementId === id)) {
+      return false;
+    }
+    return this.statements.delete(id);
   }
 
   async findBankStatementById(tenantId: string, id: string): Promise<BankStatementEntity | null> {

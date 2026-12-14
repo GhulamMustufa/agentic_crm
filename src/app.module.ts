@@ -1,5 +1,5 @@
-import { BullModule } from '@nestjs/bullmq';
-import { Module } from '@nestjs/common';
+import { BullModule, BullRegistrar } from '@nestjs/bullmq';
+import { Module, OnModuleInit } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 
@@ -36,6 +36,7 @@ import { PayrollModule } from './modules/payroll/payroll.module';
       },
     ]),
     BullModule.forRootAsync({
+      extraOptions: { manualRegistration: true },
       imports: [ConfigModule],
       inject: [AppConfigService],
       useFactory: (config: AppConfigService) => ({
@@ -74,4 +75,15 @@ import { PayrollModule } from './modules/payroll/payroll.module';
     },
   ],
 })
-export class AppModule {}
+export class AppModule implements OnModuleInit {
+  constructor(
+    private readonly bullRegistrar: BullRegistrar,
+    private readonly config: AppConfigService,
+  ) {}
+
+  onModuleInit(): void {
+    if (this.config.get('BANKING_WORKER_ENABLED')) {
+      this.bullRegistrar.register();
+    }
+  }
+}

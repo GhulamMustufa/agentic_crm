@@ -2,6 +2,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger } from '@nestjs/common';
 import { Job, UnrecoverableError } from 'bullmq';
 
+import { isStatementUploadKey } from '../../../core/storage/statement-upload';
 import { OBJECT_STORAGE_TOKEN } from '../../../core/storage/storage.service';
 import { BankProcessingService } from '../services/bank-processing.service';
 import { logMemoryDiagnostics } from '../utils/memory-diagnostics';
@@ -46,7 +47,10 @@ export class StatementProcessor extends WorkerHost {
         message: 'Downloading statement from secure storage...',
         step: 1,
       });
-      const buffer = await this.storageService.getObject(dto.objectKey);
+      if (!isStatementUploadKey(tenantId, dto.objectKey)) {
+        throw new UnrecoverableError('Statement upload is outside the active workspace');
+      }
+      const buffer = await this.storageService.getObject(dto.objectKey, true);
       logMemoryDiagnostics(this.logger, { stage: 'DOWNLOAD_COMPLETE', jobId: job.id });
 
       // 2. Format content for parser (pass Buffer directly for PDF to prevent Base64 heap amplification)
@@ -78,7 +82,7 @@ export class StatementProcessor extends WorkerHost {
       await job.updateProgress({
         stage: 'COMPLETE',
         percent: 100,
-        message: 'Statement processed and reconciled successfully',
+        message: 'Statement processing complete',
         step: 4,
       });
 

@@ -84,10 +84,51 @@ test.describe('Banking & Statement Ingestion Flow', () => {
     await expect(page.getByText('SVB Corporate Savings')).toBeVisible();
 
     // 3. Verify Statement Upload Dropzone & Bank Badges
-    const uploadDropzone = page.getByText(/click or drag bank statements here/i);
+    const uploadDropzone = page.getByRole('heading', { name: /click or drag bank statements/i });
     await expect(uploadDropzone).toBeVisible();
     await expect(page.getByText('Maybank', { exact: true })).toBeVisible();
     await expect(page.getByText('Chase', { exact: true })).toBeVisible();
     await expect(page.getByText('Mercury', { exact: true })).toBeVisible();
+  });
+  test('shows the imported row count and review status from the processing job', async ({
+    page,
+  }) => {
+    const fileName = 'small-statement.csv';
+    await page.route('**/banking/statements/presigned-url', (route) =>
+      route.fulfill({
+        json: { data: { url: 'http://localhost:3099/test-upload', objectKey: 'sample-key' } },
+      }),
+    );
+    await page.route('**/test-upload', (route) => route.fulfill({ status: 200 }));
+    await page.route('**/banking/statements/queue-upload', (route) =>
+      route.fulfill({ json: { data: { jobId: 'sample-job', status: 'QUEUED' } } }),
+    );
+    await page.route('**/banking/statements/jobs/sample-job', (route) =>
+      route.fulfill({
+        json: {
+          data: {
+            state: 'completed',
+            result: {
+              statement: { id: 'sample-statement', status: 'PARSED' },
+              transactionCount: 17,
+              proposalsCount: 4,
+              exceptionsCount: 2,
+            },
+          },
+        },
+      }),
+    );
+    await page.goto('/banking');
+    await page.getByRole('heading', { name: /click or drag bank statements/i }).waitFor();
+    await page.locator('input[type="file"]').setInputFiles({
+      name: fileName,
+      mimeType: 'text/csv',
+      buffer: Buffer.from('Date,Description,Amount\n2026-11-08,Studio rent,-650.00'),
+    });
+    await expect(page.getByText('1 of 1 completed')).toBeVisible();
+    await expect(page.getByText('Ready to review', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('17 rows', { exact: true })).toBeVisible();
+    await expect(page.getByText('4 suggestions', { exact: true })).toBeVisible();
+    await expect(page.getByText('2 needs review', { exact: true })).toBeVisible();
   });
 });

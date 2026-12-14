@@ -1,8 +1,12 @@
-import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
+import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
-import { TenantContext, type TenantSessionContext } from '../../context/tenant-context.service';
-import { AuthenticationError } from '../../errors/app-error';
+import {
+  TENANT_REPOSITORY_TOKEN,
+  type ITenantRepository,
+} from '../../../modules/organization/domain/tenant.repository.interface';
+import { type TenantSessionContext } from '../../context/tenant-context.service';
+import { AuthenticationError, AuthorizationError } from '../../errors/app-error';
 import { IS_PUBLIC_KEY } from '../decorators/auth.decorators';
 import { TokenService } from '../token.service';
 
@@ -13,9 +17,10 @@ export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly tokenService: TokenService,
     private readonly reflector: Reflector,
+    @Inject(TENANT_REPOSITORY_TOKEN) private readonly tenants: ITenantRepository,
   ) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
       context.getClass(),
@@ -38,6 +43,22 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     const payload = this.tokenService.verifyAccessToken(token);
+    const requestedTenant = request.headers['x-tenant-id'];
+    if (Array.isArray(requestedTenant)) {
+      throw new AuthorizationError('Select one workspace');
+    }
+    const tenantId = payload.tenantId || requestedTenant || '';
+    let roleCode = 'USER';
+    if (tenantId) {
+      const membership = await this.tenants.findMembership(tenantId, payload.sub);
+      if (membership?.status !== 'ACTIVE') {
+        throw new AuthorizationError('Active workspace membership required');
+      }
+      roleCode = membership.roleCode;
+      if (roleCode === 'AUDITOR' && !['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
+        throw new AuthorizationError('This workspace role is read-only');
+      }
+    }
     const correlationId =
       (request.headers['x-correlation-id'] as string) ||
       'req_' + Math.random().toString(36).substring(2, 9);
@@ -45,16 +66,13 @@ export class JwtAuthGuard implements CanActivate {
     const sessionContext: TenantSessionContext = {
       userId: payload.sub,
       email: payload.email,
-      tenantId: payload.tenantId || (request.headers['x-tenant-id'] as string) || '',
-      roleCode: payload.roleCode || 'USER',
-      permissions: payload.permissions || [],
+      tenantId,
+      roleCode,
+      permissions: [],
       correlationId,
     };
 
     request.user = sessionContext;
-
-    // Run callback within TenantContext
-    TenantContext.run(sessionContext, () => {});
 
     return true;
   }

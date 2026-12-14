@@ -1,34 +1,47 @@
-import { Controller, Post, Get, Param, Body, Query, Req } from '@nestjs/common';
-import { Request } from 'express';
+import { Controller, Post, Get, Param, Body, Query, UseGuards } from '@nestjs/common';
 
+import { type TenantSessionContext } from '../../../core/context/tenant-context.service';
+import { AuthorizationError } from '../../../core/errors/app-error';
+import { CurrentUser } from '../../../core/security/decorators/auth.decorators';
+import { JwtAuthGuard } from '../../../core/security/guards/jwt-auth.guard';
 import { ExceptionStatus } from '../domain/exception.entity';
 import { CreateExceptionDto, ResolveExceptionDto } from '../dto/exception.dto';
 import { ExceptionService } from '../services/exception.service';
 
 @Controller('exceptions')
+@UseGuards(JwtAuthGuard)
 export class ExceptionController {
   constructor(private readonly exceptionService: ExceptionService) {}
 
+  private requireTenant(user: TenantSessionContext): string {
+    if (!user.tenantId) {
+      throw new AuthorizationError('Workspace selection required');
+    }
+    return user.tenantId;
+  }
+
   @Post()
-  async createException(@Body() dto: CreateExceptionDto, @Req() req: Request) {
-    const tenantId = (req.headers['x-tenant-id'] as string) || 'default-tenant';
-    return this.exceptionService.createException(tenantId, dto);
+  async createException(
+    @Body() dto: CreateExceptionDto,
+    @CurrentUser() user: TenantSessionContext,
+  ) {
+    return this.exceptionService.createException(this.requireTenant(user), dto);
   }
 
   @Get()
-  async getExceptions(@Req() req: Request, @Query('status') status?: ExceptionStatus) {
-    const tenantId = (req.headers['x-tenant-id'] as string) || 'default-tenant';
-    return this.exceptionService.getExceptions(tenantId, status);
+  async getExceptions(
+    @CurrentUser() user: TenantSessionContext,
+    @Query('status') status?: ExceptionStatus,
+  ) {
+    return this.exceptionService.getExceptions(this.requireTenant(user), status);
   }
 
   @Post(':id/resolve')
   async resolveException(
     @Param('id') id: string,
     @Body() dto: ResolveExceptionDto,
-    @Req() req: Request,
+    @CurrentUser() user: TenantSessionContext,
   ) {
-    const tenantId = (req.headers['x-tenant-id'] as string) || 'default-tenant';
-    const userId = (req.headers['x-user-id'] as string) || 'system-user';
-    return this.exceptionService.resolveException(tenantId, id, userId, dto);
+    return this.exceptionService.resolveException(this.requireTenant(user), id, user.userId, dto);
   }
 }

@@ -8,12 +8,16 @@ import { GlobalExceptionFilter } from './core/errors/global-exception.filter';
 import { StructuredLoggerService } from './core/logging/logger.service';
 
 async function bootstrap() {
+  if (process.argv.includes('--api-only')) {
+    process.env.BANKING_WORKER_ENABLED = 'false';
+  }
   const logger = new StructuredLoggerService('Bootstrap');
   const app = await NestFactory.create(AppModule, {
     logger: ['error', 'warn', 'log'],
   });
 
   const config = app.get(AppConfigService);
+  app.enableShutdownHooks();
 
   // Increase payload limit for large multi-page bank statements & document OCR (up to 50MB)
   app.use(json({ limit: '50mb' }));
@@ -27,9 +31,8 @@ async function bootstrap() {
 
   // CORS configuration
   const allowedOrigins = [
-    'https://app.agenticos.com',
-    'http://localhost:3000',
     ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL] : []),
+    ...(config.isProduction ? [] : ['http://localhost:3000', 'http://127.0.0.1:3000']),
   ];
 
   app.enableCors({
@@ -40,20 +43,7 @@ async function bootstrap() {
       if (!requestOrigin) {
         return callback(null, true);
       }
-      try {
-        const url = new URL(requestOrigin);
-        if (
-          allowedOrigins.includes(requestOrigin) ||
-          url.hostname.endsWith('.vercel.app') ||
-          url.hostname.endsWith('ghulam-mustafa.com') ||
-          url.hostname === 'localhost'
-        ) {
-          return callback(null, true);
-        }
-      } catch {
-        // Ignore URL parsing errors for non-standard origins
-      }
-      callback(null, false);
+      callback(null, allowedOrigins.includes(requestOrigin));
     },
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     credentials: true,

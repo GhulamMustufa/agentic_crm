@@ -17,10 +17,15 @@ import { SkipThrottle } from '@nestjs/throttler';
 import { Queue } from 'bullmq';
 import { Observable } from 'rxjs';
 
-import { AuthorizationError } from '../../../core/errors/app-error';
+import { AuthorizationError, ValidationError } from '../../../core/errors/app-error';
 import { CurrentUser } from '../../../core/security/decorators/auth.decorators';
 import { JwtAuthGuard } from '../../../core/security/guards/jwt-auth.guard';
+import {
+  createStatementUploadKey,
+  isStatementUploadKey,
+} from '../../../core/storage/statement-upload';
 import { OBJECT_STORAGE_TOKEN } from '../../../core/storage/storage.service';
+import { presignedUrlSchema, queueStatementUploadSchema } from '../dto/banking.dto';
 import { BankProcessingService } from '../services/bank-processing.service';
 
 import type { TenantSessionContext } from '../../../core/context/tenant-context.service';
@@ -112,9 +117,16 @@ export class BankingController {
   @HttpCode(HttpStatus.OK)
   async getPresignedUrl(@CurrentUser() user: TenantSessionContext, @Body() dto: PresignedUrlInput) {
     const tenantId = this.requireTenant(user);
-    // Generate a unique key for the upload
-    const objectKey = `tenants/${tenantId}/statements/${Date.now()}-${dto.fileName}`;
-    const url = await this.storageService.getPresignedUploadUrl(objectKey, dto.mimeType, 900);
+    const input = presignedUrlSchema.safeParse(dto);
+    if (!input.success) {
+      throw new ValidationError('Invalid statement upload request');
+    }
+    const objectKey = createStatementUploadKey(tenantId);
+    const url = await this.storageService.getPresignedUploadUrl(
+      objectKey,
+      input.data.mimeType,
+      900,
+    );
     return {
       data: {
         url,
@@ -130,15 +142,25 @@ export class BankingController {
     @Body() dto: QueueStatementUploadInput,
   ) {
     const tenantId = this.requireTenant(user);
-    // Queue the job
+    const input = queueStatementUploadSchema.safeParse(dto);
+    if (!input.success) {
+      throw new ValidationError('Invalid statement processing request');
+    }
+    if (!isStatementUploadKey(tenantId, input.data.objectKey)) {
+      throw new AuthorizationError('Statement upload is outside the active workspace');
+    }
+    if (!(await this.storageService.hasObject(input.data.objectKey))) {
+      throw new ValidationError('Upload the statement before starting processing');
+    }
     const job = await this.statementQueue.add(
       'process-statement',
       {
         tenantId,
         userId: user.userId,
-        dto,
+        dto: input.data,
       },
       {
+        jobId: input.data.objectKey.replaceAll('/', '-'),
         attempts: 2,
         backoff: {
           type: 'exponential',
@@ -158,89 +180,22 @@ export class BankingController {
   @SkipThrottle()
   @Get('statements/jobs/:id')
   @HttpCode(HttpStatus.OK)
-  async getJobStatus(
-    @CurrentUser() user: TenantSessionContext,
-    @Param('id') id: string,
-    @Query('fileName') fileName?: string,
-  ) {
+  async getJobStatus(@CurrentUser() user: TenantSessionContext, @Param('id') id: string) {
     const tenantId = this.requireTenant(user);
     const job = await this.statementQueue.getJob(id);
-    if (job) {
-      const state = await job.getState();
-      const progress = job.progress;
-      let result = state === 'completed' ? serializeBigInt(job.returnvalue) : null;
-
-      // If job completed in BullMQ but returnvalue needs statement re-fetch:
-      if (state === 'completed' && !result) {
-        const recent = await this.bankProcessingService.findRecentStatement(tenantId, fileName);
-        if (recent) {
-          const fullResult = await this.bankProcessingService.getStatementUploadResult(
-            tenantId,
-            recent.id,
-          );
-          if (fullResult) {
-            result = serializeBigInt(fullResult);
-          }
-        }
-      }
-
-      return {
-        data: {
-          id: job.id,
-          state,
-          progress,
-          result,
-          failedReason: job.failedReason,
-        },
-      };
+    if (!job || job.data.tenantId !== tenantId) {
+      return { data: { id, state: 'not_found' } };
     }
-
-    // Fallback to PostgreSQL database state if BullMQ job has expired or was purged
-    const recentStatement = await this.bankProcessingService.findRecentStatement(
-      tenantId,
-      fileName,
-    );
-    if (recentStatement) {
-      const isFresh = Date.now() - new Date(recentStatement.createdAt).getTime() < 30 * 60 * 1000;
-      if (isFresh) {
-        if (recentStatement.status === 'PARSED' || recentStatement.status === 'RECONCILED') {
-          const fullResult = await this.bankProcessingService.getStatementUploadResult(
-            tenantId,
-            recentStatement.id,
-          );
-          return {
-            data: {
-              id,
-              state: 'completed',
-              progress: { percent: 100, stage: 'COMPLETE', step: 4 },
-              result: fullResult ? serializeBigInt(fullResult) : null,
-            },
-          };
-        } else if (recentStatement.status === 'FAILED') {
-          return {
-            data: {
-              id,
-              state: 'failed',
-              failedReason: recentStatement.errorMessage || 'Statement processing failed',
-            },
-          };
-        } else if (
-          recentStatement.status === 'PROCESSING' ||
-          recentStatement.status === 'UPLOADED'
-        ) {
-          return {
-            data: {
-              id,
-              state: 'active',
-              progress: { percent: 50, stage: 'PROCESSING', step: 2 },
-              result: null,
-            },
-          };
-        }
-      }
-    }
-
-    return { data: { id, state: 'not_found' } };
+    const state = await job.getState();
+    return {
+      data: {
+        id: job.id,
+        state,
+        progress: job.progress,
+        result: state === 'completed' ? serializeBigInt(job.returnvalue) : null,
+        failedReason: job.failedReason,
+      },
+    };
   }
 
   @SkipThrottle()
@@ -248,7 +203,6 @@ export class BankingController {
   streamJobStatus(
     @CurrentUser() user: TenantSessionContext,
     @Param('id') id: string,
-    @Query('fileName') fileName?: string,
   ): Observable<MessageEvent> {
     return new Observable<MessageEvent>((observer) => {
       let isSubscribed = true;
@@ -257,7 +211,7 @@ export class BankingController {
           return;
         }
         try {
-          const res = await this.getJobStatus(user, id, fileName);
+          const res = await this.getJobStatus(user, id);
           observer.next({ data: JSON.stringify(res.data) } as MessageEvent);
           if (
             res.data.state === 'completed' ||

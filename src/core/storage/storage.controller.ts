@@ -3,82 +3,74 @@ import {
   Get,
   Put,
   Param,
+  Query,
   Req,
   Res,
-  Inject,
   HttpStatus,
   HttpCode,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 
-import { OBJECT_STORAGE_TOKEN } from './storage.service';
+import { readStatementStream } from './statement-upload';
+import { MemoryStorageService } from './storage.service';
+import { AppConfigService } from '../config/config.service';
 
-import type { IObjectStorage } from './storage.service';
 import type { Request, Response } from 'express';
 
 @Controller(['storage', 'api/v1/storage'])
 export class StorageController {
-  constructor(@Inject(OBJECT_STORAGE_TOKEN) private readonly storageService: IObjectStorage) {}
+  constructor(
+    private readonly storage: MemoryStorageService,
+    private readonly config: AppConfigService,
+  ) {}
 
   @Put('upload/:key')
   @HttpCode(HttpStatus.OK)
-  async uploadSingleParamObject(@Param('key') key: string, @Req() req: Request) {
-    return this.handleUpload(key, req);
-  }
-
-  @Put('upload/*')
-  @HttpCode(HttpStatus.OK)
-  async uploadWildcardObject(@Req() req: Request) {
-    const rawKey: string =
-      (req.params as Record<string, string>)[0] ||
-      (req.url.split('/storage/upload/')[1] || '').split('?')[0] ||
-      '';
-    return this.handleUpload(rawKey, req);
-  }
-
-  private async handleUpload(rawKey: string, req: Request) {
-    const decodedKey = decodeURIComponent(rawKey);
-    const contentType = (req.headers['content-type'] as string) || 'application/octet-stream';
-
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    }
-    const data = Buffer.concat(chunks);
-
-    await this.storageService.putObject(decodedKey, data, { contentType });
-
-    return {
-      success: true,
-      key: decodedKey,
-      size: data.length,
-      contentType,
-    };
+  async upload(
+    @Param('key') key: string,
+    @Query('expiry') expiry: string,
+    @Query('signature') signature: string,
+    @Req() req: Request,
+  ) {
+    const contentType = req.headers['content-type'] || 'application/octet-stream';
+    this.requireSignedLocalUrl('upload', key, expiry, signature, contentType);
+    const data = await readStatementStream(req);
+    await this.storage.putObject(key, data, { contentType });
+    return { success: true, key, size: data.length, contentType };
   }
 
   @Get('download/:key')
-  async downloadSingleParamObject(@Param('key') key: string, @Res() res: Response) {
-    return this.handleDownload(key, res);
-  }
-
-  @Get('download/*')
-  async downloadWildcardObject(@Req() req: Request, @Res() res: Response) {
-    const rawKey: string =
-      (req.params as Record<string, string>)[0] ||
-      (req.url.split('/storage/download/')[1] || '').split('?')[0] ||
-      '';
-    return this.handleDownload(rawKey, res);
-  }
-
-  private async handleDownload(rawKey: string, res: Response) {
-    const decodedKey = decodeURIComponent(rawKey);
-
+  async download(
+    @Param('key') key: string,
+    @Query('expiry') expiry: string,
+    @Query('signature') signature: string,
+    @Res() res: Response,
+  ) {
+    this.requireSignedLocalUrl('download', key, expiry, signature);
     try {
-      const buffer = await this.storageService.getObject(decodedKey);
-      res.setHeader('Content-Length', buffer.length);
+      const buffer = await this.storage.getObject(key);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Disposition', 'attachment');
+      res.setHeader('Content-Type', 'application/octet-stream');
       res.send(buffer);
     } catch {
-      throw new NotFoundException(`Object not found: ${decodedKey}`);
+      throw new NotFoundException('File not found');
+    }
+  }
+
+  private requireSignedLocalUrl(
+    action: 'upload' | 'download',
+    key: string,
+    expiry: string,
+    signature: string,
+    contentType?: string,
+  ): void {
+    if (this.config.get('STORAGE_DRIVER') !== 'memory') {
+      throw new NotFoundException();
+    }
+    if (!this.storage.verifyLocalUrl(action, key, expiry, signature, contentType)) {
+      throw new ForbiddenException('File link is invalid or expired');
     }
   }
 }

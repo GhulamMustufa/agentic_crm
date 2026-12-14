@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import { AiGatewayService } from '../../src/core/ai/ai-gateway.service';
+import { AppConfigService } from '../../src/core/config/config.service';
 import {
   ConflictError,
   UnprocessableEntityError,
@@ -34,6 +35,7 @@ async function expectTrialBalanceBalanced(
 
 describe('BankProcessingService - AI Accountant Workflow', () => {
   let bankProcessingService: BankProcessingService;
+  let config: AppConfigService;
   let aiAccountantService: AiAccountantService;
   let bankingRepo: InMemoryBankingRepository;
   let counterpartyRepo: InMemoryCounterpartyRepository;
@@ -71,6 +73,7 @@ describe('BankProcessingService - AI Accountant Workflow', () => {
     csvParser = new CsvStatementParser();
     pdfParser = new PdfStatementParser({} as unknown as AiStatementParser);
 
+    config = new AppConfigService({ NODE_ENV: 'test' });
     bankProcessingService = new BankProcessingService(
       bankingRepo,
       counterpartyRepo,
@@ -80,6 +83,10 @@ describe('BankProcessingService - AI Accountant Workflow', () => {
       aiAccountantService,
       csvParser,
       pdfParser,
+      undefined,
+      undefined,
+      undefined,
+      config,
     );
 
     // 1. Seed COA and Fiscal Periods
@@ -191,6 +198,63 @@ describe('BankProcessingService - AI Accountant Workflow', () => {
   // =========================================================================
   // 2. DUPLICATE TRANSACTIONS TEST
   // =========================================================================
+  it('preserves imported rows when a partially processed statement is uploaded again', async () => {
+    const input = {
+      bankAccountId: operatingBankAccountId,
+      fileName: 'interrupted.csv',
+      mimeType: 'text/csv' as const,
+      content: 'Date,Description,Amount\n2026-03-05,Office Supplies,-150.00',
+    };
+    const result = await bankProcessingService.processStatementUpload(tenantId, userId, input);
+    await bankingRepo.updateBankStatementStatus(tenantId, result.statement.id, 'FAILED');
+
+    await expect(
+      bankProcessingService.processStatementUpload(tenantId, userId, input),
+    ).rejects.toThrow(ConflictError);
+    const persisted = await bankingRepo.listTransactionsByStatementId(
+      tenantId,
+      result.statement.id,
+    );
+    expect(persisted.map(({ id }) => id)).toEqual(result.transactions.map(({ id }) => id));
+    expect(persisted).toHaveLength(1);
+  });
+
+  it('lets pilots review and retry suggestions without posting entries', async () => {
+    config = new AppConfigService({ NODE_ENV: 'test', BANKING_REVIEW_ONLY: 'true' });
+    const service = new BankProcessingService(
+      bankingRepo,
+      counterpartyRepo,
+      invoiceRepo,
+      ledgerService,
+      auditService,
+      aiAccountantService,
+      csvParser,
+      pdfParser,
+      undefined,
+      undefined,
+      undefined,
+      config,
+    );
+    const postJournalEntry = vi.spyOn(ledgerService, 'postJournalEntry');
+    const result = await service.processStatementUpload(tenantId, userId, {
+      bankAccountId: operatingBankAccountId,
+      fileName: 'pilot.csv',
+      mimeType: 'text/csv',
+      content:
+        'Date,Description,Amount\n2026-03-15,ONLINE TRANSFER TO RESERVE SAVINGS 4321,-2000.00',
+    });
+    const [proposal] = result.proposals;
+    expect.assert(proposal);
+    expect(result.statement.status).toBe('PARSED');
+    expect(proposal).toMatchObject({ status: 'PROPOSED', autoPostEligible: true });
+    await expect(service.approveProposal(tenantId, userId, proposal.id)).rejects.toThrow(
+      /review-only/i,
+    );
+    await service.retryStatementProcessing(tenantId, userId, result.statement.id);
+    expect(postJournalEntry).not.toHaveBeenCalled();
+    postJournalEntry.mockRestore();
+  });
+
   it('should detect duplicate transaction lines, exclude them from batch, and generate exceptions', async () => {
     // Statement has 2 identical transaction lines
     const csvContent = `Date,Description,Amount

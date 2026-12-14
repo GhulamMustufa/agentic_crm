@@ -248,3 +248,9 @@ All error responses return a standardized, machine-readable envelope:
   - **Auth:** Public
   - **Body:** `{ "token": "<raw-token>", "fullName": "Bob Doe", "password": "Password123!" }` (`fullName` and `password` required only if `userExists: false`)
   - **Behavior:** Atomically transitions invitation to `ACCEPTED`, registers user (if new) or links existing user to tenant membership, and issues authenticated JWT tokens with tenant context.
+
+## Bank statement uploads
+
+Use the session's active workspace when requesting a signed upload URL and starting a processing job. The server checks active membership and stores each upload under a private workspace key. Send the file to the signed URL using the requested content type, then send the returned object key to the queue endpoint. The processing limit is 15 MiB. The default development storage serves signed links from the local API. Production requires a private S3-compatible bucket.
+
+Query `GET /api/v1/banking/statements/jobs/:id` for progress in the active workspace. An unavailable job returns `state: "not_found"`. Use the result's statement status and counts to show what was imported and whether it is ready for review.

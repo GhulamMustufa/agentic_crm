@@ -149,7 +149,7 @@ export interface IBankingRepository {
     errorMessage?: string,
   ): Promise<BankStatementEntity>;
   incrementStatementRetryCount(tenantId: string, id: string): Promise<BankStatementEntity>;
-  deleteBankStatement(tenantId: string, id: string): Promise<void>;
+  deleteFailedBankStatementWithoutTransactions(tenantId: string, id: string): Promise<boolean>;
 
   // Bank Transactions
   createBankTransactions(inputs: CreateBankTransactionInput[]): Promise<BankTransactionEntity[]>;

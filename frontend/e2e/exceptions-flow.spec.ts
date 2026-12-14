@@ -30,8 +30,20 @@ test.describe('Exception Center Review & Resolution Flow', () => {
         aiRecommendation:
           'Categorize as Stripe Merchant Payout and reconcile against Account 1010.',
         status: 'OPEN',
-        evidence: [{ amountCents: 85000 }],
-        proposedResolution: { amountCents: 85000, transactionDate: '2026-10-06' },
+        evidence: [
+          {
+            source: 'TRANSACTION_CONTEXT',
+            signedAmountCents: '85000',
+            rawMemo: 'FPX 0071 STRIPE PAYOUT REF A',
+            pageNumber: 2,
+            sourceSequence: 14,
+          },
+        ],
+        proposedResolution: {
+          amountCents: 85000,
+          signedAmountCents: '85000',
+          transactionDate: '2026-10-06',
+        },
       },
       {
         id: 'exc-002',
@@ -43,8 +55,20 @@ test.describe('Exception Center Review & Resolution Flow', () => {
         aiRecommendation:
           'Match to recurring vendor Cloudflare Inc. and allocate to 6010 Hosting Expense.',
         status: 'OPEN',
-        evidence: [{ amountCents: 14250 }],
-        proposedResolution: { amountCents: 14250, transactionDate: '2026-10-06' },
+        evidence: [
+          {
+            source: 'TRANSACTION_CONTEXT',
+            signedAmountCents: '-14250',
+            rawMemo: 'CARD 4532 CDN SERVICE',
+            pageNumber: 2,
+            sourceSequence: 15,
+          },
+        ],
+        proposedResolution: {
+          amountCents: 14250,
+          signedAmountCents: '-14250',
+          transactionDate: '2026-10-06',
+        },
       },
     ];
 
@@ -108,6 +132,11 @@ test.describe('Exception Center Review & Resolution Flow', () => {
     await expect(page.getByText(/ai recommendation:/i)).toBeVisible();
     await expect(page.getByText(/stripe merchant payout/i).first()).toBeVisible();
 
+    await expect(page.getByText(/^\+.*850\.00$/).last()).toBeVisible();
+    await page.getByRole('button', { name: 'View bank statement memo' }).click();
+    await expect(page.getByText('FPX 0071 STRIPE PAYOUT REF A', { exact: false })).toBeVisible();
+    await expect(page.getByText('Page 2 · Statement line 14')).toBeVisible();
+
     // 4. Click Second Exception to Switch Focus
     const secondException = page.getByRole('button', { name: /cloudflare hosting/i });
     await expect(secondException).toBeVisible();
@@ -115,6 +144,8 @@ test.describe('Exception Center Review & Resolution Flow', () => {
 
     // 5. Verify Detail Pane Updated for Second Exception
     await expect(page.getByText(/match to recurring vendor cloudflare inc/i).first()).toBeVisible();
+
+    await expect(page.getByText(/^-.*142\.50$/).last()).toBeVisible();
 
     // 6. Approve the Proposal
     const approveButton = page.getByRole('button', { name: /approve & record/i });

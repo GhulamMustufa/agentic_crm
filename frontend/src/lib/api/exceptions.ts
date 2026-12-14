@@ -36,7 +36,9 @@ export interface ExceptionItem {
   direction: 'INFLOW' | 'OUTFLOW';
   description: string;
   cleanPayee: string;
-  rawMemo: string;
+  rawMemo?: string;
+  statementPage?: number;
+  statementLine?: number;
   type: ExceptionType;
   friendlyTypeLabel: string;
   friendlyQuestion: string;
@@ -169,9 +171,16 @@ export async function getPendingExceptions(
       const rawType = (item.exceptionType || item.type || 'UNKNOWN_TRANSACTION') as ExceptionType;
       const sev = (item.severity?.toLowerCase() || 'medium') as 'high' | 'medium' | 'low';
 
+      const source = Array.isArray(item.evidence)
+        ? [...item.evidence].reverse().find((entry) => entry?.source === 'TRANSACTION_CONTEXT')
+        : undefined;
+      const signedCents = item.proposedResolution?.signedAmountCents ?? source?.signedAmountCents;
+
       // 1. Amount Extraction
       let amountCentsVal: number | string | undefined;
-      if (item.proposedResolution?.amountCents != null) {
+      if (typeof signedCents === 'number' || typeof signedCents === 'string') {
+        amountCentsVal = signedCents;
+      } else if (item.proposedResolution?.amountCents != null) {
         amountCentsVal = item.proposedResolution.amountCents as number | string;
       } else if (Array.isArray(item.evidence)) {
         const found = item.evidence.find(
@@ -274,15 +283,15 @@ export async function getPendingExceptions(
       }
 
       // 4. Direction
-      const direction: 'INFLOW' | 'OUTFLOW' =
-        item.reason.toLowerCase().includes('received') ||
-        item.reason.toLowerCase().includes('deposit')
-          ? 'INFLOW'
-          : 'OUTFLOW';
+      const hasSignedAmount = signedCents != null && Number.isFinite(Number(signedCents));
+      const isInflow = hasSignedAmount
+        ? Number(signedCents) >= 0
+        : /received|deposit/i.test(item.reason);
+      const direction = isInflow ? 'INFLOW' : 'OUTFLOW';
 
       // 5. Clean Payee & Raw Memo
       const cleanPayee = cleanBankPayee(item.reason);
-      const rawMemo = item.reason.replace(/\s*\(Confidence:\s*\d+%\)\s*/gi, '').trim();
+      const rawMemo = typeof source?.rawMemo === 'string' ? source.rawMemo : undefined;
 
       // 6. Plain-English Friendly Labels & Questions
       let friendlyTypeLabel = 'New Payee';
@@ -339,6 +348,9 @@ export async function getPendingExceptions(
         description: item.reason,
         cleanPayee,
         rawMemo,
+        statementPage: typeof source?.pageNumber === 'number' ? source.pageNumber : undefined,
+        statementLine:
+          typeof source?.sourceSequence === 'number' ? source.sourceSequence : undefined,
         type: rawType,
         friendlyTypeLabel,
         friendlyQuestion,

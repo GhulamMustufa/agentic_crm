@@ -87,7 +87,7 @@ export function ExceptionListClient({
   const [mobileView, setMobileView] = React.useState<'list' | 'detail'>('list');
   const [showRawMemo, setShowRawMemo] = React.useState(false);
   const [selectedCategoryCode, setSelectedCategoryCode] = React.useState<string>('5020');
-  const [rememberRule, setRememberRule] = React.useState(true);
+  const [rememberRule, setRememberRule] = React.useState(false);
   const [statusFilter, setStatusFilter] = React.useState<'ALL' | 'NEW_PAYEE' | 'NEEDS_CATEGORY'>(
     'ALL',
   );
@@ -1467,9 +1467,7 @@ export function ExceptionListClient({
                       onClick={() => setShowRawMemo(!showRawMemo)}
                       className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                     >
-                      <span>
-                        {showRawMemo ? 'Hide raw bank memo' : '🔍 View raw bank statement memo'}
-                      </span>
+                      <span>{showRawMemo ? 'Hide raw bank memo' : 'View bank statement memo'}</span>
                       {showRawMemo ? (
                         <ChevronUp className="w-3 h-3" />
                       ) : (
@@ -1479,7 +1477,13 @@ export function ExceptionListClient({
 
                     {showRawMemo && (
                       <div className="mt-2 p-2.5 rounded-lg bg-background/80 border border-border/70 font-mono text-xs text-muted-foreground break-all leading-relaxed">
-                        {selectedException.rawMemo}
+                        {selectedException.rawMemo || 'Memo unavailable for this item.'}
+                        {selectedException.statementPage && selectedException.statementLine ? (
+                          <div className="mt-1">
+                            Page {selectedException.statementPage} · Statement line{' '}
+                            {selectedException.statementLine}
+                          </div>
+                        ) : null}
                       </div>
                     )}
                   </div>

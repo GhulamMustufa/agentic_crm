@@ -1,4 +1,6 @@
 import * as fs from 'fs';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { Readable } from 'node:stream';
 import * as os from 'os';
 import * as path from 'path';
 
@@ -12,6 +14,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable, Inject } from '@nestjs/common';
 
+import { readStatementStream, validateStatementSize } from './statement-upload';
 import { AppConfigService } from '../config/config.service';
 
 export interface PutObjectOptions {
@@ -21,7 +24,7 @@ export interface PutObjectOptions {
 
 export interface IObjectStorage {
   putObject(key: string, data: Buffer | Uint8Array, options?: PutObjectOptions): Promise<void>;
-  getObject(key: string): Promise<Buffer>;
+  getObject(key: string, statementUpload?: boolean): Promise<Buffer>;
   hasObject(key: string): Promise<boolean>;
   deleteObject(key: string): Promise<void>;
   getPresignedUrl(key: string, expiresInSeconds?: number): Promise<string>;
@@ -41,6 +44,7 @@ export class MemoryStorageService implements IObjectStorage {
     { data: Buffer; contentType?: string; metadata?: Record<string, string> }
   >();
   private readonly diskBaseDir: string;
+  private readonly localSigningSecret = randomBytes(32);
 
   constructor(
     @Inject(AppConfigService)
@@ -85,20 +89,30 @@ export class MemoryStorageService implements IObjectStorage {
     }
   }
 
-  async getObject(key: string): Promise<Buffer> {
+  async getObject(key: string, statementUpload = false): Promise<Buffer> {
     const item = this.store.get(key);
     if (item) {
+      if (statementUpload) {
+        validateStatementSize(item.data.length);
+      }
       return item.data;
     }
 
     try {
       const diskPath = this.getDiskPath(key);
       if (fs.existsSync(diskPath)) {
+        if (statementUpload) {
+          validateStatementSize(fs.statSync(diskPath).size);
+          return await readStatementStream(fs.createReadStream(diskPath));
+        }
         const fileBuf = fs.readFileSync(diskPath);
         this.store.set(key, { data: fileBuf });
         return fileBuf;
       }
-    } catch {
+    } catch (error) {
+      if (statementUpload) {
+        throw error;
+      }
       // Disk lookup failed, fall through
     }
 
@@ -141,16 +155,62 @@ export class MemoryStorageService implements IObjectStorage {
     return `http://localhost:${port}`;
   }
 
-  async getPresignedUrl(key: string, _expiresInSeconds = 900): Promise<string> {
-    return `${this.getBaseUrl()}/storage/download/${encodeURIComponent(key)}`;
+  private signLocalUrl(
+    action: 'upload' | 'download',
+    key: string,
+    expiry: number,
+    mimeType: string,
+  ): Buffer {
+    return createHmac('sha256', this.localSigningSecret)
+      .update(JSON.stringify([action, key, expiry, mimeType]))
+      .digest();
+  }
+
+  verifyLocalUrl(
+    action: 'upload' | 'download',
+    key: string,
+    expiry: string,
+    signature: string,
+    mimeType = '',
+  ): boolean {
+    if (typeof expiry !== 'string' || typeof signature !== 'string') {
+      return false;
+    }
+    const expiresAt = Number(expiry);
+    if (
+      !Number.isSafeInteger(expiresAt) ||
+      Date.now() >= expiresAt ||
+      !/^[a-f0-9]{64}$/.test(signature)
+    ) {
+      return false;
+    }
+    return timingSafeEqual(
+      Buffer.from(signature, 'hex'),
+      this.signLocalUrl(action, key, expiresAt, mimeType),
+    );
+  }
+
+  private localUrl(
+    action: 'upload' | 'download',
+    key: string,
+    expiresInSeconds: number,
+    mimeType = '',
+  ): string {
+    const expiry = Date.now() + expiresInSeconds * 1000;
+    const signature = this.signLocalUrl(action, key, expiry, mimeType).toString('hex');
+    return `${this.getBaseUrl()}/storage/${action}/${encodeURIComponent(key)}?expiry=${expiry}&signature=${signature}`;
+  }
+
+  async getPresignedUrl(key: string, expiresInSeconds = 900): Promise<string> {
+    return this.localUrl('download', key, expiresInSeconds);
   }
 
   async getPresignedUploadUrl(
     key: string,
-    _contentType: string,
-    _expiresInSeconds = 900,
+    contentType: string,
+    expiresInSeconds = 900,
   ): Promise<string> {
-    return `${this.getBaseUrl()}/storage/upload/${encodeURIComponent(key)}`;
+    return this.localUrl('upload', key, expiresInSeconds, contentType);
   }
 
   clear(): void {
@@ -203,7 +263,7 @@ export class S3StorageService implements IObjectStorage {
     await this.client.send(command);
   }
 
-  async getObject(key: string): Promise<Buffer> {
+  async getObject(key: string, statementUpload = false): Promise<Buffer> {
     const command = new GetObjectCommand({
       Bucket: this.bucket,
       Key: key,
@@ -211,6 +271,18 @@ export class S3StorageService implements IObjectStorage {
     const response = await this.client.send(command);
     if (!response.Body) {
       throw new Error(`Empty body returned for object: ${key}`);
+    }
+    if (statementUpload) {
+      const body = response.Body;
+      if (!(body instanceof Readable)) {
+        throw new Error('Expected a readable statement object');
+      }
+      try {
+        validateStatementSize(response.ContentLength ?? 0);
+        return await readStatementStream(body);
+      } finally {
+        body.destroy();
+      }
     }
     const bytes = await response.Body.transformToByteArray();
     return Buffer.from(bytes);
