@@ -360,8 +360,9 @@ export class BankProcessingService {
           reason,
         );
 
+        void exc;
         throw new ValidationError(
-          `Statement processing failed (${excType}): ${reason} [Exception ${exc.id}]`,
+          `We could not read this statement. ${reason.replace(/^Malformed PDF statement:\s*/i, 'This PDF looks damaged or incomplete. ')} Please check the file and try again.`,
         );
       }
 
@@ -733,6 +734,27 @@ export class BankProcessingService {
         }
       }
 
+      // Statement totals must match the rows actually saved: duplicate
+      // lines skipped above must not be counted twice in the totals.
+      if (duplicateExceptionInputs.length > 0 && this.bankingRepo.updateBankStatementTotals) {
+        let savedCredits = 0n;
+        let savedDebits = 0n;
+        for (const line of validLinesToPersist) {
+          if (line.amountCents >= 0n) savedCredits += line.amountCents;
+          else savedDebits += -line.amountCents;
+        }
+        const updatedStatement = await this.bankingRepo.updateBankStatementTotals(
+          tenantId,
+          statement.id,
+          savedDebits,
+          savedCredits,
+          statement.openingBalanceCents + savedCredits - savedDebits,
+        );
+        statement.totalDebitsCents = updatedStatement.totalDebitsCents;
+        statement.totalCreditsCents = updatedStatement.totalCreditsCents;
+        statement.closingBalanceCents = updatedStatement.closingBalanceCents;
+      }
+
       // Persist in batches so a 10k-row file never holds one giant insert.
       const persistedTransactions: BankTransactionEntity[] = [];
       for (let i = 0; i < validLinesToPersist.length; i += 500) {
@@ -986,8 +1008,9 @@ export class BankProcessingService {
           errorMsg,
         );
 
+        void exc;
         throw new UnprocessableEntityError(
-          `AI processing failed (${excType}): ${errorMsg}. Statement marked FAILED. [Exception ${exc.id}]`,
+          'We could not finish sorting this statement. Please try uploading it again.',
         );
       }
 
@@ -1659,6 +1682,34 @@ export class BankProcessingService {
     }
     if (dto.status === 'RESOLVED' && exc.entityType === 'PROPOSAL') {
       this.requirePostingEnabled();
+    }
+    if (dto.status === 'RESOLVED' && exc.status === 'RESOLVED') {
+      throw new ConflictError('This item was already recorded. Use Undo if you need to change it.');
+    }
+    // Validate the chosen category BEFORE changing anything, so an unknown
+    // code is rejected plainly instead of silently using the AI suggestion.
+    if (dto.status === 'RESOLVED') {
+      const codesToCheck = [
+        ...(dto.accountCode ? [dto.accountCode] : []),
+        ...(dto.splits ?? []).flatMap((s) => (s.accountCode && !s.accountId ? [s.accountCode] : [])),
+      ];
+      for (const code of codesToCheck) {
+        if (code === '3020') continue;
+        const acc = await this.ledgerService.findAccountByCode(tenantId, code);
+        if (!acc) {
+          throw new ValidationError(
+            `That category was not found (code ${code}). Nothing was recorded — please pick a category from the list.`,
+          );
+        }
+      }
+      if (dto.accountId) {
+        const acc = await this.ledgerService.getAccountById(tenantId, dto.accountId).catch(() => null);
+        if (!acc) {
+          throw new ValidationError(
+            'That category was not found. Nothing was recorded — please pick a category from the list.',
+          );
+        }
+      }
     }
 
     const updated = await this.bankingRepo.updateExceptionStatus(
