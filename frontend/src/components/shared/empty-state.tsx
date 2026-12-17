@@ -1,6 +1,7 @@
 import * as React from "react"
 import { LucideIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import Link from "next/link"
 
 interface EmptyStateProps {
   icon: LucideIcon
@@ -8,6 +9,7 @@ interface EmptyStateProps {
   description: string
   actionLabel?: string
   onAction?: () => void
+  actionHref?: string
 }
 
 export function EmptyState({
@@ -16,6 +18,7 @@ export function EmptyState({
   description,
   actionLabel,
   onAction,
+  actionHref,
 }: EmptyStateProps) {
   return (
     <div className="flex flex-col items-center justify-center p-8 text-center min-h-[400px] border rounded-lg border-dashed bg-muted/10">
@@ -26,11 +29,15 @@ export function EmptyState({
       <p className="text-sm text-muted-foreground max-w-sm mb-6">
         {description}
       </p>
-      {actionLabel && onAction && (
+      {actionLabel && actionHref ? (
+        <Button asChild>
+          <Link href={actionHref}>{actionLabel}</Link>
+        </Button>
+      ) : actionLabel && onAction ? (
         <Button onClick={onAction}>
           {actionLabel}
         </Button>
-      )}
+      ) : null}
     </div>
   )
 }

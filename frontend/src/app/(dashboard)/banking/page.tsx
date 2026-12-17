@@ -808,6 +808,34 @@ export default function BankingPage() {
     );
   };
 
+  const [sampleLoading, setSampleLoading] = React.useState(false);
+  const handleTrySample = React.useCallback(async () => {
+    setSampleLoading(true);
+    try {
+      const res = await fetch('/sample-statement.csv');
+      if (!res.ok) throw new Error('Sample file not found');
+      const blob = await res.blob();
+      const file = new File([blob], 'SAMPLE-statement.csv', { type: 'text/csv' });
+      toast.info('SAMPLE data: 6 example rows will be added so you can try review.');
+      handleFilesProcess([file]);
+    } catch {
+      toast.error('Could not load the sample. Please upload your own statement instead.');
+    } finally {
+      setSampleLoading(false);
+    }
+    // handleFilesProcess is stable enough for this one-click sample path.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const sampleAutoRan = React.useRef(false);
+  React.useEffect(() => {
+    if (sampleAutoRan.current) return;
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('sample') === '1') {
+      sampleAutoRan.current = true;
+      void handleTrySample();
+    }
+  }, [handleTrySample]);
+
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       handleFilesProcess(e.target.files);
@@ -1158,6 +1186,26 @@ export default function BankingPage() {
                   ))}
                 </div>
               </div>
+              <div className="flex flex-col items-center gap-1.5 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleTrySample}
+                  disabled={sampleLoading}
+                >
+                  {sampleLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5 mr-1.5" />
+                  )}
+                  Try a sample statement
+                </Button>
+                <p className="text-xs text-muted-foreground text-center">
+                  Adds 6 clearly labelled SAMPLE rows so you can try the review flow. Do not
+                  approve them into real books.
+                </p>
+              </div>
             </CardContent>
           </Card>
 
@@ -1324,17 +1372,18 @@ export default function BankingPage() {
                       {isDone && (
                         <div className="mt-3 pt-2.5 border-t border-emerald-500/20 flex flex-wrap items-center justify-between gap-2 text-xs">
                           <div className="flex items-center gap-3 text-muted-foreground">
-                            <span>
+                            <span className="text-sm">
+                              <strong className="text-foreground">Done.</strong>{' '}
                               <strong className="text-foreground font-mono">
                                 {item.transactionsCount || item.result?.transactions?.length || 0}
                               </strong>{' '}
-                              rows sorted,{' '}
+                              rows sorted.{' '}
                               <strong className="text-amber-600 dark:text-amber-400 font-mono">
                                 {item.result?.exceptionsCount ??
                                   item.result?.exceptions?.length ??
                                   0}
                               </strong>{' '}
-                              need review
+                              need your OK.
                             </span>
                           </div>
                           <div className="flex items-center gap-1.5">
@@ -1353,7 +1402,7 @@ export default function BankingPage() {
                                 className="h-7 text-xs border-amber-500/30 text-amber-800 dark:text-amber-200 bg-amber-500/10 hover:bg-amber-500/20"
                               >
                                 <Link href="/exceptions">
-                                  Review Approvals (
+                                  Review now (
                                   {item.result?.exceptionsCount ?? item.result?.exceptions?.length})
                                 </Link>
                               </Button>
