@@ -211,6 +211,7 @@ export interface IBankingRepository {
       userId?: string;
       postedJournalEntryId?: string;
       modifications?: { debitAccountId?: string; creditAccountId?: string };
+      clearPostedJournalEntry?: boolean;
     },
   ): Promise<ProposalEntity>;
 
@@ -253,4 +254,10 @@ export interface IBankingRepository {
     tenantId: string,
     bankTransactionId: string,
   ): Promise<ReconciledTransactionEntity | null>;
+  /** Undo support: remove the reconciliation link (journal history itself is
+   * never deleted — it is reversed with an append-only entry). */
+  deleteReconciliationByTransactionId(
+    tenantId: string,
+    bankTransactionId: string,
+  ): Promise<boolean>;
 }
