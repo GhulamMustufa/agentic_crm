@@ -50,6 +50,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { formatCurrency, formatIsoDate } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import { ExceptionClustersBanner } from './exception-clusters-banner';
+import { ReviewCard, type LastApproved } from './review-card';
 import {
   exceptionKeys,
   ExceptionItem,
@@ -91,7 +92,9 @@ export function ExceptionListClient({
   const [statusFilter, setStatusFilter] = React.useState<'ALL' | 'NEW_PAYEE' | 'NEEDS_CATEGORY'>(
     'ALL',
   );
-  const [viewMode, setViewMode] = React.useState<'split' | 'table'>('table');
+  const [viewMode, setViewMode] = React.useState<'cards' | 'split' | 'table'>('cards');
+  const [sessionReviewed, setSessionReviewed] = React.useState(0);
+  const [lastApproved, setLastApproved] = React.useState<LastApproved | null>(null);
   type ExceptionSortColumn =
     'date' | 'cleanPayee' | 'friendlyTypeLabel' | 'amount' | 'confidenceScore';
 
@@ -319,6 +322,20 @@ export function ExceptionListClient({
       return { previousQueries };
     },
     onSuccess: (_data, variables) => {
+      const done = exceptions.find((e) => e.id === variables.id);
+      if (done) {
+        const cat = STANDARD_CATEGORIES.find((c) => c.code === variables.category);
+        setLastApproved({
+          payee: done.cleanPayee,
+          amount: done.amount,
+          currency: done.currency,
+          categoryName:
+            variables.category === '3020'
+              ? 'Personal (owner draw)'
+              : cat?.name || done.suggestedCategory.replace(/^\d+\s*-\s*/, ''),
+        });
+        setSessionReviewed((n) => n + 1);
+      }
       if (variables?.splits) {
         toast.success(
           `Transaction successfully split across ${variables.splits.length} accounts & posted to General Ledger`,
@@ -826,12 +843,14 @@ export function ExceptionListClient({
       <div className="flex flex-col h-full pt-12">
         <EmptyState
           icon={CheckCircle2}
-          title="All Caught Up!"
-          description="Your accounting books are 100% reconciled. There are no transactions currently waiting for your review."
-          actionLabel="Refresh Queue"
-          onAction={() => {
-            queryClient.invalidateQueries({ queryKey: exceptionKeys.lists() });
-          }}
+          title="All done"
+          description={
+            sessionReviewed > 0
+              ? `You reviewed ${sessionReviewed} item${sessionReviewed === 1 ? '' : 's'}. Nothing else needs your OK. See your profit report next.`
+              : 'Nothing needs your OK right now. Upload a statement and we will ask only about rows we are not sure about.'
+          }
+          actionLabel="View profit report"
+          actionHref="/reports"
         />
       </div>
     );
@@ -881,6 +900,15 @@ export function ExceptionListClient({
         <div className="flex items-center gap-2.5">
           {/* View Mode Toggle */}
           <div className="flex items-center bg-muted/70 p-0.5 rounded-lg border border-border/60">
+            <Button
+              variant={viewMode === 'cards' ? 'secondary' : 'ghost'}
+              size="sm"
+              onClick={() => setViewMode('cards')}
+              className="h-7 text-xs px-2.5 gap-1.5 rounded-md font-medium"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              One by one
+            </Button>
             <Button
               variant={viewMode === 'split' ? 'secondary' : 'ghost'}
               size="sm"
@@ -970,6 +998,26 @@ export function ExceptionListClient({
             Reset Filters
           </Button>
         </Card>
+      ) : viewMode === 'cards' && selectedException ? (
+        <ReviewCard
+          item={selectedException}
+          position={sessionReviewed + 1}
+          total={sessionReviewed + Math.max(serverTotalCount, sortedExceptions.length)}
+          categories={STANDARD_CATEGORIES}
+          selectedCategoryCode={selectedCategoryCode}
+          onCategoryChange={setSelectedCategoryCode}
+          onApprove={handleApprove}
+          onPersonal={() =>
+            resolveMutation.mutate({
+              id: selectedException.id,
+              category: '3020',
+              note: 'Personal / non-business (owner draw)',
+            })
+          }
+          onSkip={handleSkip}
+          busy={resolveMutation.isPending}
+          lastApproved={lastApproved}
+        />
       ) : viewMode === 'table' ? (
         <Card
           className={`flex-1 flex flex-col overflow-hidden border border-border/80 shadow-xs rounded-xl min-h-[480px] ${

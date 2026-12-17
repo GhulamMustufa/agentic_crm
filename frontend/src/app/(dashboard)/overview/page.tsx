@@ -67,6 +67,12 @@ export default function DashboardPage() {
                 Upload statement <ArrowRight className="w-4 h-4 ml-2" />
               </Link>
             </Button>
+            <Button asChild size="lg" variant="outline" className="h-12 px-8 font-semibold">
+              <Link href="/banking?sample=1">Try a sample statement</Link>
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Sample adds 6 clearly labelled SAMPLE rows to try the flow first.
+            </p>
             {exceptionsCount > 0 && (
               <p className="text-sm text-amber-700 dark:text-amber-300">
                 {exceptionsCount} item{exceptionsCount === 1 ? '' : 's'} from an earlier upload
