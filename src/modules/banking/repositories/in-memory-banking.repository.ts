@@ -214,6 +214,24 @@ export class InMemoryBankingRepository implements IBankingRepository {
     return { ...stmt };
   }
 
+  async updateBankStatementTotals(
+    tenantId: string,
+    id: string,
+    totalDebitsCents: bigint,
+    totalCreditsCents: bigint,
+    closingBalanceCents: bigint,
+  ): Promise<BankStatementEntity> {
+    const stmt = await this.findBankStatementById(tenantId, id);
+    if (!stmt) throw new NotFoundError('Bank Statement', id);
+    stmt.totalDebitsCents = totalDebitsCents;
+    stmt.totalCreditsCents = totalCreditsCents;
+    stmt.closingBalanceCents = closingBalanceCents;
+    stmt.updatedAt = new Date();
+    stmt.version += 1;
+    this.statements.set(stmt.id, { ...stmt });
+    return { ...stmt };
+  }
+
   async incrementStatementRetryCount(tenantId: string, id: string): Promise<BankStatementEntity> {
     const stmt = await this.findBankStatementById(tenantId, id);
     if (!stmt) {
