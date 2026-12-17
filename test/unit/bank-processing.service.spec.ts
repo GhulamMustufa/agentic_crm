@@ -208,9 +208,11 @@ describe('BankProcessingService - AI Accountant Workflow', () => {
     const result = await bankProcessingService.processStatementUpload(tenantId, userId, input);
     await bankingRepo.updateBankStatementStatus(tenantId, result.statement.id, 'FAILED');
 
-    await expect(
-      bankProcessingService.processStatementUpload(tenantId, userId, input),
-    ).rejects.toThrow(ConflictError);
+    // PR4 safe retry: re-upload resumes from saved rows instead of dying
+    // as its own duplicate; rows are preserved, not duplicated.
+    const resumed = await bankProcessingService.processStatementUpload(tenantId, userId, input);
+    expect(resumed.statement.id).toBe(result.statement.id);
+    expect(resumed.statement.status).toBe('PARSED');
     const persisted = await bankingRepo.listTransactionsByStatementId(
       tenantId,
       result.statement.id,
