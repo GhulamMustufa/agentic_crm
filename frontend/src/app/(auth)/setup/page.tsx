@@ -66,7 +66,7 @@ export default function SetupPage() {
       authStorage.setActiveTenantId(tenantId);
       authStorage.setTenantCurrency(data.baseCurrency);
 
-      // 2. Seed Standard Chart of Accounts (COA)
+      // 2. Seed Standard  (COA)
       try {
         await apiClient.post('/ledger/accounts/seed-standard', {});
       } catch (err) {
@@ -119,7 +119,7 @@ export default function SetupPage() {
 
             <div>
               <div className="space-y-2">
-                <Label htmlFor="baseCurrency">Primary Operating Currency</Label>
+                <Label htmlFor="baseCurrency">Money you mostly use</Label>
                 <select
                   id="baseCurrency"
                   disabled={isLoading}

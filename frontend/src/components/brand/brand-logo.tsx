@@ -18,7 +18,7 @@ export function BrandLogo({ className, size = 28, priority = false }: BrandLogoP
     >
       <Image
         src="/logo.png"
-        alt="Agentic OS"
+        alt="Agentic Business OS"
         width={size}
         height={size}
         priority={priority}

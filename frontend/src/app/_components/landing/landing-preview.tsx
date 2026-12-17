@@ -32,14 +32,14 @@ export function LandingPreview() {
             className="text-xs font-semibold border-primary/30 text-primary bg-primary/5 mb-3"
           >
             <Sparkles className="w-3 h-3 mr-1" />
-            Interactive Product Preview
+            See how it looks
           </Badge>
           <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-foreground">
-            See the Autonomous Back-Office in Action
+            From statement to sorted books
           </h2>
           <p className="mt-3 text-sm sm:text-base text-muted-foreground">
             Experience how our coordinated AI agents turn messy raw statements into clean, audited
-            general ledger entries in seconds.
+            your books entries in seconds.
           </p>
 
           {/* Interactive Feature Tabs */}
@@ -52,7 +52,7 @@ export function LandingPreview() {
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
-              1. Statement Ingestion
+              1. Upload
             </button>
             <button
               onClick={() => setActiveTab('clustering')}
@@ -62,7 +62,7 @@ export function LandingPreview() {
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
-              2. Smart Payee Clustering
+              2. Sort rows
             </button>
             <button
               onClick={() => setActiveTab('ledger')}
@@ -72,7 +72,7 @@ export function LandingPreview() {
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
-              3. Balanced General Ledger
+              3. Profit report
             </button>
           </div>
         </div>
@@ -282,10 +282,10 @@ export function LandingPreview() {
                   </div>
                   <div className="p-4 rounded-xl border border-border bg-card">
                     <div className="text-xs text-muted-foreground font-medium">
-                      General Ledger Status
+                      your books Status
                     </div>
                     <div className="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">
-                      Audit-Ready
+                      Ready for your accountant
                     </div>
                     <div className="text-xs text-muted-foreground mt-1">
                       Zero unbalanced suspense lines

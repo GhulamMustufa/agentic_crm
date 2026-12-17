@@ -1038,7 +1038,7 @@ export default function InvoicesPage() {
 
         <Card className="border-border/70">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2 p-3.5 sm:p-5">
-            <CardTitle className="text-xs sm:text-sm font-medium">Ledger Protection</CardTitle>
+            <CardTitle className="text-xs sm:text-sm font-medium">Books protection</CardTitle>
             <ShieldCheck className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-500" />
           </CardHeader>
           <CardContent className="p-3.5 sm:p-5 pt-0 sm:pt-0">

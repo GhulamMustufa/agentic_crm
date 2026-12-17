@@ -132,13 +132,13 @@ export default function DashboardPage() {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <h1 className="text-3xl font-bold tracking-tight">Financial Command Center</h1>
+            <h1 className="text-3xl font-bold tracking-tight">Home</h1>
             <Badge
               variant="secondary"
               className="gap-1 px-2.5 py-0.5 font-medium text-xs bg-primary/10 text-primary border-primary/20"
             >
               <Sparkles className="w-3 h-3 text-primary" />
-              Autonomous AI
+              AI
             </Badge>
           </div>
           <p className="text-muted-foreground text-sm mt-1">
@@ -364,7 +364,7 @@ export default function DashboardPage() {
         <Card className="lg:col-span-3 border-border/70 shadow-sm flex flex-col justify-between">
           <div>
             <CardHeader className="pb-3 border-b border-border/40">
-              <CardTitle className="text-base font-semibold">Executive Shortcuts</CardTitle>
+              <CardTitle className="text-base font-semibold">Shortcuts</CardTitle>
               <CardDescription className="text-xs mt-0.5">
                 Direct access to high-priority workflows.
               </CardDescription>
@@ -453,10 +453,10 @@ export default function DashboardPage() {
                 <div className="space-y-0.5">
                   <p className="text-sm font-medium leading-none group-hover:text-primary transition-colors flex items-center gap-1.5">
                     <BarChart3 className="w-4 h-4 text-muted-foreground" />
-                    Trial Balance & Financial Package
+                    Accountant check (trial balance) & Financial Package
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Export audit-ready P&L, Balance Sheet, and Trial Balance.
+                    Export audit-ready P&L, What you own and owe (balance sheet), and Accountant check (trial balance).
                   </p>
                 </div>
                 <ArrowUpRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />

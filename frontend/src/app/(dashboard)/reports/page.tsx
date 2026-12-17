@@ -199,7 +199,7 @@ export default function ReportsPage() {
         ],
       ];
       downloadCsvFile(`balance_sheet_${cleanPeriod}.csv`, rows);
-      toast.success(`Balance Sheet statement exported to CSV successfully`);
+      toast.success(`What you own and owe (balance sheet) statement exported to CSV successfully`);
     } else {
       const tbRows = trialBalance?.rows || trialBalance?.items || [];
       const rows: (string | number)[][] = [
@@ -232,7 +232,7 @@ export default function ReportsPage() {
         ],
       ];
       downloadCsvFile(`trial_balance_${cleanPeriod}.csv`, rows);
-      toast.success(`Trial Balance exported to CSV successfully`);
+      toast.success(`Accountant check (trial balance) exported to CSV successfully`);
     }
   };
 
@@ -255,11 +255,11 @@ export default function ReportsPage() {
               className="gap-1 px-2.5 py-0.5 font-medium text-xs bg-primary/10 text-primary border-primary/20"
             >
               <ShieldCheck className="w-3 h-3 text-primary" />
-              Audit-Ready
+              Ready for your accountant
             </Badge>
           </div>
           <p className="text-muted-foreground text-sm mt-1">
-            Real-time financial statements generated directly from your double-entry General Ledger.
+            Real-time financial statements generated directly from your double-entry your books.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
@@ -298,7 +298,7 @@ export default function ReportsPage() {
           className="gap-2 h-9"
         >
           <TrendingUp className="w-4 h-4" />
-          Profit & Loss (P&L)
+          Profit report
         </Button>
         <Button
           variant={reportType === 'BALANCE_SHEET' ? 'default' : 'outline'}
@@ -307,7 +307,7 @@ export default function ReportsPage() {
           className="gap-2 h-9"
         >
           <Scale className="w-4 h-4" />
-          Balance Sheet
+          For your accountant: balance sheet
         </Button>
         <Button
           variant={reportType === 'TRIAL_BALANCE' ? 'default' : 'outline'}
@@ -316,7 +316,7 @@ export default function ReportsPage() {
           className="gap-2 h-9"
         >
           <FileSpreadsheet className="w-4 h-4" />
-          Trial Balance
+          For your accountant: trial balance
         </Button>
       </div>
 
@@ -331,7 +331,7 @@ export default function ReportsPage() {
             <div>
               <CardTitle className="text-sm font-semibold">Executive Financial Summary</CardTitle>
               <CardDescription className="text-xs">
-                Plain-English analysis computed from verified journal entries.
+                Plain-English analysis computed from verified records.
               </CardDescription>
             </div>
           </div>
@@ -368,7 +368,7 @@ export default function ReportsPage() {
                 </span>
                 <span className="text-muted-foreground/60">•</span>
                 <span>
-                  Accounting Standard: <strong>Accrual Basis (GAAP/IFRS)</strong>
+                  Accounting Standard: <strong>Accountant basis</strong>
                 </span>
               </div>
             </>
@@ -386,7 +386,7 @@ export default function ReportsPage() {
           <CardContent className="flex items-center justify-center py-16 text-muted-foreground gap-2">
             <Loader2 className="w-5 h-5 animate-spin text-primary" />
             <span className="text-sm">
-              Calculating financial statements from your General Ledger...
+              Calculating financial statements from your your books...
             </span>
           </CardContent>
         </Card>
@@ -398,8 +398,8 @@ export default function ReportsPage() {
             </div>
             <h3 className="font-semibold text-lg">No Financial Transactions Recorded Yet</h3>
             <p className="text-sm text-muted-foreground max-w-md mt-1 mb-4">
-              Your business has no posted journal entries for this period. Reconcile bank statements
-              or issue customer invoices to populate real-time P&L, Balance Sheet, and Trial Balance
+              Your business has no posted records for this period. Reconcile bank statements
+              or issue customer invoices to populate real-time P&L, What you own and owe (balance sheet), and For your accountant: trial balance
               reports.
             </p>
           </CardContent>
@@ -529,7 +529,7 @@ export default function ReportsPage() {
                 <div className="flex justify-between items-center">
                   <div>
                     <CardTitle className="text-lg font-semibold">
-                      Statement of Financial Position (Balance Sheet)
+                      For your accountant: balance sheet
                     </CardTitle>
                     <CardDescription className="text-xs mt-0.5">
                       As of Current Reporting Period
@@ -582,7 +582,7 @@ export default function ReportsPage() {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between pb-1 border-b border-border/50">
                     <h3 className="font-semibold text-xs uppercase tracking-wider text-muted-foreground">
-                      Liabilities (Obligations & Payables)
+                      Liabilities (Obligations & Money you owe)
                     </h3>
                     <span className="text-xs font-semibold text-muted-foreground">Amount</span>
                   </div>
@@ -654,7 +654,7 @@ export default function ReportsPage() {
                 <div className="flex justify-between items-center">
                   <div>
                     <CardTitle className="text-lg font-semibold">
-                      General Ledger Trial Balance
+                      your books For your accountant: trial balance
                     </CardTitle>
                     <CardDescription className="text-xs mt-0.5">
                       Complete list of ledger balances demonstrating debit-credit equality.

@@ -10,47 +10,13 @@ interface FaqItem {
 }
 
 const FAQS: FaqItem[] = [
-  {
-    question: 'Why should I switch from QuickBooks Online or Xero if I already pay for them?',
-    answer:
-      'QuickBooks and Xero are passive filing cabinets: they store your data, but force you to spend 10–14 days every month manually clicking, categorizing, and typing journal entries. When a client wire has a single-letter typo or pays via Stripe, QuickBooks breaks and leaves phantom balances. Agentic OS is an autonomous autopilot: it automatically reads bank PDFs, resolves typos, books payment processor fees, clusters recurring merchants in 1 click, and is designed to bring your month-end review down to about 15 minutes for typical small-business statements.',
-  },
-  {
-    question: 'How does Agentic OS handle Stripe, PayPal, and merchant card processing fees?',
-    answer:
-      'In traditional software, when a client pays a $1,000 invoice and Stripe deposits $970.70 after a $29.30 fee, QuickBooks leaves the invoice open with an unpaid $29.30 balance. Agentic OS automatically recognizes merchant payout structures: it settles the $1,000 invoice in full, credits Accounts Receivable, deposits the $970.70 net cash, and automatically writes the $29.30 fee into Account 6030 (Merchant Processing Fees). Zero manual adjustment required.',
-  },
-  {
-    question: 'What happens if a customer wire has a typo or slightly different company name?',
-    answer:
-      'Our intelligent fuzzy-matching engine strips formal corporate suffixes (LLC, Inc, Corp, Sdn Bhd, Pte Ltd) and calculates character similarity using Levenshtein distance. If you invoice "Staright Corp" and the bank wire arrives from "Starlight Corp", the system recognizes the 89% match, verifies the exact unique dollar amount, and auto-settles the open invoice without manual intervention.',
-  },
-  {
-    question:
-      'What happens if I accidentally use my company card for personal coffee or groceries?',
-    answer:
-      'In QuickBooks, personal charges often get mistakenly categorized into business expenses, risking severe tax penalties and piercing the corporate veil during an audit. In Agentic OS, any personal charge has a 1-click "Personal Draw" action. This routes the charge directly to Account 3020 (Owner Personal Draw / Equity Distribution), bypassing your Profit & Loss statement entirely so your business tax deductions remain 100% clean.',
-  },
-  {
-    question: 'Can the AI make arithmetic mistakes or hallucinate my account balances?',
-    answer:
-      'Never. The AI model operates purely as an advisory researcher (extracting text from statements, cleaning vendor names, and proposing categories). The actual general ledger, bank balances, and journal entries are enforced by an unbreakable mathematical engine that guarantees total debits equal total credits (ΣDr = ΣCr) down to the cent. If numbers do not mathematically balance, the transaction is physically blocked from the ledger.',
-  },
-  {
-    question: 'Can I hand these books directly to my CPA or tax accountant?',
-    answer:
-      'Yes! With 1 click, you can export your audited General Ledger, Profit & Loss (Income Statement), Balance Sheet, and Trial Balance in standard CSV or PDF formats. Everything is formatted according to standard GAAP/IFRS principles. Furthermore, our Period Locking feature locks closed tax periods so past numbers can never be accidentally altered after your tax return is filed.',
-  },
-  {
-    question: 'What bank statement formats do you support?',
-    answer:
-      'We support PDF, CSV, PNG, JPG and WebP statement files (up to 15 MB) from many banks, including Maybank, CIMB, Chase, Barclays and HSBC. Results depend on how clear and complete the statement file is.',
-  },
-  {
-    question: 'How is my company financial data protected?',
-    answer:
-      'Each workspace is isolated from other workspaces, and uploaded statements are kept in object storage. To read and categorize a statement, its text or image may be processed by AI providers. See our Privacy Policy for details, including how to ask us to delete your data.',
-  },
+  { question: 'What does Agentic Business OS do?', answer: 'Upload a bank statement (PDF, CSV or photo). We sort the rows and suggest categories. You check only the rows that need your OK, then see a clear profit report.' },
+  { question: 'Do I need accounting knowledge?', answer: 'No. Cards ask simple questions: Yes, record it, Personal, or Skip for now. Accountant reports are grouped under For your accountant.' },
+  { question: 'What if AI is unsure or wrong?', answer: 'Unsure rows wait for your OK. Nothing is recorded until you approve, and Undo can reverse a record.' },
+  { question: 'What files can I upload?', answer: 'PDF, CSV, PNG, JPG or WebP, up to 15 MB (photos up to 10 MB). PDF up to 100 pages, CSV up to 10,000 rows. Clear files work best.' },
+  { question: 'What about personal spending?', answer: 'Tap Personal on the card. It is kept out of your business profit report.' },
+  { question: 'Is it free?', answer: 'Early access today: no card is charged. Planned prices are shown above and billing is not enforced yet.' },
+  { question: 'How is my data protected?', answer: 'Each business is kept separate. To read a statement, its text or image may be processed by AI providers. See our Privacy Policy for details and deletion requests.' },
 ];
 
 export function LandingFaq() {
@@ -75,8 +41,7 @@ export function LandingFaq() {
             Frequently Asked Questions
           </h2>
           <p className="mt-3 text-sm sm:text-base text-muted-foreground">
-            Everything you need to know about why growing businesses choose Agentic OS over legacy
-            accounting software.
+            Simple answers, in plain words.
           </p>
         </div>
 

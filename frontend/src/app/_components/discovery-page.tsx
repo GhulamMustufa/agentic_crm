@@ -59,7 +59,7 @@ export function DiscoveryPage({
           <Link href="/" className="flex items-center gap-2.5 min-w-0">
             <BrandLogo size={28} />
             <span className="font-bold text-base tracking-tight whitespace-nowrap">
-              <span className="sm:hidden">Agentic OS</span>
+              <span className="sm:hidden">Agentic Business OS</span>
               <span className="hidden sm:inline">Agentic Business OS</span>
             </span>
           </Link>

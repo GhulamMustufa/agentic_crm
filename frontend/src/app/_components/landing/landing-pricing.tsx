@@ -20,10 +20,10 @@ export function LandingPricing() {
         'Ideal for solo founders and early-stage companies with straightforward banking.',
       features: [
         'Up to 500 transactions / month',
-        '1 Company Organization',
-        'Native PDF & CSV Bank Statement Extraction',
-        'Automated Chart of Accounts classification',
-        'Standard double-entry General Ledger',
+        '1 business',
+        'Upload PDF, CSV or photo statements',
+        'Automatic category suggestions',
+        'Sorted books and profit report',
         '1 User Account',
         'Standard Email Support',
       ],
@@ -36,15 +36,14 @@ export function LandingPricing() {
       badge: 'MOST POPULAR',
       priceMonthly: 129,
       priceAnnual: 99,
-      description: 'For growing businesses and agencies wanting full autopilot bookkeeping.',
+      description: 'For growing businesses and agencies wanting less manual bookkeeping.',
       features: [
         'Up to 2,500 transactions / month',
-        '3 Company Organizations',
-        'Smart Payee Clustering (1-Click Bulk Approvals)',
-        'Multi-currency & Foreign Exchange conversions',
-        'Automated Invoice & Wire Payment Fuzzy Matching',
-        'Real-time Cash Runway & Financial Forecasting',
-        '5 Team Seats with RBAC permissions',
+        '3 businesses',
+        'Approve repeated rows together',
+        'More than one currency',
+        'Match invoices to bank rows',
+        '5 team members',
         'Priority Email & Chat Support',
       ],
       ctaText: 'Start early access',
@@ -56,15 +55,15 @@ export function LandingPricing() {
       badge: 'FOR FIRMS & PROS',
       priceMonthly: 299,
       priceAnnual: 239,
-      description: 'For accounting firms, fractional CFOs, and multi-entity operations.',
+      description: 'For accounting firms and bookkeepers.',
       features: [
         'Unlimited transactions / month',
-        'Unlimited Client Organizations',
-        'White-label financial exports for CPAs',
+        'Many client businesses',
+        'Reports you can share with your accountant',
         'Audit trail for reviewed entries',
-        'Custom Chart of Accounts mapping templates',
+        'Your own category list',
         'Unlimited Team Seats',
-        'Dedicated Account Manager & Concierge Onboarding',
+        'Help getting started',
       ],
       ctaText: 'Start early access',
       popular: false,
@@ -83,7 +82,7 @@ export function LandingPricing() {
             Simple, Transparent Pricing
           </Badge>
           <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-foreground">
-            Invest in Autopilot. Save Thousands in Labor.
+            Simple planned pricing.
           </h2>
           <p className="mt-3 text-sm sm:text-base text-muted-foreground">
             Early access: billing and trials are not enforced yet, and no card is charged today.

@@ -9,8 +9,6 @@ import {
   FileSpreadsheet,
   Lock,
   Sparkles,
-  CheckCircle2,
-  Quote,
 } from 'lucide-react';
 import { BrandLogo } from '@/components/brand/brand-logo';
 import { ThemeToggle } from '@/components/shared/theme-toggle';
@@ -25,14 +23,14 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <Link
           href="/"
           className="flex items-center gap-2.5 group cursor-pointer"
-          title="Back to Agentic OS Home"
+          title="Back to Agentic Business OS Home"
         >
           <BrandLogo size={28} className="shadow-xs group-hover:scale-105 transition-transform" />
           <div className="flex items-center gap-2">
-            <span className="font-bold text-base tracking-tight text-foreground">Agentic OS</span>
+            <span className="font-bold text-base tracking-tight text-foreground">Agentic Business OS</span>
             <span className="hidden sm:inline-flex items-center text-xs font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
               <Sparkles className="w-3 h-3 mr-1" />
-              Autonomous Finance
+              AI bookkeeping
             </span>
           </div>
         </Link>
@@ -81,18 +79,16 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
                 className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border-primary/20 gap-1.5"
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-primary" />
-                Enterprise Financial Autonomy
+                AI bookkeeping · Early access
               </Badge>
               <span className="text-xs text-muted-foreground font-mono">Early access</span>
             </div>
 
             <h2 className="text-2xl xl:text-3xl font-extrabold tracking-tight text-foreground leading-snug">
-              The Self-Balancing Financial Operating System.
+              Bank statement in. Sorted books out.
             </h2>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Never spend another weekend clicking through bank rows or guessing chart of accounts.
-              Drop statements in, resolve exceptions in 1 click, and close your books with
-              uncompromising mathematical truth.
+              Upload a statement, check only the rows that need your OK, and see your profit clearly.
             </p>
           </div>
 
@@ -104,12 +100,10 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
               </div>
               <div className="space-y-1">
                 <div className="text-sm font-bold text-foreground">
-                  100% Strict Double-Entry Core
+                  You approve before anything is recorded
                 </div>
                 <div className="text-xs text-muted-foreground leading-relaxed">
-                  Total Debits must strictly equal Total Credits (ΣDr = ΣCr). The AI engine is
-                  physically restricted from writing to the general ledger without passing
-                  deterministic math proofs.
+                  AI only suggests. Nothing goes into your books until you say yes, and Undo can reverse it.
                 </div>
               </div>
             </div>
@@ -120,11 +114,10 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
               </div>
               <div className="space-y-1">
                 <div className="text-sm font-bold text-foreground">
-                  Native Multi-Page Statement Extraction
+                  PDF, CSV or photo
                 </div>
                 <div className="text-xs text-muted-foreground leading-relaxed">
-                  Ingests PDF and CSV bank statements across Chase, Barclays, Maybank, and more.
-                  Automatically catches duplicates, cleans vendor names, and extracts line items.
+                  Upload a bank statement file or photo. Duplicates are blocked and rows are sorted for you.
                 </div>
               </div>
             </div>
@@ -135,11 +128,11 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
               </div>
               <div className="space-y-1">
                 <div className="text-sm font-bold text-foreground">
-                  Workspace Isolation
+                  Your business stays private
                 </div>
                 <div className="text-xs text-muted-foreground leading-relaxed">
-                  Each workspace is isolated from other workspaces, and uploaded statements are
-                  kept in object storage. AI providers may process statement content to extract
+                  Each business is kept separate from others, and uploaded statements are
+                  kept in safe storage. AI providers may process statement content to extract
                   and categorize rows — see our Privacy Policy.
                 </div>
               </div>
@@ -148,28 +141,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
 
           {/* Bottom Section: Testimonial & Metrics Strip */}
           <div className="relative z-1 space-y-4 pt-6 border-t border-border/60">
-            {/* Testimonial Quote */}
-            <div className="p-4 rounded-xl bg-card/80 border border-border/60 shadow-xs space-y-2.5">
-              <div className="flex items-center gap-1 text-primary">
-                <Quote className="w-4 h-4 fill-primary/20 rotate-180" />
-                <span className="text-xs font-semibold">Verified Fractional CFO</span>
-              </div>
-              <p className="text-xs text-foreground/90 italic leading-relaxed">
-                &ldquo;We replaced 15 hours of weekly bank reconciliation grind in QuickBooks.
-                Agentic OS clusters recurring merchants automatically and guarantees that general
-                ledger balances never hallucinate.&rdquo;
-              </p>
-              <div className="flex items-center justify-between pt-1 text-xs">
-                <div>
-                  <span className="font-bold text-foreground">Marcus Vance</span>
-                  <span className="text-muted-foreground"> • Partner, LedgerWorks Advisory</span>
-                </div>
-                <span className="inline-flex items-center text-emerald-600 dark:text-emerald-400 font-semibold gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Verified Customer
-                </span>
-              </div>
-            </div>
+
 
             {/* Metrics Strip */}
             <div className="grid grid-cols-3 gap-2 text-center pt-2">
