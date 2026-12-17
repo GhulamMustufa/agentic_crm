@@ -138,6 +138,30 @@ function formatFileSize(bytes: number): string {
 }
 const activePollingJobIds = new Set<string>();
 
+/** Plain words for users: no hashes, IDs or raw server text. */
+function plainUploadError(message: string): string {
+  const lower = message.toLowerCase();
+  if (lower.includes('duplicate') || lower.includes('already uploaded')) {
+    return 'This statement was already uploaded. Check Statement History below.';
+  }
+  if (lower.includes('pages')) {
+    return 'This PDF has too many pages (limit 100). Please split it by month and upload each part.';
+  }
+  if (lower.includes('rows') || lower.includes('over 15 mb') || lower.includes('over 10 mb')) {
+    return message;
+  }
+  if (lower.includes('password') || lower.includes('encrypt')) {
+    return 'This PDF is password-protected. Please remove the password, or upload a CSV instead.';
+  }
+  const cleaned = message
+    .replace(/\b[0-9a-f]{32,}\b/gi, '')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/gi, '')
+    .replace(/\[Exception[^\]]*\]/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return cleaned.length > 220 ? `${cleaned.slice(0, 220)}…` : cleaned || 'Processing failed. Please try again.';
+}
+
 export default function BankingPage() {
   const isMountedRef = React.useRef(true);
   React.useEffect(() => {
@@ -349,7 +373,7 @@ export default function BankingPage() {
       };
       let attempts = 0;
       let completed = false;
-      while (attempts < 120 && !completed && isMountedRef.current) {
+      while (attempts < 160 && !completed && isMountedRef.current) {
         attempts++;
         try {
           const statusRes = await apiClient.get<{
@@ -419,11 +443,13 @@ export default function BankingPage() {
               status: 'FAILED',
               stageName: 'Failed',
               progress: 100,
-              errorMessage: failedReason || 'Processing failed',
+              errorMessage: plainUploadError(failedReason || 'Processing failed'),
             });
             invalidateBanking();
             refetchStatements();
-            toast.error(`"${item.fileName}": ${failedReason || 'Statement parsing failed'}`);
+            toast.error(
+              `"${item.fileName}": ${plainUploadError(failedReason || 'Statement parsing failed')}`,
+            );
             completed = true;
             break;
           } else if (state === 'active') {
@@ -454,7 +480,24 @@ export default function BankingPage() {
           console.warn('Queue item poll retry:', pollErr);
         }
         if (!isMountedRef.current) break;
-        await new Promise((resolve) => setTimeout(resolve, 2500));
+        if (attempts === 120) {
+          updateItem({
+            stageName:
+              'Still processing — you can leave this page and check Statement History later.',
+          });
+        }
+        // Fast checks first (~5 min), then slow checks so the card never
+        // silently freezes on a long statement.
+        await new Promise((resolve) =>
+          setTimeout(resolve, attempts < 120 ? 2500 : 15000),
+        );
+      }
+      if (!completed && isMountedRef.current) {
+        updateItem({
+          stageName:
+            'Still processing — you can leave this page and check Statement History later.',
+        });
+        refetchStatements();
       }
       activePollingJobIds.delete(item.id);
       inFlightIdsRef.current.delete(item.id);
@@ -513,6 +556,7 @@ export default function BankingPage() {
           {
             fileName: item.fileName,
             mimeType,
+            fileSize: item.file.size,
           },
         );
         const { url, objectKey } = presignedRes.data;
@@ -561,7 +605,9 @@ export default function BankingPage() {
 
         await pollStatementJob(jobId, { ...item, jobId });
       } catch (err: any) {
-        const errorMsg = err?.data?.message || err?.message || 'Upload processing failed';
+        const errorMsg = plainUploadError(
+          err?.data?.message || err?.message || 'Upload processing failed',
+        );
         updateItem({
           status: 'FAILED',
           stageName: 'Failed',
@@ -732,9 +778,14 @@ export default function BankingPage() {
       return;
     }
 
-    const uploadable = validFiles.filter((file) => file.size <= 15 * 1024 * 1024);
+    const uploadable = validFiles.filter((file) => {
+      const isImage = resolveStatementMimeType(file).startsWith('image/');
+      return file.size <= (isImage ? 10 : 15) * 1024 * 1024;
+    });
     if (uploadable.length < validFiles.length) {
-      toast.error('Files over 15 MB were skipped. Split them into smaller PDFs or CSVs.');
+      toast.error(
+        'Some files were skipped: limit is 15 MB (10 MB for images). Split them into smaller statements.',
+      );
     }
     if (uploadable.length === 0) return;
 

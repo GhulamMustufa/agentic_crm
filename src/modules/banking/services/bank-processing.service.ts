@@ -195,6 +195,8 @@ export class BankProcessingService {
       simulateAiFailure?: boolean;
       lightweightResult?: boolean;
       jobId?: string | number;
+      /** Object already in storage (queue flow): keep it, don't re-upload a copy. */
+      storedObjectKey?: string;
       onProgress?: (progress: {
         stage: string;
         percent: number;
@@ -225,6 +227,7 @@ export class BankProcessingService {
       Buffer.isBuffer(dto.content)
         ? dto.content.length
         : Buffer.byteLength(dto.content, dto.mimeType === 'text/csv' ? 'utf8' : 'base64'),
+      dto.mimeType,
     );
     let bankAccount: BankAccountEntity | null = null;
     if (dto.bankAccountId) {
@@ -270,8 +273,9 @@ export class BankProcessingService {
           reason: `Bank statement with identical cryptographic hash (${fileSha256}) was previously uploaded on ${existingByHash.createdAt.toISOString()}`,
           evidence: [{ fileSha256, previousStatementId: existingByHash.id }],
         });
+        void exception;
         throw new ConflictError(
-          `Duplicate statement rejected: file matches existing statement ${existingByHash.id} (Exception: ${exception.id})`,
+          'This statement was already uploaded. Check Statement History — no need to upload it again.',
         );
       }
 
@@ -498,8 +502,9 @@ export class BankProcessingService {
             severity: 'HIGH',
             reason: `Statement covering period ${parsedData.startDate} to ${parsedData.endDate} already exists for bank account ${bankAccount.accountName}`,
           });
+          void exc;
           throw new ConflictError(
-            `Statement period (${parsedData.startDate} to ${parsedData.endDate}) already uploaded for this account. Exception: ${exc.id}`,
+            `A statement for ${parsedData.startDate} to ${parsedData.endDate} was already uploaded for this account. Check Statement History below.`,
           );
         }
       }
@@ -550,8 +555,10 @@ export class BankProcessingService {
         };
       }
 
-      // Archive raw document to Object Storage (Neon S3)
-      if (this.storage) {
+      // Archive raw document to Object Storage (Neon S3). In the queue flow
+      // the original upload object is already stored, so keep that single
+      // copy instead of re-uploading the same buffer.
+      if (this.storage && !options?.storedObjectKey) {
         const ext = dto.mimeType === 'text/csv' ? 'csv' : 'pdf';
         const storageKey = `${tenantId}/statements/${fileSha256}.${ext}`;
         const fileBuffer = Buffer.isBuffer(dto.content)

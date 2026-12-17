@@ -26,6 +26,7 @@ export interface IObjectStorage {
   putObject(key: string, data: Buffer | Uint8Array, options?: PutObjectOptions): Promise<void>;
   getObject(key: string, statementUpload?: boolean): Promise<Buffer>;
   hasObject(key: string): Promise<boolean>;
+  getObjectSize?(key: string): Promise<number | null>;
   deleteObject(key: string): Promise<void>;
   getPresignedUrl(key: string, expiresInSeconds?: number): Promise<string>;
   getPresignedUploadUrl(
@@ -127,6 +128,17 @@ export class MemoryStorageService implements IObjectStorage {
       return fs.existsSync(this.getDiskPath(key));
     } catch {
       return false;
+    }
+  }
+
+  async getObjectSize(key: string): Promise<number | null> {
+    const item = this.store.get(key);
+    if (item) return item.data.length;
+    try {
+      const diskPath = this.getDiskPath(key);
+      return fs.existsSync(diskPath) ? fs.statSync(diskPath).size : null;
+    } catch {
+      return null;
     }
   }
 
@@ -305,6 +317,25 @@ export class S3StorageService implements IObjectStorage {
           (err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404)
       ) {
         return false;
+      }
+      throw err;
+    }
+  }
+
+  async getObjectSize(key: string): Promise<number | null> {
+    try {
+      const response = await this.client.send(
+        new HeadObjectCommand({ Bucket: this.bucket, Key: key }),
+      );
+      return response.ContentLength ?? null;
+    } catch (err: unknown) {
+      if (
+        err &&
+        typeof err === 'object' &&
+        ((err as { name?: string }).name === 'NotFound' ||
+          (err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404)
+      ) {
+        return null;
       }
       throw err;
     }

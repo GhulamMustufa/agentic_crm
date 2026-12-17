@@ -45,6 +45,7 @@ export type UploadStatementDto = z.infer<typeof uploadStatementSchema>;
 export const presignedUrlSchema = z.object({
   fileName: z.string().min(1).max(255),
   mimeType: z.enum(supportedStatementMimeTypes),
+  fileSize: z.number().int().positive().optional(),
 });
 
 export type PresignedUrlInput = z.input<typeof presignedUrlSchema>;

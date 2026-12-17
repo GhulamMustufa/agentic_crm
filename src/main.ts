@@ -19,9 +19,9 @@ async function bootstrap() {
   const config = app.get(AppConfigService);
   app.enableShutdownHooks();
 
-  // Increase payload limit for large multi-page bank statements & document OCR (up to 50MB)
-  app.use(json({ limit: '50mb' }));
-  app.use(urlencoded({ extended: true, limit: '50mb' }));
+  // Statements upload direct to object storage, never through JSON bodies.
+  app.use(json({ limit: '2mb' }));
+  app.use(urlencoded({ extended: true, limit: '2mb' }));
 
   // Global Exception Filter
   app.useGlobalFilters(new GlobalExceptionFilter());

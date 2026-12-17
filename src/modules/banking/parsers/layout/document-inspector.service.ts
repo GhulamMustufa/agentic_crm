@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as pdfParseModule from 'pdf-parse';
 
+import { MAX_PDF_PAGES } from '../../../../core/storage/statement-upload';
+
 import type { BankCode, DocumentInspectionResult, SuggestedExtractionMode } from './layout.types';
 
 @Injectable()
@@ -39,6 +41,28 @@ export class DocumentInspectorService {
         suggestedMode: 'UNSUPPORTED',
         confidence: 0,
         reasons: ['Missing %PDF- header magic bytes'],
+      };
+    }
+
+    // 1b. Cheap page-count pre-check from the PDF page tree, before any
+    // full text extraction of a huge document.
+    const declaredPages = estimatePdfPageCount(rawBuffer);
+    if (declaredPages !== null && declaredPages > MAX_PDF_PAGES) {
+      return {
+        isValidPdf: false,
+        isEncrypted: false,
+        pageCount: declaredPages,
+        totalCharacters: 0,
+        averageCharsPerPage: 0,
+        isSearchableText: false,
+        detectedBank: 'UNKNOWN',
+        bankDisplayName: 'Unknown Bank',
+        detectedFormat: 'EXCESSIVE_PAGES',
+        suggestedMode: 'UNSUPPORTED',
+        confidence: 0,
+        reasons: [
+          `This PDF has ${declaredPages} pages (limit ${MAX_PDF_PAGES}). Please split it by month and upload each part.`,
+        ],
       };
     }
 
@@ -107,7 +131,7 @@ export class DocumentInspectorService {
       }
     }
 
-    if (pageCount > 1500) {
+    if (pageCount > MAX_PDF_PAGES) {
       return {
         isValidPdf: false,
         isEncrypted: false,
@@ -121,7 +145,7 @@ export class DocumentInspectorService {
         suggestedMode: 'UNSUPPORTED',
         confidence: 0,
         reasons: [
-          `Document page count (${pageCount}) exceeds the maximum supported limit of 1500 pages`,
+          `This PDF has ${pageCount} pages (limit ${MAX_PDF_PAGES}). Please split it by month and upload each part.`,
         ],
       };
     }
@@ -432,4 +456,22 @@ export class DocumentInspectorService {
 
     return undefined;
   }
+}
+
+/**
+ * Best-effort page count from uncompressed `/Type /Pages ... /Count N`
+ * dictionaries. Returns the largest declared count, or null when the page
+ * tree is compressed (the post-extraction cap still applies then).
+ */
+export function estimatePdfPageCount(buffer: Buffer): number | null {
+  const text = buffer.toString('latin1');
+  let max: number | null = null;
+  const pattern = /\/Type\s*\/Pages\b[^>]{0,200}?\/Count\s+(\d+)/g;
+  for (const match of text.matchAll(pattern)) {
+    const count = Number(match[1]);
+    if (Number.isFinite(count) && (max === null || count > max)) {
+      max = count;
+    }
+  }
+  return max;
 }

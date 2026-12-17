@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { ValidationError } from '../../../core/errors/app-error';
+import { MAX_CSV_ROWS } from '../../../core/storage/statement-upload';
 
 import type {
   IStatementParser,
@@ -267,6 +268,11 @@ export class CsvStatementParser implements IStatementParser {
 
     if (lines.length < 2) {
       throw new ValidationError('CSV statement is empty or missing headers');
+    }
+    if (lines.length - 1 > MAX_CSV_ROWS) {
+      throw new ValidationError(
+        `This CSV has over ${MAX_CSV_ROWS.toLocaleString('en-US')} rows. Please split the file by month and upload each part separately.`,
+      );
     }
 
     // 1. Identify columns from header row
