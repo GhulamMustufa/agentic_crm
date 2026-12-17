@@ -496,6 +496,7 @@ export class InMemoryBankingRepository implements IBankingRepository {
       userId?: string;
       postedJournalEntryId?: string;
       modifications?: { debitAccountId?: string; creditAccountId?: string };
+      clearPostedJournalEntry?: boolean;
     },
   ): Promise<ProposalEntity> {
     const p = await this.findProposalById(tenantId, id);
@@ -509,6 +510,11 @@ export class InMemoryBankingRepository implements IBankingRepository {
     }
     if (options?.postedJournalEntryId) {
       p.postedJournalEntryId = options.postedJournalEntryId;
+    }
+    if (options?.clearPostedJournalEntry) {
+      p.postedJournalEntryId = undefined;
+      p.resolvedByUserId = undefined;
+      p.resolvedAt = undefined;
     }
     if (options?.modifications?.debitAccountId) {
       p.debitAccountId = options.modifications.debitAccountId;
@@ -638,6 +644,10 @@ export class InMemoryBankingRepository implements IBankingRepository {
       throw new NotFoundError('Exception Item', id);
     }
     exc.status = status;
+    if (status === 'OPEN' && !resolvedByUserId) {
+      exc.resolvedByUserId = undefined;
+      exc.resolvedAt = undefined;
+    }
     if (resolvedByUserId) {
       exc.resolvedByUserId = resolvedByUserId;
       exc.resolvedAt = new Date();
@@ -679,5 +689,15 @@ export class InMemoryBankingRepository implements IBankingRepository {
       return null;
     }
     return { ...r };
+  }
+
+  async deleteReconciliationByTransactionId(
+    tenantId: string,
+    bankTransactionId: string,
+  ): Promise<boolean> {
+    const r = this.reconciliations.get(bankTransactionId);
+    if (!r || r.tenantId !== tenantId) {return false;}
+    this.reconciliations.delete(bankTransactionId);
+    return true;
   }
 }
