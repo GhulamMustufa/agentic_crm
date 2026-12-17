@@ -56,6 +56,11 @@ export const queueStatementUploadSchema = z.object({
   fileName: z.string().min(1).max(255),
   mimeType: z.enum(supportedStatementMimeTypes),
   objectKey: z.string().min(5),
+  // Optional client-computed hash for duplicate pre-check before queueing.
+  fileSha256: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   manualBankName: z.string().min(2).optional(),
   manualAccountType: z.enum(['CHECKING', 'SAVINGS', 'CREDIT_CARD']).optional(),
   manualAccountNumberLast4: z
