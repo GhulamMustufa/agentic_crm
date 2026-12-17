@@ -271,7 +271,18 @@ export class AiGatewayService {
     for (const providerName of order) {
       try {
         const provider = this.getProvider(providerName);
-        const result = await provider.extractStructured(request);
+        // Enforce the per-call timeout (previously declared but unused):
+        // a hung provider must not hold the worker forever.
+        const timeoutMs = request.timeoutMs ?? 60000;
+        const result = await Promise.race([
+          provider.extractStructured(request),
+          new Promise<never>((_, reject) =>
+            setTimeout(
+              () => reject(new Error(`AI extraction timed out after ${timeoutMs}ms`)),
+              timeoutMs,
+            ),
+          ),
+        ]);
         return { ...result, providerUsed: providerName };
       } catch (err) {
         lastError = err;
