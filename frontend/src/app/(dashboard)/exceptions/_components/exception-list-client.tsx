@@ -58,6 +58,7 @@ import {
   PaginatedExceptionsResult,
   getPendingExceptions,
   resolveException,
+  undoExceptionResolution,
   batchResolveExceptions,
   SplitAllocationPayload,
 } from '@/lib/api/exceptions';
@@ -272,6 +273,7 @@ export function ExceptionListClient({
         splits,
       ),
     onMutate: async ({ id }) => {
+      const doneItem = exceptions.find((e) => e.id === id);
       await queryClient.cancelQueries({ queryKey: exceptionKeys.lists() });
       const previousQueries = queryClient.getQueriesData<
         PaginatedExceptionsResult | ExceptionItem[]
@@ -319,13 +321,14 @@ export function ExceptionListClient({
         setSelectedId(null);
       }
 
-      return { previousQueries };
+      return { previousQueries, doneItem };
     },
-    onSuccess: (_data, variables) => {
-      const done = exceptions.find((e) => e.id === variables.id);
+    onSuccess: (_data, variables, context) => {
+      const done = context?.doneItem || exceptions.find((e) => e.id === variables.id);
       if (done) {
         const cat = STANDARD_CATEGORIES.find((c) => c.code === variables.category);
         setLastApproved({
+          exceptionId: done.id,
           payee: done.cleanPayee,
           amount: done.amount,
           currency: done.currency,
@@ -684,6 +687,24 @@ export function ExceptionListClient({
     }
   };
 
+  const undoMutation = useMutation({
+    mutationFn: (id: string) => undoExceptionResolution(id),
+    onSuccess: () => {
+      toast.success('Undone — entry reversed, card is back in your review list.');
+      setLastApproved(null);
+      setSessionReviewed((n) => Math.max(0, n - 1));
+    },
+    onError: (err: unknown) => {
+      const errObj = err as { data?: { message?: string }; message?: string };
+      toast.error(errObj?.data?.message || errObj?.message || 'Could not undo. Please retry.');
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: exceptionKeys.all });
+      queryClient.invalidateQueries({ queryKey: ['bank-transactions'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-overview'] });
+    },
+  });
+
   const handleApprove = () => {
     if (selectedId && !resolveMutation.isPending) {
       resolveMutation.mutate({ id: selectedId, category: selectedCategoryCode });
@@ -1017,6 +1038,10 @@ export function ExceptionListClient({
           onSkip={handleSkip}
           busy={resolveMutation.isPending}
           lastApproved={lastApproved}
+          onUndo={
+            lastApproved ? () => undoMutation.mutate(lastApproved.exceptionId) : undefined
+          }
+          undoBusy={undoMutation.isPending}
         />
       ) : viewMode === 'table' ? (
         <Card
