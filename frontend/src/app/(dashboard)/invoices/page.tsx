@@ -344,10 +344,10 @@ export default function InvoicesPage() {
   const [formLines, setFormLines] = React.useState<FormLineItem[]>([
     {
       id: 'line-1',
-      description: 'Enterprise Architecture & System Implementation',
+      description: '',
       accountId: '',
       quantity: 1,
-      unitPrice: 30000,
+      unitPrice: 0,
     },
   ]);
 
@@ -418,13 +418,7 @@ export default function InvoicesPage() {
           prev.map((l) => ({
             ...l,
             accountId: suggested.id,
-            description:
-              l.description === 'Enterprise Architecture & System Implementation' ||
-              l.description === 'Vendor Goods / Operating Expense'
-                ? newType === 'INVOICE'
-                  ? 'Enterprise Architecture & System Implementation'
-                  : 'Vendor Goods / Operating Expense'
-                : l.description,
+            description: l.description,
           })),
         );
       }
@@ -618,10 +612,10 @@ export default function InvoicesPage() {
     setFormLines([
       {
         id: 'line-1',
-        description: 'Enterprise Architecture & System Implementation',
+        description: '',
         accountId: defaultRevenue?.id || '',
         quantity: 1,
-        unitPrice: 30000,
+        unitPrice: 0,
       },
     ]);
   }, [
@@ -1949,7 +1943,7 @@ export default function InvoicesPage() {
                             Description
                           </Label>
                           <Input
-                            placeholder="e.g. Enterprise Architecture Consulting"
+                            placeholder="e.g. Consulting services"
                             value={line.description}
                             onChange={(e) =>
                               handleUpdateLine(line.id, 'description', e.target.value)

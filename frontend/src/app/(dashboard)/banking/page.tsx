@@ -130,6 +130,12 @@ interface BatchQueueItem {
 }
 
 const BATCH_QUEUE_STORAGE_KEY = 'agentic_os_active_batch_queue';
+
+function formatFileSize(bytes: number): string {
+  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 const activePollingJobIds = new Set<string>();
 
 export default function BankingPage() {
@@ -160,13 +166,13 @@ export default function BankingPage() {
   // Account Creation Form State
   const [isAddingAccount, setIsAddingAccount] = React.useState(false);
   const [isSubmittingAccount, setIsSubmittingAccount] = React.useState(false);
-  const [newAccountName, setNewAccountName] = React.useState('Primary Operating Checking');
-  const [newInstitution, setNewInstitution] = React.useState('Mercury Bank');
+  const [newAccountName, setNewAccountName] = React.useState('');
+  const [newInstitution, setNewInstitution] = React.useState('');
   const [newAccountType, setNewAccountType] = React.useState<
     'CHECKING' | 'SAVINGS' | 'CREDIT_CARD'
   >('CHECKING');
   const tenantCurrency = useTenantCurrency();
-  const [newLast4, setNewLast4] = React.useState('4092');
+  const [newLast4, setNewLast4] = React.useState('');
   const [newCurrency, setNewCurrency] = React.useState('MYR');
 
   React.useEffect(() => {
@@ -223,6 +229,23 @@ export default function BankingPage() {
   React.useEffect(() => {
     refetchStatements();
   }, [refetchStatements]);
+
+  // Auto-refresh statement history after queue items finish, so the new
+  // statement appears without pressing Refresh. A short delayed refetch
+  // covers the record becoming visible just after completion.
+  const finishedQueueCount = batchQueue.filter(
+    (i) => i.status === 'COMPLETED' || i.status === 'FAILED',
+  ).length;
+  const prevFinishedQueueCountRef = React.useRef(finishedQueueCount);
+  React.useEffect(() => {
+    if (finishedQueueCount > prevFinishedQueueCountRef.current) {
+      refetchStatements();
+      const timer = setTimeout(() => refetchStatements(), 3000);
+      prevFinishedQueueCountRef.current = finishedQueueCount;
+      return () => clearTimeout(timer);
+    }
+    prevFinishedQueueCountRef.current = finishedQueueCount;
+  }, [finishedQueueCount, refetchStatements]);
 
   const loadAccounts = React.useCallback(async () => {
     await refetchAccounts();
@@ -454,7 +477,7 @@ export default function BankingPage() {
       try {
         updateItem({
           status: 'UPLOADING',
-          stageName: 'Uploading to secure object storage...',
+          stageName: 'Uploading statement...',
           progress: 15,
           step: 1,
         });
@@ -660,7 +683,7 @@ export default function BankingPage() {
         setSelectedAccountId(created.id);
       }
       setIsAddingAccount(false);
-      toast.success('Bank account connected successfully');
+      toast.success('Account name saved');
     } catch (err) {
       console.error(err);
       toast.error('Failed to save bank account');
@@ -790,12 +813,11 @@ export default function BankingPage() {
               className="gap-1 px-2.5 py-0.5 font-medium text-xs bg-primary/10 text-primary border-primary/20"
             >
               <Landmark className="w-3 h-3 text-primary" />
-              Connected Vault
+              {accounts.length} account{accounts.length === 1 ? '' : 's'} saved
             </Badge>
           </div>
           <p className="text-muted-foreground text-sm mt-1">
-            Connect bank accounts and import statements for automated reconciliation and zero-touch
-            bookkeeping.
+            Upload a statement first — adding an account name is optional and can be done below.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -816,143 +838,13 @@ export default function BankingPage() {
             />
             Refresh
           </Button>
-          <Button size="sm" onClick={() => setIsAddingAccount((prev) => !prev)} className="h-9">
-            <Plus className="w-3.5 h-3.5 mr-1.5" />
-            {isAddingAccount ? 'Cancel' : 'Connect Account'}
-          </Button>
         </div>
       </div>
 
-      {/* Add Account Inline Form */}
-      {isAddingAccount && (
-        <Card className="border-primary/30 bg-primary/5 shadow-sm animate-in fade-in duration-200">
-          <CardHeader className="pb-3 border-b border-primary/10">
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="text-base font-semibold">Connect New Bank Account</CardTitle>
-                <CardDescription className="text-xs mt-0.5">
-                  Register a checking or credit account connected to your General Ledger Cash
-                  account (1010).
-                </CardDescription>
-              </div>
-              <Badge
-                variant="outline"
-                className="text-xs bg-primary/10 border-primary/20 text-primary"
-              >
-                Direct Ledger Link
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-4">
-            <form onSubmit={handleCreateAccount} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="accountName" className="text-xs font-medium">
-                    Account Nickname
-                  </Label>
-                  <Input
-                    id="accountName"
-                    value={newAccountName}
-                    onChange={(e) => setNewAccountName(e.target.value)}
-                    placeholder="e.g. Primary Operating Checking"
-                    className="h-9 text-sm"
-                    required
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="institution" className="text-xs font-medium">
-                    Bank / Institution
-                  </Label>
-                  <Input
-                    id="institution"
-                    value={newInstitution}
-                    onChange={(e) => setNewInstitution(e.target.value)}
-                    placeholder="e.g. Mercury, Maybank, Chase"
-                    className="h-9 text-sm"
-                    required
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="accountType" className="text-xs font-medium">
-                    Account Type
-                  </Label>
-                  <select
-                    id="accountType"
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    value={newAccountType}
-                    onChange={(e) =>
-                      setNewAccountType(e.target.value as 'CHECKING' | 'SAVINGS' | 'CREDIT_CARD')
-                    }
-                  >
-                    <option value="CHECKING">Checking Account</option>
-                    <option value="SAVINGS">Savings Account</option>
-                    <option value="CREDIT_CARD">Corporate Credit Card</option>
-                  </select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="currency" className="text-xs font-medium">
-                    Currency
-                  </Label>
-                  <select
-                    id="currency"
-                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    value={newCurrency}
-                    onChange={(e) => setNewCurrency(e.target.value)}
-                  >
-                    <option value="USD">USD ($ - US Dollar)</option>
-                    <option value="MYR">MYR (RM - Malaysian Ringgit)</option>
-                    <option value="SGD">SGD (S$ - Singapore Dollar)</option>
-                    <option value="EUR">EUR (€ - Euro)</option>
-                    <option value="GBP">GBP (£ - British Pound)</option>
-                    <option value="AED">AED (AED - UAE Dirham)</option>
-                    <option value="CAD">CAD (C$ - Canadian Dollar)</option>
-                    <option value="AUD">AUD (A$ - Australian Dollar)</option>
-                  </select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="last4" className="text-xs font-medium">
-                    Last 4 Digits
-                  </Label>
-                  <Input
-                    id="last4"
-                    maxLength={4}
-                    value={newLast4}
-                    onChange={(e) => setNewLast4(e.target.value.replace(/\D/g, ''))}
-                    placeholder="4092"
-                    className="h-9 text-sm font-mono"
-                    required
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setIsAddingAccount(false)}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" size="sm" disabled={isSubmittingAccount}>
-                  {isSubmittingAccount ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 mr-2 animate-spin" />
-                      Saving...
-                    </>
-                  ) : (
-                    'Save Account'
-                  )}
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-      )}
-
       {/* Main Grid: Connected Accounts vs. Statement Uploader */}
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-12">
         {/* Left Column (5 cols): Connected Bank Accounts */}
-        <div className="lg:col-span-5 flex flex-col gap-4">
+        <div className="order-2 lg:order-1 lg:col-span-5 flex flex-col gap-4">
           <Card className="border-border/70 shadow-sm flex-1">
             <CardHeader className="pb-3 border-b border-border/40">
               <div className="flex items-center justify-between">
@@ -1082,7 +974,7 @@ export default function BankingPage() {
         </div>
 
         {/* Right Column (7 cols): Modern Statement Uploader & Stepper */}
-        <div className="lg:col-span-7 flex flex-col gap-4">
+        <div className="order-1 lg:order-2 lg:col-span-7 flex flex-col gap-4">
           {/* Permanent Upload Dropzone Card */}
           <Card className="border-border/70 shadow-sm">
             <CardHeader className="pb-3 border-b border-border/40">
@@ -1093,8 +985,7 @@ export default function BankingPage() {
                     Upload Bank Statements
                   </CardTitle>
                   <CardDescription className="text-xs mt-0.5">
-                    Drag and drop single or batch PDF statements and CSV exports for automated
-                    multi-file reconciliation.
+                    PDF, CSV, PNG, JPG or WebP · up to 15 MB. You can add more than one file.
                   </CardDescription>
                 </div>
                 <Badge
@@ -1102,7 +993,7 @@ export default function BankingPage() {
                   className="text-xs font-mono text-emerald-600 dark:text-emerald-400 border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 font-semibold"
                 >
                   <ShieldCheck className="w-3.5 h-3.5 mr-1" />
-                  Bank-Grade Encryption
+                  Stored in object storage
                 </Badge>
               </div>
             </CardHeader>
@@ -1151,7 +1042,7 @@ export default function BankingPage() {
                         className="h-8 text-xs font-mono"
                         value={manualLast4}
                         onChange={(e) => setManualLast4(e.target.value.replace(/\D/g, ''))}
-                        placeholder="e.g. 4092"
+                        placeholder="e.g. 1234"
                       />
                     </div>
                   </div>
@@ -1191,7 +1082,7 @@ export default function BankingPage() {
                     Click or drag bank statements & photos here
                   </h3>
                   <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                    Add a bank statement to prepare it for review. PDF, CSV, and images up to 15 MB.
+                    PDF, CSV, PNG, JPG or WebP · up to 15 MB
                   </p>
                 </div>
 
@@ -1218,6 +1109,18 @@ export default function BankingPage() {
               </div>
             </CardContent>
           </Card>
+
+          <div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsAddingAccount((prev) => !prev)}
+              className="h-9"
+            >
+              <Plus className="w-3.5 h-3.5 mr-1.5" />
+              {isAddingAccount ? 'Cancel' : 'Add account name (optional)'}
+            </Button>
+          </div>
 
           {/* Active Processing Queue Card (Rendered whenever batchQueue has items) */}
           {batchQueue.length > 0 && (
@@ -1303,7 +1206,7 @@ export default function BankingPage() {
                                 {item.fileName}
                               </span>
                               <span className="text-xs font-mono text-muted-foreground">
-                                ({(item.fileSize / (1024 * 1024)).toFixed(2)} MB)
+                                ({formatFileSize(item.fileSize)})
                               </span>
                             </div>
                             <div className="text-xs text-muted-foreground truncate mt-0.5">
@@ -1374,29 +1277,14 @@ export default function BankingPage() {
                               <strong className="text-foreground font-mono">
                                 {item.transactionsCount || item.result?.transactions?.length || 0}
                               </strong>{' '}
-                              rows
-                            </span>
-                            <span>•</span>
-                            <span>
-                              <strong className="text-blue-600 dark:text-blue-400 font-mono">
-                                {item.result?.proposalsCount ?? item.result?.proposals?.length ?? 0}
+                              rows sorted,{' '}
+                              <strong className="text-amber-600 dark:text-amber-400 font-mono">
+                                {item.result?.exceptionsCount ??
+                                  item.result?.exceptions?.length ??
+                                  0}
                               </strong>{' '}
-                              suggestions
+                              need review
                             </span>
-                            {(item.result?.exceptionsCount ??
-                              item.result?.exceptions?.length ??
-                              0) > 0 && (
-                              <>
-                                <span>•</span>
-                                <span>
-                                  <strong className="text-amber-600 dark:text-amber-400 font-mono">
-                                    {item.result?.exceptionsCount ??
-                                      item.result?.exceptions?.length}
-                                  </strong>{' '}
-                                  needs review
-                                </span>
-                              </>
-                            )}
                           </div>
                           <div className="flex items-center gap-1.5">
                             <Button asChild size="sm" variant="outline" className="h-7 text-xs">
@@ -1465,6 +1353,132 @@ export default function BankingPage() {
           )}
         </div>
       </div>
+
+      {/* Add Account Inline Form */}
+      {isAddingAccount && (
+        <Card className="border-primary/30 bg-primary/5 shadow-sm animate-in fade-in duration-200">
+          <CardHeader className="pb-3 border-b border-primary/10">
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="text-base font-semibold">Add account name (optional)</CardTitle>
+                <CardDescription className="text-xs mt-0.5">
+                  This only saves a name for sorting statements. It does not connect to your bank
+                  or pull transactions automatically.
+                </CardDescription>
+              </div>
+              <Badge
+                variant="outline"
+                className="text-xs bg-primary/10 border-primary/20 text-primary"
+              >
+                Optional
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-4">
+            <form onSubmit={handleCreateAccount} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="accountName" className="text-xs font-medium">
+                    Account Nickname
+                  </Label>
+                  <Input
+                    id="accountName"
+                    value={newAccountName}
+                    onChange={(e) => setNewAccountName(e.target.value)}
+                    placeholder="e.g. Primary Operating Checking"
+                    className="h-9 text-sm"
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="institution" className="text-xs font-medium">
+                    Bank / Institution
+                  </Label>
+                  <Input
+                    id="institution"
+                    value={newInstitution}
+                    onChange={(e) => setNewInstitution(e.target.value)}
+                    placeholder="e.g. Maybank, Chase"
+                    className="h-9 text-sm"
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="accountType" className="text-xs font-medium">
+                    Account Type
+                  </Label>
+                  <select
+                    id="accountType"
+                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    value={newAccountType}
+                    onChange={(e) =>
+                      setNewAccountType(e.target.value as 'CHECKING' | 'SAVINGS' | 'CREDIT_CARD')
+                    }
+                  >
+                    <option value="CHECKING">Checking Account</option>
+                    <option value="SAVINGS">Savings Account</option>
+                    <option value="CREDIT_CARD">Corporate Credit Card</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="currency" className="text-xs font-medium">
+                    Currency
+                  </Label>
+                  <select
+                    id="currency"
+                    className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    value={newCurrency}
+                    onChange={(e) => setNewCurrency(e.target.value)}
+                  >
+                    <option value="USD">USD ($ - US Dollar)</option>
+                    <option value="MYR">MYR (RM - Malaysian Ringgit)</option>
+                    <option value="SGD">SGD (S$ - Singapore Dollar)</option>
+                    <option value="EUR">EUR (€ - Euro)</option>
+                    <option value="GBP">GBP (£ - British Pound)</option>
+                    <option value="AED">AED (AED - UAE Dirham)</option>
+                    <option value="CAD">CAD (C$ - Canadian Dollar)</option>
+                    <option value="AUD">AUD (A$ - Australian Dollar)</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="last4" className="text-xs font-medium">
+                    Last 4 Digits
+                  </Label>
+                  <Input
+                    id="last4"
+                    maxLength={4}
+                    value={newLast4}
+                    onChange={(e) => setNewLast4(e.target.value.replace(/\D/g, ''))}
+                    placeholder="e.g. 1234"
+                    className="h-9 text-sm font-mono"
+                    required
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setIsAddingAccount(false)}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={isSubmittingAccount}>
+                  {isSubmittingAccount ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 mr-2 animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    'Save Account'
+                  )}
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Statement History & Upload Activity Section */}
       <Card className="border-border/70 shadow-sm">

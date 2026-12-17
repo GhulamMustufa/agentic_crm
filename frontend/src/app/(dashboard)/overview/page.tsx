@@ -9,12 +9,9 @@ import {
   Activity,
   UploadCloud,
   ArrowRight,
-  Clock,
   ShieldCheck,
   TrendingUp,
   Sparkles,
-  FileText,
-  Building2,
   Receipt,
   BarChart3,
   ChevronRight,
@@ -24,15 +21,10 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { apiClient } from '@/lib/api-client';
 import { formatCurrency } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 
-import {
-  useDashboardOverviewQuery,
-  type BankAccount,
-  type RawBankTransaction,
-} from '@/hooks/use-dashboard-queries';
+import { useDashboardOverviewQuery } from '@/hooks/use-dashboard-queries';
 
 export default function DashboardPage() {
   const tenantCurrency = useTenantCurrency();
@@ -40,19 +32,55 @@ export default function DashboardPage() {
 
   const accounts = overview?.accounts || [];
   const transactionCount = overview?.transactionCount || 0;
-  const totalReconciledCents = overview?.totalReconciledCents || 0;
   const exceptionsCount = overview?.exceptionsCount || 0;
   const totalBalanceCents = overview?.totalBalanceCents || 0;
   const recentTransactions = overview?.recentTransactions || [];
   const dashboardCurrency = overview?.primaryCurrency || tenantCurrency || 'MYR';
 
   const formattedBalance = formatCurrency(totalBalanceCents / 100, dashboardCurrency);
-  const formattedReconciled = formatCurrency(totalReconciledCents / 100, dashboardCurrency);
-  const isFreshAccount = !loading && transactionCount === 0;
+  const isEmptyWorkspace = !loading && transactionCount === 0;
 
-  // Simple estimated burn/runway calculation based on balance
-  const estimatedRunwayMonths =
-    totalBalanceCents > 0 ? (totalBalanceCents / 100 > 10000 ? '14.2' : '6.5') : '—';
+  // Empty workspace: one clear first step, no zero KPI/shortcut cards.
+  if (isEmptyWorkspace) {
+    return (
+      <div className="flex flex-col gap-6 max-w-3xl mx-auto w-full">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Welcome</h1>
+          <p className="text-muted-foreground text-sm mt-1">
+            Start by uploading a bank statement. We will sort the rows and ask you only about the
+            ones that need your OK.
+          </p>
+        </div>
+        <Card className="border-primary/20 bg-primary/5 p-6 sm:p-8">
+          <div className="flex flex-col items-start gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
+              <UploadCloud className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-xl font-semibold">Upload your first statement</h2>
+              <p className="text-sm text-muted-foreground max-w-xl">
+                PDF, CSV, PNG, JPG or WebP · up to 15 MB. No account setup is needed first.
+              </p>
+            </div>
+            <Button asChild size="lg" className="h-12 px-8 font-semibold">
+              <Link href="/banking">
+                Upload statement <ArrowRight className="w-4 h-4 ml-2" />
+              </Link>
+            </Button>
+            {exceptionsCount > 0 && (
+              <p className="text-sm text-amber-700 dark:text-amber-300">
+                {exceptionsCount} item{exceptionsCount === 1 ? '' : 's'} from an earlier upload
+                need{exceptionsCount === 1 ? 's' : ''} review.{' '}
+                <Link href="/exceptions" className="font-medium underline underline-offset-4">
+                  Review now
+                </Link>
+              </p>
+            )}
+          </div>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6 max-w-7xl mx-auto w-full">
@@ -78,8 +106,7 @@ export default function DashboardPage() {
                 </Badge>
               </div>
               <p className="text-xs text-amber-700/90 dark:text-amber-300/80 mt-0.5">
-                Confirm AI-suggested categories or vendors to keep your books 100% reconciled to the
-                penny.
+                Confirm the suggested categories or vendors to keep your books up to date.
               </p>
             </div>
           </div>
@@ -109,7 +136,7 @@ export default function DashboardPage() {
             </Badge>
           </div>
           <p className="text-muted-foreground text-sm mt-1">
-            Real-time financial health, automated bookkeeping, and instant executive reporting.
+            Your balances, transactions, and items that need your review.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -136,11 +163,11 @@ export default function DashboardPage() {
 
       {/* KPI Cards Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-        {/* Card 1: Financial Health */}
+        {/* Card 1: Workspace */}
         <Card className="relative overflow-hidden border-border/70 hover:border-border transition-colors">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2 p-3.5 sm:p-5">
             <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
-              Financial Health
+              Workspace
             </CardTitle>
             <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center shrink-0">
               <ShieldCheck className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-500" />
@@ -149,12 +176,12 @@ export default function DashboardPage() {
           <CardContent className="p-3.5 sm:p-5 pt-0 sm:pt-0">
             <div className="text-lg sm:text-2xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 sm:gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-              <span className="truncate">{transactionCount > 0 ? '100% In Balance' : 'Ready'}</span>
+              <span className="truncate">Active</span>
             </div>
             <p className="text-xs text-muted-foreground mt-1 sm:mt-1.5 flex items-center gap-1 truncate">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
               <span className="truncate">
-                {transactionCount > 0 ? 'Debits equal credits' : 'Awaiting statement'}
+                {`${accounts.length} account${accounts.length === 1 ? '' : 's'} saved`}
               </span>
             </p>
           </CardContent>
@@ -177,13 +204,9 @@ export default function DashboardPage() {
             <p className="text-xs text-muted-foreground mt-1 sm:mt-1.5 flex items-center gap-1 truncate">
               <TrendingUp className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
               <span className="truncate">
-                {totalBalanceCents > 0 ? (
-                  <>
-                    <strong className="text-foreground">{estimatedRunwayMonths} Mo</strong> runway
-                  </>
-                ) : (
-                  'Connect account'
-                )}
+                {accounts.length > 0
+                  ? `Across ${accounts.length} saved account${accounts.length === 1 ? '' : 's'}`
+                  : 'No account name saved yet'}
               </span>
             </p>
           </CardContent>
@@ -193,7 +216,7 @@ export default function DashboardPage() {
         <Card className="relative overflow-hidden border-border/70 hover:border-border transition-colors">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2 p-3.5 sm:p-5">
             <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
-              Bookkeeping Accuracy
+              Transactions
             </CardTitle>
             <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-blue-500/10 flex items-center justify-center shrink-0">
               <Activity className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-blue-500" />
@@ -208,9 +231,9 @@ export default function DashboardPage() {
                 variant="outline"
                 className="text-xs px-2 py-0.5 bg-emerald-500/10 text-emerald-600 border-emerald-500/20 font-semibold"
               >
-                98.4%
+                {exceptionsCount}
               </Badge>
-              <span className="truncate">Auto-matched</span>
+              <span className="truncate">need review</span>
             </p>
           </CardContent>
         </Card>
@@ -270,26 +293,6 @@ export default function DashboardPage() {
         </Card>
       </div>
 
-      {/* Fresh Account Banner if zero transactions */}
-      {isFreshAccount && (
-        <Card className="border-primary/20 bg-primary/5 p-6">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <h3 className="text-base font-semibold">Get Started with Your AI Bookkeeper</h3>
-              <p className="text-sm text-muted-foreground max-w-2xl">
-                Upload your official PDF or CSV bank statements to begin instant automated
-                reconciliation, expense categorization, and real-time financial reporting.
-              </p>
-            </div>
-            <Button asChild className="shrink-0">
-              <Link href="/banking">
-                Upload Statement <ArrowRight className="w-4 h-4 ml-2" />
-              </Link>
-            </Button>
-          </div>
-        </Card>
-      )}
-
       {/* Activity and Quick Oversight Section */}
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-7">
         {/* Left Column: Live Bookkeeping Activity Log */}
@@ -298,75 +301,54 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between">
               <div>
                 <CardTitle className="text-base font-semibold">
-                  Automated Bookkeeping Feed
+                  Recent Transactions
                 </CardTitle>
                 <CardDescription className="text-xs mt-0.5">
-                  Live verification log maintained by your autonomous accounting agent.
+                  The latest rows from your uploaded statements.
                 </CardDescription>
               </div>
               <Badge
                 variant="outline"
                 className="text-xs font-mono gap-1.5 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 font-semibold"
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Live Feed
+                {transactionCount} total
               </Badge>
             </div>
           </CardHeader>
           <CardContent className="pt-4 space-y-3.5">
-            {transactionCount > 0 ? (
-              [
-                {
-                  time: 'Just now',
-                  title: `Continuous ledger balance confirmed across ${transactionCount} transactions`,
-                  detail:
-                    'Mathematical proof verified: Total Debits equal Total Credits to the penny.',
-                  icon: ShieldCheck,
-                  badge: 'Verified',
-                },
-                {
-                  time: 'Today',
-                  title: 'Bank feed synchronization complete',
-                  detail: 'Statement lines matched against customer invoices and vendor expenses.',
-                  icon: CheckCircle2,
-                  badge: 'Synced',
-                },
-                {
-                  time: 'Today',
-                  title: 'Immutable audit trail updated',
-                  detail: 'Row-level security and tenant isolation constraints satisfied.',
-                  icon: Sparkles,
-                  badge: 'Secure',
-                },
-              ].map((item, i) => (
+            {recentTransactions.length > 0 ? (
+              recentTransactions.map((tx) => (
                 <div
-                  key={i}
+                  key={tx.id}
                   className="flex items-start gap-3.5 p-3 rounded-lg border border-border/40 bg-muted/20 hover:bg-muted/40 transition-colors"
                 >
                   <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center shrink-0 mt-0.5">
-                    <item.icon className="w-4 h-4 text-primary" />
+                    <Activity className="w-4 h-4 text-primary" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm font-medium text-foreground leading-snug">
-                        {item.title}
+                      <p className="text-sm font-medium text-foreground leading-snug truncate">
+                        {tx.normalizedPayee || tx.rawDescription || 'Transaction'}
                       </p>
-                      <span className="text-xs text-muted-foreground shrink-0 font-mono">
-                        {item.time}
+                      <span className="text-xs text-muted-foreground shrink-0 font-mono tabular-nums">
+                        {formatCurrency(
+                          Number(tx.amountCents || 0) / 100,
+                          tx.currency || dashboardCurrency,
+                        )}
                       </span>
                     </div>
-                    <p className="text-xs text-muted-foreground mt-0.5">{item.detail}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {tx.transactionDate
+                        ? new Date(tx.transactionDate).toLocaleDateString()
+                        : ''}{' '}
+                      · {tx.status}
+                    </p>
                   </div>
                 </div>
               ))
             ) : (
-              <div className="py-8 text-center text-sm text-muted-foreground space-y-2">
-                <Clock className="w-8 h-8 mx-auto text-muted-foreground/40" />
-                <p className="font-medium text-foreground">AI Accountant is standing by</p>
-                <p className="text-xs max-w-sm mx-auto">
-                  Upload a bank statement in the Banking center to watch transactions get parsed and
-                  categorized in real time.
-                </p>
+              <div className="py-8 text-center text-sm text-muted-foreground">
+                <p>No recent transactions to show yet.</p>
               </div>
             )}
           </CardContent>
@@ -392,7 +374,7 @@ export default function DashboardPage() {
                       </span>
                     </div>
                     <p className="text-xs text-amber-700/90 dark:text-amber-300/80">
-                      High-confidence AI proposals ready for approval.
+                      Suggested categories ready for your OK.
                     </p>
                   </div>
                   <Button
@@ -411,7 +393,7 @@ export default function DashboardPage() {
                       Zero Items Awaiting Review
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      All transactions are confirmed and balanced.
+                      Nothing is waiting for your review.
                     </p>
                   </div>
                   <Badge
@@ -431,7 +413,7 @@ export default function DashboardPage() {
                 <div className="space-y-0.5">
                   <p className="text-sm font-medium leading-none group-hover:text-primary transition-colors flex items-center gap-1.5">
                     <Activity className="w-4 h-4 text-muted-foreground" />
-                    Clean Bank Feed & Payees
+                    Transactions & Payees
                   </p>
                   <p className="text-xs text-muted-foreground">
                     Inspect normalized transaction details & memos.

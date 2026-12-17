@@ -26,9 +26,21 @@ const registerSchema = z.object({
 
 type RegisterFormValues = z.infer<typeof registerSchema>;
 
+const PLAN_LABELS: Record<string, string> = {
+  starter: 'Starter',
+  growth: 'Growth',
+  partner: 'Partner / Scale',
+};
+
 export default function RegisterPage() {
   const router = useRouter();
   const [isLoading, setIsLoading] = React.useState(false);
+  const [selectedPlan, setSelectedPlan] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    const plan = new URLSearchParams(window.location.search).get('plan');
+    if (plan && PLAN_LABELS[plan]) setSelectedPlan(PLAN_LABELS[plan]);
+  }, []);
 
   const {
     register,
@@ -81,6 +93,12 @@ export default function RegisterPage() {
         </Link>
         <h1 className="text-2xl font-bold tracking-tight">Create an account</h1>
         <p className="text-sm text-muted-foreground">Enter your information to get started</p>
+        {selectedPlan && (
+          <p className="text-sm text-muted-foreground">
+            Selected plan: <span className="font-medium text-foreground">{selectedPlan}</span> —
+            early access, no card charged today.
+          </p>
+        )}
       </div>
 
       <Card>
@@ -138,6 +156,17 @@ export default function RegisterPage() {
           </form>
         </CardContent>
         <CardFooter className="flex flex-col gap-4 text-center text-sm">
+          <div className="text-xs text-muted-foreground">
+            By creating an account, you agree to our{' '}
+            <Link href="/terms" className="text-primary hover:underline underline-offset-4">
+              Terms of Service
+            </Link>{' '}
+            and{' '}
+            <Link href="/privacy" className="text-primary hover:underline underline-offset-4">
+              Privacy Policy
+            </Link>
+            .
+          </div>
           <div className="text-muted-foreground">
             Already have an account?{' '}
             <Link

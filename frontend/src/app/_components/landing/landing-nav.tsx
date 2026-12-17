@@ -75,7 +75,7 @@ export function LandingNav() {
                   size="sm"
                   className="h-9 text-xs sm:text-sm font-semibold shadow-xs gap-1.5"
                 >
-                  <span>Start Free Trial</span>
+                  <span>Start early access</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Button>
               </Link>
@@ -123,7 +123,7 @@ export function LandingNav() {
               <>
                 <Link href="/register" onClick={() => setMobileMenuOpen(false)}>
                   <Button className="w-full font-semibold">
-                    Start Free Trial — No Card Needed
+                    Start early access — no card charged today
                   </Button>
                 </Link>
                 <Link href="/login" onClick={() => setMobileMenuOpen(false)}>

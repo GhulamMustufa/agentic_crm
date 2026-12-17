@@ -87,7 +87,7 @@ export function LandingPreview() {
               <div className="w-3 h-3 rounded-full bg-emerald-500/80" />
             </div>
             <div className="text-xs font-mono text-muted-foreground/80 font-medium">
-              agentic-os.local / {activeTab}
+              Sample preview (example data) / {activeTab}
             </div>
             <div className="w-12" />
           </div>

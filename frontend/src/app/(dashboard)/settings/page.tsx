@@ -140,11 +140,6 @@ export default function SettingsPage() {
     'BOOKKEEPER' | 'CONTROLLER' | 'AUDITOR' | 'OWNER'
   >('BOOKKEEPER');
 
-  // Password state
-  const [currentPassword, setCurrentPassword] = React.useState('');
-  const [newPassword, setNewPassword] = React.useState('');
-  const [updatingPassword, setUpdatingPassword] = React.useState(false);
-
   // Accounting Periods state
   const [periods, setPeriods] = React.useState<AccountingPeriodState[]>([]);
   const [loadingPeriods, setLoadingPeriods] = React.useState(false);
@@ -369,21 +364,6 @@ export default function SettingsPage() {
       navigator.clipboard.writeText(tenantId);
       toast.success('Organization ID copied to clipboard');
     }
-  };
-
-  const handleUpdatePassword = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newPassword || newPassword.length < 8) {
-      toast.error('New password must be at least 8 characters long');
-      return;
-    }
-    setUpdatingPassword(true);
-    setTimeout(() => {
-      setUpdatingPassword(false);
-      setCurrentPassword('');
-      setNewPassword('');
-      toast.success('Password updated successfully');
-    }, 600);
   };
 
   const currencySymbol = tenant?.baseCurrency === 'MYR' ? 'RM' : '$';
@@ -1288,36 +1268,29 @@ export default function SettingsPage() {
                 <CardTitle className="text-base font-semibold">Security & Password</CardTitle>
               </div>
               <CardDescription className="text-xs">
-                Update your personal account password.
+                How to set a new password.
               </CardDescription>
             </CardHeader>
             <CardContent className="pt-5">
-              <form onSubmit={handleUpdatePassword} className="space-y-4 max-w-md">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">Current Password</label>
-                  <Input
-                    type="password"
-                    placeholder="Enter current password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    className="h-9 text-sm"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">New Password</label>
-                  <Input
-                    type="password"
-                    placeholder="At least 8 characters"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className="h-9 text-sm"
-                  />
-                </div>
-                <Button type="submit" disabled={updatingPassword} size="sm" className="gap-2 h-9">
-                  <Save className="w-3.5 h-3.5" />
-                  {updatingPassword ? 'Updating...' : 'Update Password'}
-                </Button>
-              </form>
+              <div className="space-y-3 max-w-md text-sm text-muted-foreground">
+                <p>
+                  Password change is not available here yet. To set a new password, use{' '}
+                  <a
+                    href="/forgot-password"
+                    className="text-primary font-medium hover:underline underline-offset-4"
+                  >
+                    Forgot password
+                  </a>{' '}
+                  on the sign-in page, or contact support at{' '}
+                  <a
+                    href="mailto:ghulammustafa.mf@gmail.com"
+                    className="text-primary font-medium hover:underline underline-offset-4"
+                  >
+                    ghulammustafa.mf@gmail.com
+                  </a>
+                  .
+                </p>
+              </div>
             </CardContent>
           </Card>
         </div>

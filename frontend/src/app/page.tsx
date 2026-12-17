@@ -12,9 +12,10 @@ import { LandingFaq } from './_components/landing/landing-faq';
 import { LandingFooter } from './_components/landing/landing-footer';
 
 export const metadata: Metadata = {
-  title: 'Agentic Business OS | Autonomous Bookkeeping & AI Accounting',
+  title: 'Agentic Business OS — AI Bookkeeping from Bank Statements',
   description:
-    'Put your business bookkeeping on autopilot. Native PDF bank statement extraction, 1-click payee clustering, and 100% strict mathematical general ledger reconciliation.',
+    'Upload a bank statement (PDF, CSV or photo), review only the rows that need your OK, and get sorted books and profit reports. Early access.',
+  alternates: { canonical: '/' },
 };
 
 export default function LandingPage() {

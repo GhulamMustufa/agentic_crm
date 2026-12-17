@@ -11,6 +11,7 @@ export function LandingPricing() {
 
   const tiers = [
     {
+      id: 'starter',
       name: 'Starter',
       badge: null,
       priceMonthly: 49,
@@ -26,10 +27,11 @@ export function LandingPricing() {
         '1 User Account',
         'Standard Email Support',
       ],
-      ctaText: 'Start Free 14-Day Trial',
+      ctaText: 'Start early access',
       popular: false,
     },
     {
+      id: 'growth',
       name: 'Growth',
       badge: 'MOST POPULAR',
       priceMonthly: 129,
@@ -45,10 +47,11 @@ export function LandingPricing() {
         '5 Team Seats with RBAC permissions',
         'Priority Email & Chat Support',
       ],
-      ctaText: 'Start Free 14-Day Trial',
+      ctaText: 'Start early access',
       popular: true,
     },
     {
+      id: 'partner',
       name: 'Partner / Scale',
       badge: 'FOR FIRMS & PROS',
       priceMonthly: 299,
@@ -58,12 +61,12 @@ export function LandingPricing() {
         'Unlimited transactions / month',
         'Unlimited Client Organizations',
         'White-label financial exports for CPAs',
-        'Cryptographic audit trail verification',
+        'Audit trail for reviewed entries',
         'Custom Chart of Accounts mapping templates',
         'Unlimited Team Seats',
         'Dedicated Account Manager & Concierge Onboarding',
       ],
-      ctaText: 'Start Free 14-Day Trial',
+      ctaText: 'Start early access',
       popular: false,
     },
   ];
@@ -83,8 +86,8 @@ export function LandingPricing() {
             Invest in Autopilot. Save Thousands in Labor.
           </h2>
           <p className="mt-3 text-sm sm:text-base text-muted-foreground">
-            No surprise price hikes, no hidden per-payroll fees, and no lock-in. Switch plans or
-            cancel anytime.
+            Early access: billing and trials are not enforced yet, and no card is charged today.
+            Prices below are the planned plan prices.
           </p>
 
           {/* Billing Interval Switcher */}
@@ -182,7 +185,7 @@ export function LandingPricing() {
                 </div>
 
                 <div>
-                  <Link href="/register">
+                  <Link href={`/register?plan=${tier.id}`}>
                     <Button
                       variant={tier.popular ? 'default' : 'outline'}
                       className="w-full h-11 text-xs sm:text-sm font-semibold shadow-xs gap-1.5 cursor-pointer"
@@ -192,7 +195,7 @@ export function LandingPricing() {
                     </Button>
                   </Link>
                   <div className="text-xs text-muted-foreground text-center mt-2.5">
-                    14-day free trial • Cancel anytime
+                    Early access • No card charged today
                   </div>
                 </div>
               </div>

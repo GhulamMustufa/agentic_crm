@@ -83,9 +83,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
                 <ShieldCheck className="w-3.5 h-3.5 text-primary" />
                 Enterprise Financial Autonomy
               </Badge>
-              <span className="text-xs text-muted-foreground font-mono">
-                SOC 2 Type II Architecture
-              </span>
+              <span className="text-xs text-muted-foreground font-mono">Early access</span>
             </div>
 
             <h2 className="text-2xl xl:text-3xl font-extrabold tracking-tight text-foreground leading-snug">
@@ -137,11 +135,12 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
               </div>
               <div className="space-y-1">
                 <div className="text-sm font-bold text-foreground">
-                  Bank-Grade Cryptographic Isolation
+                  Workspace Isolation
                 </div>
                 <div className="text-xs text-muted-foreground leading-relaxed">
-                  AES-256 encrypted storage, strict tenant isolation at the database layer, and
-                  append-only immutable audit logs prepared for external CPAs and tax auditors.
+                  Each workspace is isolated from other workspaces, and uploaded statements are
+                  kept in object storage. AI providers may process statement content to extract
+                  and categorize rows — see our Privacy Policy.
                 </div>
               </div>
             </div>
