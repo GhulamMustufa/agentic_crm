@@ -177,6 +177,13 @@ export class BankProcessingService {
     return account;
   }
 
+  async findStatementByHash(
+    tenantId: string,
+    fileSha256: string,
+  ): Promise<BankStatementEntity | null> {
+    return this.bankingRepo.findBankStatementByHash(tenantId, fileSha256);
+  }
+
   async listBankAccounts(tenantId: string): Promise<BankAccountEntity[]> {
     return this.bankingRepo.listBankAccounts(tenantId);
   }
@@ -256,6 +263,20 @@ export class BankProcessingService {
       // 2. Compute File SHA-256 for exact statement duplicate detection
       const fileSha256 = computeSha256(dto.content);
       const existingByHash = await this.bankingRepo.findBankStatementByHash(tenantId, fileSha256);
+      if (
+        existingByHash &&
+        (existingByHash.status === 'FAILED' || existingByHash.status === 'PROCESSING')
+      ) {
+        const savedRows = await this.bankingRepo.listTransactionsByStatementId(
+          tenantId,
+          existingByHash.id,
+        );
+        if (savedRows.length > 0) {
+          // Checkpoint resume: rows already saved, finish classification
+          // instead of failing as a duplicate of itself.
+          return this.resumeStatementProcessing(tenantId, userId, existingByHash, options);
+        }
+      }
       if (
         existingByHash &&
         !(await this.bankingRepo.deleteFailedBankStatementWithoutTransactions(
@@ -712,8 +733,13 @@ export class BankProcessingService {
         }
       }
 
-      const persistedTransactions =
-        await this.bankingRepo.createBankTransactions(validLinesToPersist);
+      // Persist in batches so a 10k-row file never holds one giant insert.
+      const persistedTransactions: BankTransactionEntity[] = [];
+      for (let i = 0; i < validLinesToPersist.length; i += 500) {
+        const chunk = validLinesToPersist.slice(i, i + 500);
+        persistedTransactions.push(...(await this.bankingRepo.createBankTransactions(chunk)));
+        await new Promise((resolve) => setImmediate(resolve));
+      }
 
       // 7. Load Tenant Knowledge Base for AI Evaluation
       const allBankAccounts = await this.bankingRepo.listBankAccounts(tenantId);
@@ -1027,6 +1053,158 @@ export class BankProcessingService {
     } finally {
       this.processingLocks.delete(lockKey);
     }
+  }
+
+  /**
+   * Safe retry checkpoint: a statement whose rows were already saved but
+   * whose classification failed (or the worker died) resumes from the saved
+   * rows instead of dying as its own duplicate. Rows/proposals/exceptions
+   * that already exist are reused, so re-running is idempotent.
+   */
+  private async resumeStatementProcessing(
+    tenantId: string,
+    userId: string,
+    statement: BankStatementEntity,
+    options?: { simulateAiTimeout?: boolean; simulateAiFailure?: boolean },
+  ): Promise<{
+    statement: BankStatementEntity;
+    transactions: BankTransactionEntity[];
+    proposals: ProposalEntity[];
+    exceptions: ExceptionItemEntity[];
+    lineCount: number;
+    proposalsCount: number;
+    exceptionsCount: number;
+  }> {
+    if (!statement.bankAccountId) {
+      throw new ConflictError(
+        'This statement was already uploaded and needs a bank account assigned. Check Statement History.',
+      );
+    }
+    const bankAccount = await this.bankingRepo.findBankAccountById(
+      tenantId,
+      statement.bankAccountId,
+    );
+    const transactions = await this.bankingRepo.listTransactionsByStatementId(
+      tenantId,
+      statement.id,
+    );
+    const allBankAccounts = await this.bankingRepo.listBankAccounts(tenantId);
+    const counterparties = await this.counterpartyRepo.list(tenantId);
+    const openInvoices = await this.invoiceRepo.listInvoices(tenantId);
+    const accounts = await this.ledgerService.listAccounts(tenantId);
+    const openExceptions = await this.bankingRepo.listExceptionItems(tenantId, {
+      status: 'OPEN',
+      limit: 10000,
+    });
+    const exceptionProposalIds = new Set(
+      openExceptions.filter((e) => e.entityType === 'PROPOSAL').map((e) => e.entityId),
+    );
+
+    await this.bankingRepo.updateBankStatementStatus(tenantId, statement.id, 'PROCESSING');
+    const proposals: ProposalEntity[] = [];
+    const exceptions: ExceptionItemEntity[] = [];
+    const txCurrency = bankAccount?.currency || 'MYR';
+
+    for (const tx of transactions) {
+      if (tx.status === 'RECONCILED' || tx.status === 'EXCLUDED') {continue;}
+      let proposal = await this.bankingRepo.findProposalByTransactionId(tenantId, tx.id);
+      let evalResult: AiClassificationResult | undefined;
+      if (!proposal) {
+        evalResult = await this.aiAccountant.evaluateTransaction(
+          tenantId,
+          tx,
+          {
+            bankAccount: bankAccount!,
+            otherBankAccounts: allBankAccounts,
+            counterparties,
+            openInvoices: openInvoices.filter(
+              (i) => i.status === 'POSTED' || i.status === 'PARTIALLY_PAID',
+            ),
+            accounts,
+          },
+          options,
+        );
+        const absAmount = tx.amountCents >= 0n ? tx.amountCents : -tx.amountCents;
+        proposal = await this.bankingRepo.createProposal({
+          tenantId,
+          bankTransactionId: tx.id,
+          invoiceId: evalResult.suggestedInvoiceId,
+          counterpartyId: evalResult.suggestedCounterpartyId,
+          proposalType: evalResult.proposalType,
+          debitAccountId: evalResult.suggestedDebitAccountId,
+          creditAccountId: evalResult.suggestedCreditAccountId,
+          amountCents: absAmount,
+          confidenceScore: evalResult.confidenceScore,
+          evidence: evalResult.evidence,
+          rationale: evalResult.rationale,
+          autoPostEligible: evalResult.autoPostEligible,
+        });
+      }
+      proposals.push(proposal);
+      if (proposal.status === 'PROPOSED') {
+        if (tx.status !== 'PROPOSED') {
+          await this.bankingRepo.updateTransactionStatus(tenantId, tx.id, 'PROPOSED');
+        }
+        if (!exceptionProposalIds.has(proposal.id)) {
+          const exc = await this.bankingRepo.createExceptionItem({
+            tenantId,
+            entityType: 'PROPOSAL',
+            entityId: proposal.id,
+            exceptionType: evalResult?.isAmbiguous
+              ? 'AMBIGUOUS_TRANSACTION'
+              : 'EXTRACTION_UNCERTAIN',
+            severity: proposal.confidenceScore < 0.6 ? 'HIGH' : 'MEDIUM',
+            reason: `${proposal.rationale} (Confidence: ${Math.round(proposal.confidenceScore * 100)}%)`,
+            evidence: [
+              {
+                source: 'TRANSACTION_CONTEXT',
+                rawMemo: tx.rawDescription,
+                amountCents: tx.amountCents.toString(),
+                signedAmountCents: tx.signedAmountCents.toString(),
+                currency: txCurrency,
+                transactionDate: tx.transactionDate,
+                bankAccountId: statement.bankAccountId,
+              },
+            ],
+            proposedResolution: {
+              proposalId: proposal.id,
+              amountCents: tx.amountCents.toString(),
+              signedAmountCents: tx.signedAmountCents.toString(),
+              currency: txCurrency,
+              transactionDate: tx.transactionDate,
+              suggestedDebitAccountId: proposal.debitAccountId,
+              suggestedCreditAccountId: proposal.creditAccountId,
+            },
+          });
+          exceptions.push(exc);
+          exceptionProposalIds.add(proposal.id);
+        }
+      }
+    }
+
+    const updated = await this.bankingRepo.updateBankStatementStatus(
+      tenantId,
+      statement.id,
+      'PARSED',
+    );
+    await this.auditService.recordEvent({
+      tenantId,
+      action: 'STATEMENT_PROCESSING_RESUMED',
+      entityType: 'STATEMENT',
+      entityId: statement.id,
+      actorType: 'USER',
+      actorId: userId,
+      newState: { status: 'PARSED', lineCount: transactions.length },
+    });
+    return {
+      statement: updated,
+      transactions,
+      proposals,
+      exceptions,
+      lineCount: transactions.length,
+      proposalsCount: proposals.length,
+      exceptionsCount: exceptions.length,
+    };
   }
 
   // --- Deterministic 6-Stage Gate & Posting ---
@@ -1705,6 +1883,117 @@ export class BankProcessingService {
     });
 
     return updated;
+  }
+
+  /**
+   * Real Undo for a review-card decision.
+   * Approved: posts an append-only reversal journal entry (history is never
+   * deleted), removes the reconciliation link, and reopens the proposal,
+   * transaction and exception so the card comes back for review.
+   * Dismissed: reopens proposal/transaction/exception.
+   * Idempotent: undoing an already-open item is a safe no-op.
+   */
+  async undoExceptionResolution(
+    tenantId: string,
+    userId: string,
+    exceptionId: string,
+  ): Promise<{ exception: ExceptionItemEntity; undone: boolean; message: string }> {
+    const exc = await this.bankingRepo.findExceptionItemById(tenantId, exceptionId);
+    if (!exc) {
+      throw new NotFoundError('Exception Item', exceptionId);
+    }
+    if (exc.status === 'OPEN') {
+      return { exception: exc, undone: false, message: 'Already back in your review list.' };
+    }
+    if (exc.entityType !== 'PROPOSAL' || !exc.entityId) {
+      throw new UnprocessableEntityError(
+        'This item cannot be undone here. It was not a recorded transaction.',
+      );
+    }
+    const proposal = await this.bankingRepo.findProposalById(tenantId, exc.entityId);
+    if (!proposal) {
+      throw new NotFoundError('Proposal', exc.entityId);
+    }
+    const tx = await this.bankingRepo.findBankTransactionById(
+      tenantId,
+      proposal.bankTransactionId,
+    );
+
+    if (exc.status === 'RESOLVED' && proposal.status === 'APPROVED') {
+      // Reversal must always be allowed, even in review-only mode.
+      const journalEntryId =
+        proposal.postedJournalEntryId ||
+        (tx
+          ? (await this.bankingRepo.findReconciliationByTransactionId(tenantId, tx.id))
+              ?.journalEntryId
+          : undefined);
+      if (journalEntryId) {
+        // Reverse in the same period as the original entry when possible.
+        await this.ledgerService.reverseJournalEntry(tenantId, userId, journalEntryId, {
+          reason: `Undo recorded transaction: ${tx?.rawDescription || proposal.id}`,
+          reversalDate: tx?.transactionDate,
+        });
+      }
+      // Give back any invoice amount this approval settled.
+      if (proposal.invoiceId) {
+        const inv = await this.invoiceRepo.findInvoiceById(tenantId, proposal.invoiceId);
+        if (inv) {
+          const restoredDue = inv.amountDueCents + proposal.amountCents;
+          await this.invoiceRepo.updateInvoiceAmountDue(tenantId, inv.id, restoredDue);
+          await this.invoiceRepo.updateInvoiceStatus(
+            tenantId,
+            inv.id,
+            restoredDue > 0n ? 'PARTIALLY_PAID' : inv.status,
+          );
+        }
+      }
+      if (tx) {
+        await this.bankingRepo.deleteReconciliationByTransactionId(tenantId, tx.id);
+        await this.bankingRepo.updateTransactionStatus(tenantId, tx.id, 'PROPOSED');
+      }
+      await this.bankingRepo.updateProposalStatus(tenantId, proposal.id, 'PROPOSED', {
+        clearPostedJournalEntry: true,
+      });
+    } else if (exc.status === 'DISMISSED' && proposal.status === 'REJECTED') {
+      if (tx) {
+        await this.bankingRepo.updateTransactionStatus(tenantId, tx.id, 'PROPOSED');
+      }
+      await this.bankingRepo.updateProposalStatus(tenantId, proposal.id, 'PROPOSED', {
+        clearPostedJournalEntry: true,
+      });
+    } else if (proposal.status === 'PROPOSED') {
+      // Resolution never posted (e.g. review-only mode): just reopen the card.
+      if (tx && tx.status === 'EXCLUDED') {
+        await this.bankingRepo.updateTransactionStatus(tenantId, tx.id, 'PROPOSED');
+      }
+    } else {
+      return {
+        exception: exc,
+        undone: false,
+        message: 'Nothing to undo — this item is already back in review.',
+      };
+    }
+
+    const reopened = await this.bankingRepo.updateExceptionStatus(
+      tenantId,
+      exceptionId,
+      'OPEN',
+    );
+    await this.auditService.recordEvent({
+      tenantId,
+      action: 'EXCEPTION_RESOLUTION_UNDONE',
+      entityType: 'EXCEPTION_ITEM',
+      entityId: exceptionId,
+      actorType: 'USER',
+      actorId: userId,
+      previousState: { status: exc.status, proposalStatus: proposal.status },
+      newState: { status: 'OPEN', proposalStatus: 'PROPOSED' },
+    });
+    return {
+      exception: reopened,
+      undone: true,
+      message: 'Undone. The entry was reversed and the card is back in your review list.',
+    };
   }
 
   async batchResolveExceptions(
