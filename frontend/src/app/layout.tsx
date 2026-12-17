@@ -26,7 +26,7 @@ export const metadata: Metadata = {
   description: SITE_DESCRIPTION,
   alternates: { canonical: '/' },
   verification: {
-    other: { 'msvalidate.01': 'EA7AC2F5493D6F68BB1E29A84E6A3D30' },
+    other: { 'msvalidate.01': ['EA7AC2F5493D6F68BB1E29A84E6A3D30', 'EA7AC2F549E74777035A84670B7CED16'] },
   },
   openGraph: {
     type: 'website',
