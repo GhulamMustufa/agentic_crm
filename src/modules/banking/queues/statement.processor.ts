@@ -73,6 +73,7 @@ export class StatementProcessor extends WorkerHost {
         {
           lightweightResult: true,
           jobId: job.id,
+          storedObjectKey: dto.objectKey,
           onProgress: async (progress) => {
             await job.updateProgress(progress);
           },

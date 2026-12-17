@@ -49,7 +49,13 @@ export class JwtAuthGuard implements CanActivate {
     }
     const tenantId = payload.tenantId || requestedTenant || '';
     let roleCode = 'USER';
-    if (tenantId) {
+    // Creating or listing your own workspaces must work even when the token
+    // points at a workspace whose membership is no longer active; otherwise
+    // /setup is a catch-22 (setup needs a workspace, workspace needs setup).
+    const path = (request.url || '').split('?')[0];
+    const isWorkspaceBootstrap =
+      path === '/api/v1/organizations' && ['POST', 'GET'].includes(request.method);
+    if (tenantId && !isWorkspaceBootstrap) {
       const membership = await this.tenants.findMembership(tenantId, payload.sub);
       if (membership?.status !== 'ACTIVE') {
         throw new AuthorizationError('Active workspace membership required');

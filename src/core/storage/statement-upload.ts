@@ -5,6 +5,9 @@ import { ValidationError } from '../errors/app-error';
 import type { Readable } from 'node:stream';
 
 export const MAX_STATEMENT_BYTES = 15 * 1024 * 1024;
+export const MAX_IMAGE_STATEMENT_BYTES = 10 * 1024 * 1024;
+export const MAX_PDF_PAGES = 100;
+export const MAX_CSV_ROWS = 10_000;
 
 function statementPrefix(tenantId: string): string {
   return `tenants/${tenantId}/statements/`;
@@ -24,9 +27,16 @@ export function isStatementUploadKey(tenantId: string, key: string): boolean {
   );
 }
 
-export function validateStatementSize(size: number): void {
+export function validateStatementSize(size: number, mimeType?: string): void {
+  if (mimeType?.startsWith('image/') && size > MAX_IMAGE_STATEMENT_BYTES) {
+    throw new ValidationError(
+      'This image is over 10 MB. Please upload a smaller photo or a PDF/CSV statement instead.',
+    );
+  }
   if (size > MAX_STATEMENT_BYTES) {
-    throw new ValidationError('Statement exceeds the maximum supported limit of 15 MB');
+    throw new ValidationError(
+      'This file is over 15 MB. Please split it into smaller statements and upload them one by one.',
+    );
   }
 }
 

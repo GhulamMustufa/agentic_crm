@@ -39,11 +39,9 @@ import { StatementValidationService } from './services/statement-validation.serv
     BullModule.registerQueue({
       name: 'statement-processing',
       defaultJobOptions: {
-        attempts: 2,
-        backoff: {
-          type: 'exponential',
-          delay: 5000,
-        },
+        // No auto-retry until processing has checkpoints: a retry after
+        // rows were saved can die as its own duplicate.
+        attempts: 1,
         removeOnComplete: 100,
         removeOnFail: 200,
       },

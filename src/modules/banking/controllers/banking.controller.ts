@@ -23,6 +23,7 @@ import { JwtAuthGuard } from '../../../core/security/guards/jwt-auth.guard';
 import {
   createStatementUploadKey,
   isStatementUploadKey,
+  validateStatementSize,
 } from '../../../core/storage/statement-upload';
 import { OBJECT_STORAGE_TOKEN } from '../../../core/storage/storage.service';
 import { presignedUrlSchema, queueStatementUploadSchema } from '../dto/banking.dto';
@@ -35,7 +36,6 @@ import type { ExceptionSeverity, ExceptionStatus } from '../domain/exception-ite
 import type { ProposalStatus } from '../domain/proposal.entity';
 import type {
   CreateBankAccountInput,
-  UploadStatementInput,
   PresignedUrlInput,
   QueueStatementUploadInput,
   CorrectProposalInput,
@@ -59,6 +59,35 @@ function serializeBigInt(obj: unknown): unknown {
     return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, serializeBigInt(v)]));
   }
   return obj;
+}
+
+
+/** Strip hashes, IDs and raw internals from errors shown to users. */
+export function plainStatementError(message: string): string {
+  const lower = message.toLowerCase();
+  if (lower.includes('duplicate') || lower.includes('already uploaded')) {
+    return 'This statement was already uploaded. Check Statement History below — no need to upload it again.';
+  }
+  if (lower.includes('over 15 mb') || lower.includes('over 10 mb') || lower.includes('split')) {
+    return message;
+  }
+  if (lower.includes('pages')) {
+    return 'This PDF has too many pages (limit 100). Please split it by month and upload each part.';
+  }
+  if (lower.includes('password') || lower.includes('encrypt')) {
+    return 'This PDF is password-protected. Please remove the password, or upload a CSV from your bank instead.';
+  }
+  if (lower.includes('object not found') || lower.includes('upload the statement')) {
+    return 'The file did not finish uploading. Please try uploading it again.';
+  }
+  const cleaned = message
+    .replace(/\b[0-9a-f]{32,}\b/gi, '')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/gi, '')
+    .replace(/\[Exception[^\]]*\]/gi, '')
+    .replace(/\(Exception:[^)]*\)/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return cleaned.length > 220 ? `${cleaned.slice(0, 220)}…` : cleaned;
 }
 
 @UseGuards(JwtAuthGuard)
@@ -98,20 +127,8 @@ export class BankingController {
   }
 
   // --- Bank Statements ---
-  @Post('statements/upload')
-  @HttpCode(HttpStatus.CREATED)
-  async uploadStatement(
-    @CurrentUser() user: TenantSessionContext,
-    @Body() dto: UploadStatementInput,
-  ) {
-    const tenantId = this.requireTenant(user);
-    const result = await this.bankProcessingService.processStatementUpload(
-      tenantId,
-      user.userId,
-      dto,
-    );
-    return { data: serializeBigInt(result) };
-  }
+  // The old synchronous base64 upload endpoint was removed in PR 2: files go
+  // direct to object storage via presigned-url + queue-upload only.
 
   @Post('statements/presigned-url')
   @HttpCode(HttpStatus.OK)
@@ -120,6 +137,9 @@ export class BankingController {
     const input = presignedUrlSchema.safeParse(dto);
     if (!input.success) {
       throw new ValidationError('Invalid statement upload request');
+    }
+    if (input.data.fileSize !== undefined) {
+      validateStatementSize(input.data.fileSize, input.data.mimeType);
     }
     const objectKey = createStatementUploadKey(tenantId);
     const url = await this.storageService.getPresignedUploadUrl(
@@ -149,8 +169,19 @@ export class BankingController {
     if (!isStatementUploadKey(tenantId, input.data.objectKey)) {
       throw new AuthorizationError('Statement upload is outside the active workspace');
     }
-    if (!(await this.storageService.hasObject(input.data.objectKey))) {
+    const objectSize = this.storageService.getObjectSize
+      ? await this.storageService.getObjectSize(input.data.objectKey)
+      : null;
+    if (objectSize === null && !(await this.storageService.hasObject(input.data.objectKey))) {
       throw new ValidationError('Upload the statement before starting processing');
+    }
+    if (objectSize !== null) {
+      try {
+        validateStatementSize(objectSize, input.data.mimeType);
+      } catch (err) {
+        await this.storageService.deleteObject(input.data.objectKey).catch(() => undefined);
+        throw err;
+      }
     }
     const job = await this.statementQueue.add(
       'process-statement',
@@ -161,11 +192,7 @@ export class BankingController {
       },
       {
         jobId: input.data.objectKey.replaceAll('/', '-'),
-        attempts: 2,
-        backoff: {
-          type: 'exponential',
-          delay: 5000,
-        },
+        attempts: 1,
       },
     );
 
@@ -193,7 +220,7 @@ export class BankingController {
         state,
         progress: job.progress,
         result: state === 'completed' ? serializeBigInt(job.returnvalue) : null,
-        failedReason: job.failedReason,
+        failedReason: job.failedReason ? plainStatementError(job.failedReason) : job.failedReason,
       },
     };
   }
