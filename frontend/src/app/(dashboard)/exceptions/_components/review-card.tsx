@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Check, ChevronRight, Loader2, User, ArrowRight } from 'lucide-react';
+import { Check, ChevronRight, Loader2, User, ArrowRight, Undo2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -17,6 +17,7 @@ export interface ReviewCategory {
 }
 
 export interface LastApproved {
+  exceptionId: string;
   payee: string;
   amount: number;
   currency: string;
@@ -54,6 +55,8 @@ export function ReviewCard({
   onSkip,
   busy,
   lastApproved,
+  onUndo,
+  undoBusy,
 }: {
   item: ExceptionItem;
   position: number;
@@ -66,6 +69,8 @@ export function ReviewCard({
   onSkip: () => void;
   busy: boolean;
   lastApproved: LastApproved | null;
+  onUndo?: () => void;
+  undoBusy?: boolean;
 }) {
   const [changing, setChanging] = React.useState(false);
   React.useEffect(() => setChanging(false), [item.id]);
@@ -100,11 +105,30 @@ export function ReviewCard({
       </div>
 
       {lastApproved && (
-        <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200">
-          <Check className="mr-1 inline h-3.5 w-3.5" />
-          Recorded: {lastApproved.payee} ·{' '}
-          {formatCurrency(lastApproved.amount, lastApproved.currency)} → {lastApproved.categoryName}
-        </p>
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200">
+          <span className="min-w-0 flex-1 break-words">
+            <Check className="mr-1 inline h-3.5 w-3.5" />
+            Recorded: {lastApproved.payee} ·{' '}
+            {formatCurrency(lastApproved.amount, lastApproved.currency)} →{' '}
+            {lastApproved.categoryName}
+          </span>
+          {onUndo && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 shrink-0 px-2 text-xs"
+              onClick={onUndo}
+              disabled={undoBusy}
+            >
+              {undoBusy ? (
+                <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Undo2 className="mr-1 h-3.5 w-3.5" />
+              )}
+              Undo
+            </Button>
+          )}
+        </div>
       )}
 
       <Card className="border-border/80 shadow-xs">
@@ -231,7 +255,7 @@ export function ReviewCard({
             </Button>
           </div>
           <p className="text-center text-xs text-muted-foreground">
-            Approving records this in your books. There is no undo yet, so check the category first.
+            Approving records this in your books. Made a mistake? Use Undo after recording — it reverses the entry and brings the card back.
           </p>
         </CardContent>
       </Card>
