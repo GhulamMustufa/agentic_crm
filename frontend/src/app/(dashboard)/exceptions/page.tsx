@@ -23,12 +23,12 @@ export default function ExceptionsPage() {
               className="text-xs font-semibold border-primary/30 text-primary bg-primary/5"
             >
               <Sparkles className="w-3 h-3 mr-1" />
-              AI Guardian Queue
+              Need your OK
             </Badge>
           </div>
           <p className="text-sm text-muted-foreground">
             Review and confirm new vendors, categories, and charges before they are recorded to your
-            official general ledger.
+            official your books.
           </p>
         </div>
 

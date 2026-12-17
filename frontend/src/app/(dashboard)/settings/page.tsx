@@ -380,7 +380,7 @@ export default function SettingsPage() {
               className="gap-1 px-2.5 py-0.5 font-medium text-xs bg-primary/10 text-primary border-primary/20"
             >
               <ShieldCheck className="w-3 h-3 text-primary" />
-              Governed Controls
+              Safety settings
             </Badge>
           </div>
           <p className="text-muted-foreground text-sm mt-1">
@@ -485,12 +485,12 @@ export default function SettingsPage() {
                 variant="outline"
                 className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 text-xs font-mono shrink-0 px-2.5 py-0.5 font-semibold"
               >
-                Zero Hallucinations Guarantee
+                You stay in control
               </Badge>
             </CardHeader>
             <CardContent className="px-5 pb-4 text-xs text-muted-foreground leading-relaxed">
-              The AI accountant operates under strict deterministic boundaries. It extracts document
-              layouts and proposes matching general ledger accounts, but{' '}
+              The AI accountant operates under clear limits. It reads document
+              layouts and suggests categories, but{' '}
               <strong>
                 only transactions meeting your exact confidence threshold and dollar limits
               </strong>{' '}
@@ -504,7 +504,7 @@ export default function SettingsPage() {
               <div className="flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-primary" />
                 <CardTitle className="text-base font-semibold">
-                  Autonomous Posting Policies
+                  For your accountant: record automatically
                 </CardTitle>
               </div>
               <CardDescription className="text-xs">
@@ -516,7 +516,7 @@ export default function SettingsPage() {
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 rounded-xl border border-border/70 bg-muted/20 gap-4">
                 <div className="space-y-0.5">
                   <div className="font-semibold text-sm text-foreground">
-                    Autonomous General Ledger Posting
+                    Record automatically
                   </div>
                   <p className="text-xs text-muted-foreground max-w-xl leading-relaxed">
                     When active, high-confidence transactions meeting your thresholds are posted
@@ -542,13 +542,13 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              {/* Rule 2: Minimum Confidence Threshold Slider */}
+              {/* Rule 2: Minimum How sure AI must be Slider */}
               <div className="space-y-3 p-4 rounded-xl border border-border/70">
                 <div className="flex justify-between items-center">
                   <div>
                     <label className="font-semibold text-sm flex items-center gap-1.5 text-foreground">
                       <Percent className="w-4 h-4 text-primary" />
-                      Minimum AI Confidence Threshold
+                      How sure AI must be
                     </label>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       Any transaction with AI certainty below this percentage will be queued for
@@ -761,7 +761,7 @@ export default function SettingsPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">Workspace Slug</label>
+                  <label className="text-xs font-semibold text-foreground">Business web name</label>
                   <Input
                     value={tenant?.slug || ''}
                     disabled
@@ -789,7 +789,7 @@ export default function SettingsPage() {
                       <option value="GBP">GBP (£) - British Pound</option>
                     </select>
                     <Badge variant="outline" className="text-xs shrink-0">
-                      General Ledger Currency
+                      Books currency
                     </Badge>
                   </div>
                   <p className="text-xs text-muted-foreground">
@@ -827,7 +827,7 @@ export default function SettingsPage() {
                   Accounting Standard Invariant
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Agentic OS strictly enforces{' '}
+                  Agentic Business OS strictly enforces{' '}
                   <strong>Accrual-Basis Double-Entry Bookkeeping</strong>. Every posted transaction
                   records balanced debits and credits across assets, liabilities, equity, revenues,
                   and expenses.
@@ -1175,7 +1175,7 @@ export default function SettingsPage() {
             <CardHeader className="pb-3 border-b border-border/40">
               <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
                 <Shield className="w-3.5 h-3.5 text-primary" />
-                Role-Based Access Control (RBAC) Architecture
+                Who can do what
               </CardTitle>
             </CardHeader>
             <CardContent className="pt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -1190,7 +1190,7 @@ export default function SettingsPage() {
                 <span className="font-semibold text-foreground">Controller</span>
                 <p className="text-muted-foreground text-xs leading-relaxed">
                   Approves transaction exceptions, finalizes fiscal periods, and posts adjusting
-                  journal entries.
+                  records.
                 </p>
               </div>
               <div className="p-3 rounded-lg border border-border/60 bg-card space-y-1">
@@ -1203,7 +1203,7 @@ export default function SettingsPage() {
               <div className="p-3 rounded-lg border border-border/60 bg-card space-y-1">
                 <span className="font-semibold text-foreground">Auditor</span>
                 <p className="text-muted-foreground text-xs leading-relaxed">
-                  Read-only access to Trial Balances, Balance Sheets, and immutable system audit
+                  Read-only access to accountant reports, and immutable system audit
                   trails.
                 </p>
               </div>
@@ -1312,7 +1312,7 @@ export default function SettingsPage() {
                   </CardTitle>
                   <CardDescription className="text-xs">
                     Lock accounting periods to prevent unauthorized retroactive modifications or
-                    backdated journal entries.
+                    backdated records.
                   </CardDescription>
                 </div>
               </div>
@@ -1354,7 +1354,7 @@ export default function SettingsPage() {
                   or{' '}
                   <span className="font-semibold text-amber-700 dark:text-amber-300">CLOSED</span>,
                   no bank statement transactions can be settled into it, no backdated invoices can
-                  be posted, and direct journal entries are rejected by the general ledger engine.
+                  be posted, and direct records are rejected.
                 </div>
               </div>
             </CardContent>

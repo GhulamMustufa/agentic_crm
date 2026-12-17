@@ -341,12 +341,12 @@ export function ExceptionListClient({
       }
       if (variables?.splits) {
         toast.success(
-          `Transaction successfully split across ${variables.splits.length} accounts & posted to General Ledger`,
+          `Transaction successfully split across ${variables.splits.length} accounts & recorded in your books`,
         );
       } else if (variables?.category === '3020') {
         toast.success("Recorded as Owner's Personal Draw (Account 3020) - 100% Tax Compliant");
       } else {
-        toast.success('Approved & recorded to General Ledger');
+        toast.success('Approved & recorded in your books');
       }
     },
     onError: (err: unknown, _variables, context) => {
@@ -370,7 +370,7 @@ export function ExceptionListClient({
   // Optimistic Mutation: Dismiss
   const dismissMutation = useMutation({
     mutationFn: (id: string) =>
-      resolveException(id, 'REJECT', 'Ignored and excluded from General Ledger.'),
+      resolveException(id, 'REJECT', 'Ignored and kept out of your books.'),
     onMutate: async (id: string) => {
       await queryClient.cancelQueries({ queryKey: exceptionKeys.lists() });
       const previousQueries = queryClient.getQueriesData<
@@ -466,7 +466,7 @@ export function ExceptionListClient({
         action,
         action === 'APPROVE'
           ? `Batch approved by supervisor`
-          : 'Batch ignored and excluded from General Ledger',
+          : 'Batch ignored and kept out of your books',
       ),
     onMutate: async ({ ids }) => {
       await queryClient.cancelQueries({ queryKey: exceptionKeys.lists() });
@@ -522,7 +522,7 @@ export function ExceptionListClient({
       const count = variables.ids.length;
       if (variables.action === 'APPROVE') {
         toast.success(
-          `Batch approved ${count} ${count === 1 ? 'exception' : 'exceptions'} & recorded to General Ledger.`,
+          `Batch approved ${count} ${count === 1 ? 'exception' : 'exceptions'} & recorded in your books.`,
         );
       } else {
         toast.success(`Excluded ${count} ${count === 1 ? 'exception' : 'exceptions'} from books.`);
@@ -937,7 +937,7 @@ export function ExceptionListClient({
               className="h-7 text-xs px-2.5 gap-1.5 rounded-md font-medium"
             >
               <LayoutList className="w-3.5 h-3.5" />
-              Triage Split
+              Split
             </Button>
             <Button
               variant={viewMode === 'table' ? 'secondary' : 'ghost'}
@@ -1216,7 +1216,7 @@ export function ExceptionListClient({
                               setSplittingItem(exc);
                             }}
                             className="h-7 text-xs px-2 text-indigo-600 dark:text-indigo-400 border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 font-medium cursor-pointer"
-                            title="Split into multiple Chart of Accounts allocations"
+                            title="Split into multiple  allocations"
                           >
                             <Split className="w-3 h-3 mr-1" />
                             Split
@@ -1579,7 +1579,7 @@ export function ExceptionListClient({
                   <div className="p-3.5 sm:p-4 rounded-xl border border-border/80 bg-card space-y-3 shrink-0 shadow-none">
                     <div>
                       <label className="text-xs font-semibold text-foreground mb-1.5 flex items-center justify-between">
-                        <span>Assign General Ledger Category:</span>
+                        <span>Assign your books Category:</span>
                         <span className="text-xs font-semibold text-muted-foreground font-mono">
                           Code: {selectedCategoryCode}
                         </span>
@@ -1638,7 +1638,7 @@ export function ExceptionListClient({
                     onClick={handleDismiss}
                     disabled={dismissMutation.isPending || resolveMutation.isPending}
                     className="text-xs text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer h-8 px-2.5 justify-center sm:justify-start order-3 sm:order-1"
-                    title="Exclude from books without recording to General Ledger"
+                    title="Exclude from books without recording to your books"
                   >
                     <XCircle className="w-3.5 h-3.5 mr-1" />
                     Ignore / Exclude
@@ -1679,7 +1679,7 @@ export function ExceptionListClient({
                       }}
                       disabled={resolveMutation.isPending}
                       className="text-xs cursor-pointer h-8 px-3 text-indigo-600 dark:text-indigo-400 border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 font-medium"
-                      title="Split single transaction into multiple Chart of Accounts allocations"
+                      title="Split single transaction into multiple  allocations"
                     >
                       <Split className="w-3.5 h-3.5 mr-1" />
                       Split
@@ -1805,7 +1805,7 @@ export function ExceptionListClient({
                   </h3>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     {batchActionType === 'APPROVE'
-                      ? 'Review financial impact and general ledger partitions before recording.'
+                      ? 'Review financial impact and your books partitions before recording.'
                       : 'Dismissed transactions are excluded from books and will not post to the ledger.'}
                   </p>
                 </div>
@@ -1869,7 +1869,7 @@ export function ExceptionListClient({
                     </div>
                   )}
 
-                  {/* General Ledger Category Allocation Breakdown */}
+                  {/* your books Category Allocation Breakdown */}
                   {Object.keys(batchItems.categoryBreakdown).length > 0 && (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between text-xs font-semibold text-foreground px-0.5">
@@ -1909,7 +1909,7 @@ export function ExceptionListClient({
                     <ShieldCheck className="w-3.5 h-3.5 text-primary shrink-0" />
                     <span>
                       Deterministic double-entry balanced postings (Debits = Credits). Auditable via
-                      General Ledger journal records.
+                      your books journal records.
                     </span>
                   </div>
                 </>
@@ -1923,7 +1923,7 @@ export function ExceptionListClient({
                       </strong>
                       <p className="mt-1 text-muted-foreground text-xs">
                         These items will be marked as dismissed and excluded from your financial
-                        statements without creating journal entries.
+                        statements without creating records.
                       </p>
                     </div>
                   </div>
@@ -1969,7 +1969,7 @@ export function ExceptionListClient({
                 ) : batchActionType === 'APPROVE' ? (
                   <>
                     <Check className="w-3.5 h-3.5 mr-1.5" />
-                    Post {batchItems.approvable.length} to General Ledger
+                    Post {batchItems.approvable.length} to your books
                   </>
                 ) : (
                   <>
@@ -2033,7 +2033,7 @@ export function ExceptionListClient({
             </div>
 
             <p className="text-xs text-muted-foreground mb-4">
-              Allocate this bank transaction across multiple accounts in your General Ledger. The
+              Allocate this bank transaction across multiple accounts in your your books. The
               sum of all line items must equal the total transaction amount.
             </p>
 

@@ -407,7 +407,7 @@ export default function BankingPage() {
             } else if (progress.stage === 'CATEGORIZING') {
               updateItem({
                 status: 'CATEGORIZING',
-                stageName: 'Auto-categorizing payees & proposals...',
+                stageName: 'Sorting rows and suggesting categories...',
                 step: 3,
                 progress: progress.percent || 75,
               });
@@ -723,7 +723,7 @@ export default function BankingPage() {
         ) || ledgerAccounts[0];
 
       if (!cashAccount) {
-        throw new Error('Unable to locate cash account in Chart of Accounts.');
+        throw new Error('Unable to locate cash account in .');
       }
 
       const res = await apiClient.post<{ data: BankAccount }>('/banking/accounts', {
@@ -940,7 +940,7 @@ export default function BankingPage() {
             <CardHeader className="pb-3 border-b border-border/40">
               <div className="flex items-center justify-between">
                 <div>
-                  <CardTitle className="text-base font-semibold">Registered Accounts</CardTitle>
+                  <CardTitle className="text-base font-semibold">Your bank accounts</CardTitle>
                   <CardDescription className="text-xs mt-0.5">
                     Select an account to associate with statement uploads.
                   </CardDescription>
@@ -976,7 +976,7 @@ export default function BankingPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-sm text-foreground">
-                          Auto-Detect from Statement
+                          Find from statement
                         </span>
                         {!selectedAccountId && (
                           <Badge
@@ -993,7 +993,7 @@ export default function BankingPage() {
                     </div>
                   </div>
 
-                  {/* List of Registered Accounts */}
+                  {/* List of Your bank accounts */}
                   {accounts.map((acc) => {
                     const balanceNum = Number(acc.currentBalanceCents || 0) / 100;
                     const isSelected = selectedAccountId === acc.id;
@@ -1084,7 +1084,7 @@ export default function BankingPage() {
                   className="text-xs font-mono text-emerald-600 dark:text-emerald-400 border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 font-semibold"
                 >
                   <ShieldCheck className="w-3.5 h-3.5 mr-1" />
-                  Stored in object storage
+                  Stored safely
                 </Badge>
               </div>
             </CardHeader>
@@ -1093,7 +1093,7 @@ export default function BankingPage() {
               {selectedAccountId === 'NEW_MANUAL' && (
                 <div className="p-4 bg-muted/40 rounded-xl space-y-3 border border-border/60 text-sm animate-in fade-in duration-200">
                   <div className="font-semibold text-xs uppercase tracking-wider text-muted-foreground">
-                    Manual Bank Identifier
+                    Bank name or account label
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="space-y-1">
@@ -1233,7 +1233,7 @@ export default function BankingPage() {
             </Button>
           </div>
 
-          {/* Active Processing Queue Card (Rendered whenever batchQueue has items) */}
+          {/* Files being read Card (Rendered whenever batchQueue has items) */}
           {batchQueue.length > 0 && (
             <Card className="border-border/70 shadow-sm animate-in fade-in duration-300">
               <CardHeader className="pb-3 border-b border-border/40">
@@ -1242,7 +1242,7 @@ export default function BankingPage() {
                     <Layers className="w-4 h-4 text-primary" />
                     <div>
                       <CardTitle className="text-sm font-semibold">
-                        Active Processing Queue
+                        Files being read
                       </CardTitle>
                       <CardDescription className="text-xs">
                         {batchQueue.filter((i) => i.status === 'COMPLETED').length} of{' '}
@@ -1602,7 +1602,7 @@ export default function BankingPage() {
                 Statement Upload & Processing History
               </CardTitle>
               <CardDescription className="text-xs mt-0.5">
-                All uploaded statements, automated reconciliation audits, and processing records.
+                All uploaded statements, matching checks, and processing records.
               </CardDescription>
             </div>
             <div className="flex items-center gap-2">
@@ -1636,7 +1636,7 @@ export default function BankingPage() {
               <p className="text-sm font-medium text-foreground">No statements uploaded yet</p>
               <p className="text-xs max-w-sm mx-auto">
                 Upload your first bank statement above to see automated extraction and
-                reconciliation history.
+                matching history.
               </p>
             </div>
           ) : (

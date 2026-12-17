@@ -25,7 +25,7 @@ export default function PrivacyPage() {
 
       <InfoSection heading="Where statements are stored">
         <p>
-          Uploaded statement files are kept in object storage. The rows extracted from them are kept
+          Uploaded statement files are kept in safe storage. The rows extracted from them are kept
           in the app database, inside your workspace. Each workspace is isolated from other
           workspaces, so other users cannot see your statements or numbers.
         </p>

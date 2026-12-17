@@ -234,7 +234,7 @@ export default function TransactionsPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Transactions & Ledger</h1>
           <p className="text-muted-foreground mt-1">
-            Bank statement transactions matched and verified against your General Ledger.
+            Bank statement transactions matched and verified against your your books.
           </p>
         </div>
         <div className="flex flex-wrap gap-2 w-full md:w-auto">
@@ -270,7 +270,7 @@ export default function TransactionsPage() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2 p-3.5 sm:p-5">
             <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
-              Deposits (Inflows)
+              Money in
             </CardTitle>
             <ArrowDownLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-500 shrink-0" />
           </CardHeader>
@@ -312,7 +312,7 @@ export default function TransactionsPage() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2 p-3.5 sm:p-5">
             <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
-              Auto-Reconciliation
+              Automatic matching
             </CardTitle>
             <Sparkles className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-primary shrink-0" />
           </CardHeader>
@@ -337,7 +337,7 @@ export default function TransactionsPage() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2 p-3.5 sm:p-5">
             <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
-              Ledger Audit Check
+              Books check
             </CardTitle>
             <ShieldCheck className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-500 shrink-0" />
           </CardHeader>
@@ -414,7 +414,7 @@ export default function TransactionsPage() {
                   <TableRow>
                     <TableHead className="w-[120px]">Date</TableHead>
                     <TableHead>Payee & Bank Memo</TableHead>
-                    <TableHead>General Ledger Account</TableHead>
+                    <TableHead>Category</TableHead>
                     <TableHead className="text-right text-emerald-600 dark:text-emerald-400 font-semibold">
                       Deposit (Inflow)
                     </TableHead>
@@ -482,7 +482,7 @@ export default function TransactionsPage() {
               <h3 className="text-lg font-semibold">No Transactions Recorded Yet</h3>
               <p className="text-sm text-muted-foreground mt-1">
                 Upload a bank statement in the Banking center to extract transactions, run AI
-                categorization, and populate the General Ledger.
+                categorization, and populate the your books.
               </p>
             </div>
             <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">
@@ -548,7 +548,7 @@ export default function TransactionsPage() {
                       onClick={() => toggleColumnSort('account')}
                     >
                       <div className="flex items-center">
-                        General Ledger Account {renderSortIcon('account')}
+                        Category {renderSortIcon('account')}
                       </div>
                     </TableHead>
                     <TableHead

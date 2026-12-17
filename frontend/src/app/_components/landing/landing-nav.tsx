@@ -33,11 +33,11 @@ export function LandingNav() {
           <BrandLogo size={30} className="shadow-xs group-hover:scale-105 transition-transform" />
           <div className="flex items-center gap-2">
             <span className="font-bold text-base sm:text-lg tracking-tight text-foreground">
-              Agentic OS
+              Agentic Business OS
             </span>
             <span className="hidden sm:inline-flex items-center text-xs font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
               <Sparkles className="w-3 h-3 mr-1" />
-              Autonomous Finance
+              AI bookkeeping
             </span>
           </div>
         </Link>

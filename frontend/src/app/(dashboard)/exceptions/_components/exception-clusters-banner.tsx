@@ -59,7 +59,7 @@ export function ExceptionClustersBanner() {
       }),
     onSuccess: (res, cluster) => {
       toast.success(
-        `Batch approved ${res.resolvedCount} transactions for "${cluster.payee}" & recorded to General Ledger.`,
+        `Batch approved ${res.resolvedCount} transactions for "${cluster.payee}" & recorded in your books.`,
       );
       queryClient.invalidateQueries({ queryKey: exceptionKeys.all });
       queryClient.invalidateQueries({ queryKey: ['bank-transactions'] });
@@ -89,7 +89,7 @@ export function ExceptionClustersBanner() {
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-xs sm:text-sm font-semibold text-foreground tracking-tight">
-                AI Payee Clusters Available
+                Same name appears more than once
               </h3>
               <Badge
                 variant="secondary"
@@ -101,7 +101,7 @@ export function ExceptionClustersBanner() {
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground truncate hidden sm:block">
-              One-click approve recurring merchant clusters instead of reviewing hundreds of
+              Approve repeated rows together instead of checking each one
               individual rows.
             </p>
           </div>

@@ -23,12 +23,12 @@ import { apiClient } from '@/lib/api-client';
 import { BrandLogo } from '@/components/brand/brand-logo';
 
 const navigation = [
-  { name: 'Overview', href: '/overview', icon: LayoutDashboard },
-  { name: 'Approvals', href: '/exceptions', icon: CheckCircle },
-  { name: 'Banking', href: '/banking', icon: Building2 },
-  { name: 'Transactions', href: '/transactions', icon: Receipt },
+  { name: 'Home', href: '/overview', icon: LayoutDashboard },
+  { name: 'Need your OK', href: '/exceptions', icon: CheckCircle },
+  { name: 'Statements', href: '/banking', icon: Building2 },
+  { name: 'All rows', href: '/transactions', icon: Receipt },
   { name: 'Invoices', href: '/invoices', icon: FileText },
-  { name: 'Reports', href: '/reports', icon: BarChart3 },
+  { name: 'Profit report', href: '/reports', icon: BarChart3 },
   { name: 'Settings', href: '/settings', icon: Settings },
 ];
 
@@ -89,7 +89,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       >
         <div className="flex items-center h-16 px-4 border-b shrink-0">
           <BrandLogo size={28} className="mr-2.5" />
-          <span className="font-semibold tracking-tight">Agentic OS</span>
+          <span className="font-semibold tracking-tight">Agentic Business OS</span>
           <Button
             variant="ghost"
             size="icon"
@@ -163,7 +163,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <div className="hidden md:flex flex-col w-64 border-r bg-background shrink-0">
         <div className="flex items-center h-16 px-6 border-b shrink-0">
           <BrandLogo size={28} className="mr-2.5" />
-          <span className="font-semibold tracking-tight">Agentic OS</span>
+          <span className="font-semibold tracking-tight">Agentic Business OS</span>
         </div>
         <nav className="flex-1 overflow-y-auto p-4 space-y-1">
           {navigation.map((item) => {

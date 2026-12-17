@@ -1,44 +1,44 @@
 'use client';
 
 import * as React from 'react';
-import { UploadCloud, Cpu, CheckCircle2, ArrowRight, Sparkles } from 'lucide-react';
+import { UploadCloud, Cpu, CheckCircle2, Sparkles } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 
 const STEPS = [
   {
     step: '01',
     icon: UploadCloud,
-    title: 'Drop Your Bank Statements',
+    title: 'Upload your statement',
     description:
-      'Upload PDF or CSV statements from any bank worldwide. No reformatting, no CSV template hacking, and no manual typing required.',
+      'PDF, CSV or photo. No typing rows by hand.',
     details: [
-      'Multi-page native & scanned PDF OCR',
-      'Automatic opening & closing balance check',
-      'Zero setup required for standard banks',
+      'PDF up to 100 pages',
+      'Totals checked for you',
+      'Try a sample first if you like',
     ],
   },
   {
     step: '02',
     icon: Cpu,
-    title: 'The AI Autopilot Does the Work',
+    title: 'We sort the rows',
     description:
-      'Our 17-step pipeline cleans messy vendor strings (e.g. AMZN MKTP US*2A81 ➔ Amazon Inc.), categorizes expenses, detects duplicates, and matches customer invoices.',
+      'Names are cleaned, categories suggested, duplicates blocked.',
     details: [
-      'Entity resolution & vendor cleanup',
-      'Chart of Accounts auto-classification',
-      'Fuzzy invoice & wire fee reconciliation',
+      'Clean names',
+      'Suggested categories',
+      'Invoice matching',
     ],
   },
   {
     step: '03',
     icon: CheckCircle2,
-    title: '1-Click Confirm & Relax',
+    title: 'You say yes or no',
     description:
-      'Review grouped merchant clusters in seconds. Your balanced general ledger, P&L, and balance sheet are instantly ready for your CPA.',
+      'Check only unsure rows, one card at a time. Then see your profit report.',
     details: [
-      'Approve 100+ recurring charges in 1 click',
-      'Permanent counterparty rule learning',
-      'Strict double-entry balance verification',
+      'Repeated rows can be approved together',
+      'It learns your choices',
+      'Undo if you change your mind',
     ],
   },
 ];
@@ -56,11 +56,10 @@ export function LandingHowItWorks() {
             Simple 3-Step Process
           </Badge>
           <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-foreground">
-            How Agentic OS Automates Your Entire Bookkeeping
+            How it works
           </h2>
           <p className="mt-3 text-sm sm:text-base text-muted-foreground">
-            From raw statement upload to a balanced General Ledger in under 2 minutes. No accounting
-            degree required.
+            Three simple steps. No accounting degree needed.
           </p>
         </div>
 
