@@ -410,6 +410,22 @@ export class PrismaBankingRepository implements IBankingRepository {
     return this.toBankStatementEntity(updated);
   }
 
+  async updateBankStatementTotals(
+    tenantId: string,
+    id: string,
+    totalDebitsCents: bigint,
+    totalCreditsCents: bigint,
+    closingBalanceCents: bigint,
+  ): Promise<BankStatementEntity> {
+    const existing = await this.findBankStatementById(tenantId, id);
+    if (!existing) throw new NotFoundError('Bank Statement', id);
+    const updated = await this.prisma.bankStatement.update({
+      where: { id },
+      data: { totalDebitsCents, totalCreditsCents, closingBalanceCents, version: { increment: 1 } },
+    });
+    return this.toBankStatementEntity(updated);
+  }
+
   async incrementStatementRetryCount(tenantId: string, id: string): Promise<BankStatementEntity> {
     const existing = await this.findBankStatementById(tenantId, id);
     if (!existing) {
