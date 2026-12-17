@@ -415,6 +415,10 @@ export async function resolveException(
   });
 }
 
+export async function undoExceptionResolution(id: string) {
+  return await apiClient.post(`/banking/exceptions/${id}/undo`, {});
+}
+
 export async function batchResolveExceptions(
   ids: string[],
   action: 'APPROVE' | 'REJECT',

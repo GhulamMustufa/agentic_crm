@@ -581,11 +581,23 @@ export default function BankingPage() {
           step: 2,
         });
 
-        // 3. Queue background parsing & reconciliation
+        // 3. Queue background parsing & reconciliation.
+        // Send the file hash so the server can say "already uploaded"
+        // immediately instead of after processing.
+        let fileSha256: string | undefined;
+        try {
+          const digest = await crypto.subtle.digest('SHA-256', await item.file.arrayBuffer());
+          fileSha256 = Array.from(new Uint8Array(digest))
+            .map((byte) => byte.toString(16).padStart(2, '0'))
+            .join('');
+        } catch {
+          fileSha256 = undefined;
+        }
         const payload: any = {
           fileName: item.fileName,
           mimeType,
           objectKey,
+          ...(fileSha256 ? { fileSha256 } : {}),
         };
         if (targetAccountId && targetAccountId !== 'NEW_MANUAL') {
           payload.bankAccountId = targetAccountId;

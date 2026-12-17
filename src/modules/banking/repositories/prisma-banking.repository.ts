@@ -788,6 +788,7 @@ export class PrismaBankingRepository implements IBankingRepository {
       userId?: string;
       postedJournalEntryId?: string;
       modifications?: { debitAccountId?: string; creditAccountId?: string };
+      clearPostedJournalEntry?: boolean;
     },
   ): Promise<ProposalEntity> {
     const existing = await this.findProposalById(tenantId, id);
@@ -802,6 +803,9 @@ export class PrismaBankingRepository implements IBankingRepository {
         ...(options?.userId ? { resolvedByUserId: options.userId, resolvedAt: new Date() } : {}),
         ...(options?.postedJournalEntryId
           ? { postedJournalEntryId: options.postedJournalEntryId }
+          : {}),
+        ...(options?.clearPostedJournalEntry
+          ? { postedJournalEntryId: null, resolvedByUserId: null, resolvedAt: null }
           : {}),
         ...(options?.modifications?.debitAccountId
           ? { debitAccountId: options.modifications.debitAccountId }
@@ -1040,7 +1044,11 @@ export class PrismaBankingRepository implements IBankingRepository {
       where: { id },
       data: {
         status,
-        ...(resolvedByUserId ? { resolvedByUserId, resolvedAt: new Date() } : {}),
+        ...(resolvedByUserId
+          ? { resolvedByUserId, resolvedAt: new Date() }
+          : status === 'OPEN'
+            ? { resolvedByUserId: null, resolvedAt: null }
+            : {}),
       },
     });
 
@@ -1083,5 +1091,15 @@ export class PrismaBankingRepository implements IBankingRepository {
       return null;
     }
     return this.toReconciledTransactionEntity(item);
+  }
+
+  async deleteReconciliationByTransactionId(
+    tenantId: string,
+    bankTransactionId: string,
+  ): Promise<boolean> {
+    const existing = await this.findReconciliationByTransactionId(tenantId, bankTransactionId);
+    if (!existing) {return false;}
+    await this.prisma.reconciledTransaction.delete({ where: { bankTransactionId } });
+    return true;
   }
 }
