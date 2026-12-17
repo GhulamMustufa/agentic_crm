@@ -16,14 +16,14 @@ export function LandingFooter() {
           <div className="relative z-10 max-w-2xl mx-auto flex flex-col items-center">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/10 px-3 py-1 rounded-full mb-4">
               <Sparkles className="w-3.5 h-3.5" />
-              14-Day Risk-Free Trial
+              Early access
             </span>
             <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-foreground">
-              Ready to Close Your Books in 15 Minutes?
+              Ready to sort your books faster?
             </h2>
             <p className="mt-4 text-sm sm:text-base text-muted-foreground leading-relaxed">
-              Stop spending your precious weekends on tedious accounting. Join hundreds of growing
-              companies that trust Agentic OS for autonomous financial peace of mind.
+              Agentic Business OS is in early access. Upload a bank statement, review only the
+              items that need your OK, and see your numbers sorted — no card charged today.
             </p>
             <div className="mt-8 flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
               <Link href="/register" className="w-full sm:w-auto">
@@ -31,7 +31,7 @@ export function LandingFooter() {
                   size="lg"
                   className="w-full sm:w-auto h-12 px-8 font-semibold shadow-lg gap-2 cursor-pointer"
                 >
-                  <span>Start Free 14-Day Trial</span>
+                  <span>Start early access</span>
                   <ArrowRight className="w-4 h-4" />
                 </Button>
               </Link>
@@ -46,7 +46,7 @@ export function LandingFooter() {
               </Link>
             </div>
             <p className="mt-3 text-xs text-muted-foreground">
-              No credit card required &nbsp;•&nbsp; Setup in 2 minutes &nbsp;•&nbsp; Cancel anytime
+              No card charged today &nbsp;•&nbsp; Early access
             </p>
           </div>
         </div>
@@ -75,6 +75,15 @@ export function LandingFooter() {
             <a href="#faq" className="hover:text-foreground transition-colors">
               FAQ
             </a>
+            <Link href="/privacy" className="hover:text-foreground transition-colors">
+              Privacy
+            </Link>
+            <Link href="/terms" className="hover:text-foreground transition-colors">
+              Terms
+            </Link>
+            <Link href="/contact" className="hover:text-foreground transition-colors">
+              Contact
+            </Link>
             <Link href="/login" className="hover:text-foreground transition-colors font-medium">
               Sign In
             </Link>

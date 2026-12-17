@@ -1,7 +1,23 @@
 import { toast } from 'sonner';
 import { authStorage } from './auth-storage';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+// Localhost fallback is for local development only. In production a missing
+// NEXT_PUBLIC_API_URL must surface as a clear config error, never silently
+// call localhost. Checked at request time (not module load) so builds pass
+// without the env var.
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL ||
+  (process.env.NODE_ENV === 'development' ? 'http://localhost:4000/api/v1' : '');
+
+function requireApiBaseUrl(): string {
+  if (!API_BASE_URL) {
+    const msg =
+      'App is not configured: the API address (NEXT_PUBLIC_API_URL) is missing. Please contact support.';
+    toast.error(msg);
+    throw new ApiError(msg, 0, null);
+  }
+  return API_BASE_URL;
+}
 
 interface RequestOptions extends RequestInit {
   params?: Record<string, string | number | boolean>;
@@ -90,7 +106,7 @@ export const apiClient = {
   async fetch<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
     const { params, headers, ...customConfig } = options;
 
-    let url = `${API_BASE_URL}${endpoint}`;
+    let url = `${requireApiBaseUrl()}${endpoint}`;
 
     if (params) {
       const searchParams = new URLSearchParams();
@@ -141,7 +157,7 @@ export const apiClient = {
             isRefreshing = true;
 
             try {
-              const refreshResponse = await window.fetch(`${API_BASE_URL}/auth/refresh`, {
+              const refreshResponse = await window.fetch(`${requireApiBaseUrl()}/auth/refresh`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ refreshToken }),

@@ -13,7 +13,7 @@ const FAQS: FaqItem[] = [
   {
     question: 'Why should I switch from QuickBooks Online or Xero if I already pay for them?',
     answer:
-      'QuickBooks and Xero are passive filing cabinets: they store your data, but force you to spend 10–14 days every month manually clicking, categorizing, and typing journal entries. When a client wire has a single-letter typo or pays via Stripe, QuickBooks breaks and leaves phantom balances. Agentic OS is an autonomous autopilot: it automatically reads bank PDFs, resolves typos, books payment processor fees, clusters recurring merchants in 1 click, and reduces your month-end close to under 15 minutes.',
+      'QuickBooks and Xero are passive filing cabinets: they store your data, but force you to spend 10–14 days every month manually clicking, categorizing, and typing journal entries. When a client wire has a single-letter typo or pays via Stripe, QuickBooks breaks and leaves phantom balances. Agentic OS is an autonomous autopilot: it automatically reads bank PDFs, resolves typos, books payment processor fees, clusters recurring merchants in 1 click, and is designed to bring your month-end review down to about 15 minutes for typical small-business statements.',
   },
   {
     question: 'How does Agentic OS handle Stripe, PayPal, and merchant card processing fees?',
@@ -44,12 +44,12 @@ const FAQS: FaqItem[] = [
   {
     question: 'What bank statement formats do you support?',
     answer:
-      'We natively support multi-page digital PDFs, scanned image PDFs, CSV, and OFX files from virtually any bank in the world—including Chase, Mercury, Bank of America, Wells Fargo, Silicon Valley Bank, Maybank, CIMB, Barclays, HSBC, and more.',
+      'We support PDF, CSV, PNG, JPG and WebP statement files (up to 15 MB) from many banks, including Maybank, CIMB, Chase, Barclays and HSBC. Results depend on how clear and complete the statement file is.',
   },
   {
     question: 'How is my company financial data protected?',
     answer:
-      'Your financial data is encrypted using bank-grade AES-256 encryption at rest and TLS 1.3 in transit. Every tenant is strictly isolated with row-level tenant security, and an immutable cryptographic audit log tracks every automated action. We never sell your financial records or train public AI models on your private data.',
+      'Each workspace is isolated from other workspaces, and uploaded statements are kept in object storage. To read and categorize a statement, its text or image may be processed by AI providers. See our Privacy Policy for details, including how to ask us to delete your data.',
   },
 ];
 

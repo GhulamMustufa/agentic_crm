@@ -92,7 +92,7 @@ const COMPARISON_DATA: ComparisonRow[] = [
     feature: 'Bank Statement PDF Processing',
     description:
       'Reads multi-page scanned & digital PDF statements directly without CSV formatting.',
-    agentic: 'Native multi-page PDF OCR & cryptographic balance check',
+    agentic: 'Native multi-page PDF reading & balance checks',
     agenticGood: true,
     quickbooks: 'Requires 3rd-party paid add-ons or manual typing',
     quickbooksGood: false,
@@ -123,7 +123,7 @@ const COMPARISON_DATA: ComparisonRow[] = [
     feature: 'Time to Close Monthly Books',
     description:
       'Average time required to reconcile bank accounts and finalize financial statements.',
-    agentic: '< 15 minutes / month',
+    agentic: 'About 15 minutes / month is our goal for typical statements',
     agenticGood: true,
     quickbooks: '10 to 14 days of tedious manual work',
     quickbooksGood: false,

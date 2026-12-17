@@ -54,7 +54,7 @@ export function LandingHero() {
               size="lg"
               className="w-full sm:w-auto h-12 px-7 text-sm sm:text-base font-semibold shadow-lg shadow-primary/20 gap-2 cursor-pointer"
             >
-              <span>Start Free 14-Day Trial</span>
+              <span>Start early access</span>
               <ArrowRight className="w-4 h-4" />
             </Button>
           </Link>
@@ -83,9 +83,11 @@ export function LandingHero() {
               <span>Turnaround Speed</span>
             </div>
             <div className="text-xl sm:text-2xl font-bold tracking-tight text-foreground font-mono">
-              &lt; 15 mins
+              Minutes
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">Month-end close (vs 12 days)</p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Our goal: a month-end review in about 15 minutes, not days
+            </p>
           </div>
 
           <div className="p-3.5 sm:p-4 rounded-xl border border-border/70 bg-card/60 backdrop-blur-xs flex flex-col justify-between">

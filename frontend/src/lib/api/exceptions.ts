@@ -23,6 +23,7 @@ export type ExceptionType =
   | 'INVOICE_TOTAL_MISMATCH'
   | 'INVALID_FILE_FORMAT'
   | 'AMBIGUOUS_TRANSACTION'
+  | 'UNASSIGNED_STATEMENT'
   | 'UNMATCHED_PAYMENT'
   | 'EXTRACTION_UNCERTAIN'
   | 'AI_TIMEOUT'
@@ -290,7 +291,10 @@ export async function getPendingExceptions(
       const direction = isInflow ? 'INFLOW' : 'OUTFLOW';
 
       // 5. Clean Payee & Raw Memo
-      const cleanPayee = cleanBankPayee(item.reason);
+      // An unassigned statement is not a payee: its reason is an error
+      // sentence, so never run it through payee cleaning.
+      const isUnassignedStatement = rawType === 'UNASSIGNED_STATEMENT';
+      const cleanPayee = isUnassignedStatement ? 'Bank statement' : cleanBankPayee(item.reason);
       const rawMemo = typeof source?.rawMemo === 'string' ? source.rawMemo : undefined;
 
       // 6. Plain-English Friendly Labels & Questions
@@ -300,7 +304,13 @@ export async function getPendingExceptions(
       let suggestedAccountCode = '5020';
 
       const lowerReason = item.reason.toLowerCase();
-      if (lowerReason.includes('duplicate')) {
+      if (isUnassignedStatement) {
+        friendlyTypeLabel = 'Bank Account Needed';
+        friendlyQuestion = 'Which bank account does this statement belong to?';
+        // No category can be suggested until the statement has an account.
+        suggestedCategory = 'No category yet — assign a bank account first';
+        suggestedAccountCode = '';
+      } else if (lowerReason.includes('duplicate')) {
         friendlyTypeLabel = 'Possible Duplicate';
         friendlyQuestion = `Did you pay ${cleanPayee} twice?`;
         suggestedCategory = '6030 - Bank & Processing Fees';
@@ -337,7 +347,9 @@ export async function getPendingExceptions(
       const aiProposal =
         item.suggestedAction ||
         item.aiRecommendation ||
-        `We detected a ${currencySymbol} ${amount.toFixed(2)} transfer to ${cleanPayee}. Confirm the category below to record it to your accounting books.`;
+        (isUnassignedStatement
+          ? 'We could not tell which bank account this statement belongs to. Assign it to a bank account to continue.'
+          : `We detected a ${currencySymbol} ${amount.toFixed(2)} transfer to ${cleanPayee}. Confirm the category below to record it to your accounting books.`);
 
       return {
         id: item.id,

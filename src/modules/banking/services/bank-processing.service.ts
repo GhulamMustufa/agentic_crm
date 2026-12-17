@@ -411,47 +411,66 @@ export class BankProcessingService {
         );
       }
 
-      // 3.5 Auto-provision Bank Account if missing
+      // 3.5 Auto-provision Bank Account if missing.
+      // A plain CSV often carries no bank name / account number, so detection
+      // alone must not strand the statement with zero transactions: fall back
+      // to the tenant's existing account, or create a default Main account.
       if (!bankAccount) {
         const targetBankName = dto.manualBankName || parsedData.bankName;
         const targetAcctLast4 = dto.manualAccountNumberLast4 || parsedData.accountNumberLast4;
         const targetAcctType = dto.manualAccountType || parsedData.accountType || 'CHECKING';
+        const accounts = await this.listBankAccounts(tenantId);
 
+        // Keep detected-bank matching first when the statement identifies one.
         if (targetBankName && targetAcctLast4) {
-          const accounts = await this.listBankAccounts(tenantId);
           bankAccount = accounts.find((a) => a.accountNumberLast4 === targetAcctLast4) || null;
+        }
 
-          if (!bankAccount) {
-            // Auto-create
-            const ledgerRes = await this.ledgerService.listAccounts(tenantId);
-            const cashAccount =
-              ledgerRes.find((a) => a.accountCode === '1010' || a.subClassification === 'CASH') ||
-              ledgerRes[0];
-            if (cashAccount) {
-              const baseCurrency = await this.ledgerService.getTenantBaseCurrency(tenantId);
-              const isMalaysianBank =
-                targetBankName.toLowerCase().includes('maybank') ||
-                targetBankName.toLowerCase().includes('cimb') ||
-                targetBankName.toLowerCase().includes('rhb') ||
-                targetBankName.toLowerCase().includes('public bank') ||
-                targetBankName.toLowerCase().includes('hong leong') ||
-                targetBankName.toLowerCase().includes('ambank') ||
-                targetBankName.toLowerCase().includes('islam');
-              const detectedCurrency =
-                (parsedData.metadata?.currency as string) ||
-                (isMalaysianBank ? 'MYR' : undefined) ||
-                baseCurrency ||
-                'MYR';
+        if (!bankAccount) {
+          bankAccount =
+            accounts.find((a) => a.accountName === 'Main Bank Account') ||
+            (accounts.length === 1 ? accounts[0]! : null);
+        }
 
-              bankAccount = await this.createBankAccount(tenantId, userId, {
-                ledgerAccountId: cashAccount.id,
-                accountName: `${targetBankName} ${targetAcctType}`,
-                institutionName: targetBankName,
-                accountType: targetAcctType as 'CHECKING' | 'SAVINGS' | 'CREDIT_CARD',
-                currency: detectedCurrency,
-                accountNumberLast4: targetAcctLast4,
-              });
-            }
+        if (!bankAccount) {
+          const ledgerRes = await this.ledgerService.listAccounts(tenantId);
+          const cashAccount = ledgerRes.find(
+            (a) => a.accountCode === '1010' || a.subClassification === 'CASH',
+          );
+          // Without a ledger cash account there is nothing honest to link to,
+          // so the statement keeps the NEEDS_REVIEW path below.
+          if (cashAccount) {
+            const baseCurrency = await this.ledgerService.getTenantBaseCurrency(tenantId);
+            const bankNameLower = (targetBankName || '').toLowerCase();
+            const isMalaysianBank = [
+              'maybank',
+              'cimb',
+              'rhb',
+              'public bank',
+              'hong leong',
+              'ambank',
+              'islam',
+            ].some((name) => bankNameLower.includes(name));
+            const metadataCurrency = parsedData.metadata?.currency;
+            const detectedCurrency =
+              (typeof metadataCurrency === 'string' && /^[A-Za-z]{3}$/.test(metadataCurrency)
+                ? metadataCurrency.toUpperCase()
+                : undefined) ||
+              (isMalaysianBank ? 'MYR' : undefined) ||
+              baseCurrency ||
+              'MYR';
+
+            bankAccount = await this.createBankAccount(tenantId, userId, {
+              ledgerAccountId: cashAccount.id,
+              accountName: 'Main Bank Account',
+              institutionName: targetBankName || 'Main Bank',
+              accountType: (['CHECKING', 'SAVINGS', 'CREDIT_CARD'].includes(targetAcctType)
+                ? targetAcctType
+                : 'CHECKING') as 'CHECKING' | 'SAVINGS' | 'CREDIT_CARD',
+              currency: detectedCurrency,
+              accountNumberLast4:
+                targetAcctLast4 && /^\d{4}$/.test(targetAcctLast4) ? targetAcctLast4 : '0000',
+            });
           }
         }
       }

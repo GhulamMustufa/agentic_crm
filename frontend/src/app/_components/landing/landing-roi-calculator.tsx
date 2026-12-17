@@ -127,7 +127,7 @@ export function LandingRoiCalculator() {
                   </Button>
                 </Link>
                 <div className="text-xs text-muted-foreground mt-2 text-center">
-                  14-day free trial • Cancel anytime
+                  Early access • No card charged today
                 </div>
               </div>
             </div>

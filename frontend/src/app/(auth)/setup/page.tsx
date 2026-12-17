@@ -18,9 +18,7 @@ import { authStorage } from '@/lib/auth-storage';
 
 const setupSchema = z.object({
   companyName: z.string().min(2, { message: 'Company name is required' }),
-  industry: z.string().min(2, { message: 'Industry is required' }),
   baseCurrency: z.string().min(3).max(3),
-  registrationNumber: z.string().optional(),
 });
 
 type SetupFormValues = z.infer<typeof setupSchema>;
@@ -37,9 +35,7 @@ export default function SetupPage() {
     resolver: zodResolver(setupSchema),
     defaultValues: {
       companyName: '',
-      industry: '',
       baseCurrency: 'MYR',
-      registrationNumber: '',
     },
   });
 
@@ -121,20 +117,7 @@ export default function SetupPage() {
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="industry">Industry</Label>
-                <Input
-                  id="industry"
-                  placeholder="Technology, Retail, etc."
-                  disabled={isLoading}
-                  {...register('industry')}
-                />
-                {errors.industry && (
-                  <p className="text-sm text-destructive font-medium">{errors.industry.message}</p>
-                )}
-              </div>
-
+            <div>
               <div className="space-y-2">
                 <Label htmlFor="baseCurrency">Primary Operating Currency</Label>
                 <select
@@ -152,16 +135,6 @@ export default function SetupPage() {
               </div>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="registrationNumber">Company Registration Number (Optional)</Label>
-              <Input
-                id="registrationNumber"
-                placeholder="Leave blank if not applicable"
-                disabled={isLoading}
-                {...register('registrationNumber')}
-              />
-            </div>
-
             <Button type="submit" className="w-full" disabled={isLoading}>
               {isLoading ? (
                 <>
@@ -175,7 +148,15 @@ export default function SetupPage() {
           </form>
         </CardContent>
         <CardFooter className="text-center text-xs text-muted-foreground justify-center">
-          By completing setup, you agree to our Terms of Service and Privacy Policy.
+          By completing setup, you agree to our{' '}
+          <Link href="/terms" className="text-primary hover:underline underline-offset-4">
+            Terms of Service
+          </Link>{' '}
+          and{' '}
+          <Link href="/privacy" className="text-primary hover:underline underline-offset-4">
+            Privacy Policy
+          </Link>
+          .
         </CardFooter>
       </Card>
     </div>

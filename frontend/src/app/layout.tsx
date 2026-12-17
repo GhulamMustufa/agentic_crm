@@ -15,9 +15,28 @@ const geistMono = Geist_Mono({
   subsets: ['latin'],
 });
 
+const SITE_URL = 'https://crm.ghulam-mustafa.com';
+const SITE_TITLE = 'Agentic Business OS — AI Bookkeeping from Bank Statements';
+const SITE_DESCRIPTION =
+  'Upload a bank statement (PDF, CSV or photo), review only the rows that need your OK, and get sorted books and profit reports. Early access.';
+
 export const metadata: Metadata = {
-  title: 'Agentic Business OS',
-  description: 'Your AI-powered accountant and operations platform',
+  metadataBase: new URL(SITE_URL),
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  alternates: { canonical: '/' },
+  openGraph: {
+    type: 'website',
+    url: SITE_URL,
+    siteName: 'Agentic Business OS',
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+  },
+  twitter: {
+    card: 'summary',
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+  },
   icons: {
     icon: [
       { url: '/favicon.ico', sizes: 'any' },

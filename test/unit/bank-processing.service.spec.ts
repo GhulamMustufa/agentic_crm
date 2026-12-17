@@ -1069,4 +1069,66 @@ describe('BankProcessingService - AI Accountant Workflow', () => {
     // 5. Verify General Ledger invariants: Trial Balance is 100% balanced
     await expectTrialBalanceBalanced(ledgerService, tenantId, '2026-03-20');
   });
+
+  // =========================================================================
+  // AUTO-DETECT FALLBACK: fresh tenant, plain CSV, no bank accounts yet
+  // =========================================================================
+  it('auto-creates Main Bank Account for a plain CSV when the tenant has no bank accounts', async () => {
+    const freshTenantId = 'tenant-fresh-csv-001';
+    await ledgerService.seedStandardChartOfAccounts(freshTenantId);
+    await ledgerService.createFiscalYearAndPeriods(freshTenantId, 2026);
+    expect(await bankProcessingService.listBankAccounts(freshTenantId)).toHaveLength(0);
+
+    const csvContent = `Date,Description,Amount
+2026-11-02,CLIENT PAYMENT INV-100,4500.00
+2026-11-05,OFFICE RENT,-1800.00
+2026-11-09,SOFTWARE SUBSCRIPTION,-120.50
+2026-11-14,CLIENT PAYMENT INV-101,2750.00
+2026-11-20,UTILITIES BILL,-340.25
+2026-11-27,CONTRACTOR PAYMENT,-950.00`;
+
+    const result = await bankProcessingService.processStatementUpload(freshTenantId, userId, {
+      fileName: 'november_2026.csv',
+      mimeType: 'text/csv',
+      content: csvContent,
+    });
+
+    expect(result.transactions).toHaveLength(6);
+    expect(result.statement.bankAccountId).not.toBeNull();
+    expect(result.statement.status).not.toBe('NEEDS_REVIEW');
+
+    const accounts = await bankProcessingService.listBankAccounts(freshTenantId);
+    expect(accounts).toHaveLength(1);
+    const mainAccount = accounts[0]!;
+    expect(mainAccount.accountName).toBe('Main Bank Account');
+    expect(mainAccount.institutionName).toBe('Main Bank');
+    expect(mainAccount.accountNumberLast4).toBe('0000');
+    expect(mainAccount.currency).toBe('MYR');
+    expect(result.statement.bankAccountId).toBe(mainAccount.id);
+    const cashAcc = await ledgerService.findAccountByCode(freshTenantId, '1010');
+    expect(mainAccount.ledgerAccountId).toBe(cashAcc!.id);
+
+    const exceptions = await bankProcessingService.listExceptions(freshTenantId);
+    expect(exceptions.some((e) => e.exceptionType === 'UNASSIGNED_STATEMENT')).toBe(false);
+    expect(
+      exceptions.some((e) =>
+        e.reason.includes('Could not automatically determine the bank account'),
+      ),
+    ).toBe(false);
+
+    // A second upload for a different period reuses the same Main account.
+    const second = await bankProcessingService.processStatementUpload(freshTenantId, userId, {
+      fileName: 'december_2026.csv',
+      mimeType: 'text/csv',
+      content: `Date,Description,Amount
+2026-12-03,CLIENT PAYMENT INV-102,3100.00
+2026-12-10,OFFICE SUPPLIES,-210.75`,
+    });
+
+    expect(second.transactions).toHaveLength(2);
+    expect(second.statement.bankAccountId).toBe(mainAccount.id);
+    const accountsAfter = await bankProcessingService.listBankAccounts(freshTenantId);
+    expect(accountsAfter).toHaveLength(1);
+    expect(accountsAfter[0]!.id).toBe(mainAccount.id);
+  });
 });
