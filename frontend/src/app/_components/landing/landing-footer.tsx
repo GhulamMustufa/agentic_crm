@@ -84,6 +84,24 @@ export function LandingFooter() {
             <Link href="/contact" className="hover:text-foreground transition-colors">
               Contact
             </Link>
+            <Link
+              href="/ai-bookkeeping-from-bank-statements"
+              className="hover:text-foreground transition-colors"
+            >
+              AI Bookkeeping
+            </Link>
+            <Link
+              href="/bank-statement-to-profit-report"
+              className="hover:text-foreground transition-colors"
+            >
+              Profit Report
+            </Link>
+            <Link
+              href="/bookkeeping-for-small-business-malaysia"
+              className="hover:text-foreground transition-colors"
+            >
+              Malaysia Small Business
+            </Link>
             <Link href="/login" className="hover:text-foreground transition-colors font-medium">
               Sign In
             </Link>
