@@ -17,7 +17,7 @@ import { SkipThrottle } from '@nestjs/throttler';
 import { Queue } from 'bullmq';
 import { Observable } from 'rxjs';
 
-import { AuthorizationError, ValidationError } from '../../../core/errors/app-error';
+import { AuthorizationError, ConflictError, ValidationError} from '../../../core/errors/app-error';
 import { CurrentUser } from '../../../core/security/decorators/auth.decorators';
 import { JwtAuthGuard } from '../../../core/security/guards/jwt-auth.guard';
 import {
@@ -166,6 +166,20 @@ export class BankingController {
     if (!input.success) {
       throw new ValidationError('Invalid statement processing request');
     }
+    // Duplicate pre-check: same file already fully processed -> plain
+    // message now, before queueing any work. FAILED/PROCESSING statements
+    // are allowed through: processing resumes from saved rows.
+    if (input.data.fileSha256) {
+      const existing = await this.bankProcessingService.findStatementByHash(
+        tenantId,
+        input.data.fileSha256,
+      );
+      if (existing && existing.status !== 'FAILED' && existing.status !== 'PROCESSING') {
+        throw new ConflictError(
+          'This statement was already uploaded. Check Statement History — no need to upload it again.',
+        );
+      }
+    }
     if (!isStatementUploadKey(tenantId, input.data.objectKey)) {
       throw new AuthorizationError('Statement upload is outside the active workspace');
     }
@@ -192,7 +206,9 @@ export class BankingController {
       },
       {
         jobId: input.data.objectKey.replaceAll('/', '-'),
-        attempts: 1,
+        // Safe now: re-processing a statement with saved rows resumes from
+        // the checkpoint instead of dying as its own duplicate.
+        attempts: 2,
       },
     );
 
@@ -492,5 +508,20 @@ export class BankingController {
       dto,
     );
     return { data: serializeBigInt(exception) };
+  }
+
+  @Post('exceptions/:id/undo')
+  @HttpCode(HttpStatus.OK)
+  async undoExceptionResolution(
+    @CurrentUser() user: TenantSessionContext,
+    @Param('id') id: string,
+  ) {
+    const tenantId = this.requireTenant(user);
+    const result = await this.bankProcessingService.undoExceptionResolution(
+      tenantId,
+      user.userId,
+      id,
+    );
+    return { data: serializeBigInt(result) };
   }
 }
