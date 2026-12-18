@@ -209,6 +209,9 @@ export class BankProcessingService {
         percent: number;
         message: string;
         step: number;
+        pagesDone?: number;
+        totalPages?: number;
+        rowsSoFar?: number;
       }) => Promise<void> | void;
     },
   ): Promise<{
@@ -317,7 +320,19 @@ export class BankProcessingService {
             currency: bankAccount?.currency,
           });
         } else {
-          parsedData = await this.pdfParser.parse(dto.content);
+          parsedData = await this.pdfParser.parse(dto.content, {
+            onProgress: async ({ pagesDone, totalPages, rowsSoFar }) => {
+              await options?.onProgress?.({
+                stage: 'EXTRACTING',
+                percent: 25 + Math.round((pagesDone / Math.max(1, totalPages)) * 20),
+                message: `Reading pages ${pagesDone.toLocaleString()} of ${totalPages.toLocaleString()} (${rowsSoFar.toLocaleString()} rows so far)...`,
+                step: 1,
+                pagesDone,
+                totalPages,
+                rowsSoFar,
+              });
+            },
+          });
         }
       } catch (err) {
         // Create temporary statement record in FAILED state for auditing
@@ -361,9 +376,7 @@ export class BankProcessingService {
         );
 
         void exc;
-        throw new ValidationError(
-          `We could not read this statement. ${reason.replace(/^Malformed PDF statement:\s*/i, 'This PDF looks damaged or incomplete. ')} Please check the file and try again.`,
-        );
+        throw new ValidationError(reason.replace(/^Malformed PDF statement:\s*/i, ''));
       }
 
       // 3.25 Deterministic Financial Validation Engine (Phase 6)
@@ -433,7 +446,7 @@ export class BankProcessingService {
         });
 
         throw new ValidationError(
-          `Statement mathematical validation failed: ${validation.failureSummary} [Exception ${exc.id}]`,
+          `The totals in this statement do not match its opening and closing balance, so nothing was imported. Please check the file, or upload a CSV from your bank instead. [Exception ${exc.id}]`,
         );
       }
 
@@ -554,6 +567,15 @@ export class BankProcessingService {
         metadata: {
           ...parsedData.metadata,
           validation: validation.auditEvidence,
+          balanceProof: {
+            status:
+              parsedData.openingBalanceCents === 0n && parsedData.closingBalanceCents === 0n
+                ? 'UNKNOWN'
+                : validation.checksumMatches && validation.runningBalanceContinuous
+                  ? 'MATCH'
+                  : 'MISMATCH',
+            discrepancyCents: validation.checksumDiscrepancyCents.toString(),
+          },
         },
         status: statementStatus,
       });
@@ -1088,7 +1110,17 @@ export class BankProcessingService {
     tenantId: string,
     userId: string,
     statement: BankStatementEntity,
-    options?: { simulateAiTimeout?: boolean; simulateAiFailure?: boolean },
+    options?: {
+      simulateAiTimeout?: boolean;
+      simulateAiFailure?: boolean;
+      onProgress?: (progress: {
+        stage: string;
+        percent: number;
+        message: string;
+        step: number;
+        rowsSoFar?: number;
+      }) => Promise<void> | void;
+    },
   ): Promise<{
     statement: BankStatementEntity;
     transactions: BankTransactionEntity[];
@@ -1128,8 +1160,22 @@ export class BankProcessingService {
     const exceptions: ExceptionItemEntity[] = [];
     const txCurrency = bankAccount?.currency || 'MYR';
 
+    let resumedRows = 0;
     for (const tx of transactions) {
-      if (tx.status === 'RECONCILED' || tx.status === 'EXCLUDED') {continue;}
+      resumedRows++;
+      if (resumedRows % 250 === 0) {
+        await options?.onProgress?.({
+          stage: 'CATEGORIZING',
+          percent: 75 + Math.round((resumedRows / Math.max(1, transactions.length)) * 18),
+          message: `Resuming from saved rows (${resumedRows.toLocaleString()} / ${transactions.length.toLocaleString()})...`,
+          step: 3,
+          rowsSoFar: resumedRows,
+        });
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      if (tx.status === 'RECONCILED' || tx.status === 'EXCLUDED') {
+        continue;
+      }
       let proposal = await this.bankingRepo.findProposalByTransactionId(tenantId, tx.id);
       let evalResult: AiClassificationResult | undefined;
       if (!proposal) {
@@ -1411,7 +1457,10 @@ export class BankProcessingService {
       throw new UnprocessableEntityError(`Cannot approve proposal in status '${proposal.status}'`);
     }
 
-    const tx = await this.bankingRepo.findBankTransactionById(tenantId, proposal.bankTransactionId);
+    const tx = await this.bankingRepo.findBankTransactionById(
+      tenantId,
+      proposal.bankTransactionId,
+    );
     if (!tx) {
       throw new NotFoundError('Bank Transaction', proposal.bankTransactionId);
     }
@@ -1459,7 +1508,10 @@ export class BankProcessingService {
       throw new UnprocessableEntityError(`Cannot correct proposal in status '${proposal.status}'`);
     }
 
-    const tx = await this.bankingRepo.findBankTransactionById(tenantId, proposal.bankTransactionId);
+    const tx = await this.bankingRepo.findBankTransactionById(
+      tenantId,
+      proposal.bankTransactionId,
+    );
     if (!tx) {
       throw new NotFoundError('Bank Transaction', proposal.bankTransactionId);
     }
@@ -2047,6 +2099,55 @@ export class BankProcessingService {
     };
   }
 
+  /**
+   * Balance-proof gate for bulk approve: opening + credits - debits must
+   * equal closing for every statement touched. A mismatch (missing/extra
+   * rows, sign flip) blocks the whole bulk action with a plain warning;
+   * single-row review stays available. Statements with no reported
+   * balances (both zero, e.g. plain CSV) have no proof to check.
+   */
+  private async assertBalanceProofForBulkApprove(
+    tenantId: string,
+    exceptionIds: string[],
+  ): Promise<void> {
+    const checkedStatements = new Set<string>();
+    for (const exceptionId of exceptionIds) {
+      const exc = await this.bankingRepo.findExceptionItemById(tenantId, exceptionId);
+      if (!exc || exc.entityType !== 'PROPOSAL') {
+        continue;
+      }
+      const proposal = await this.bankingRepo.findProposalById(tenantId, exc.entityId);
+      if (!proposal) {
+        continue;
+      }
+      const tx = await this.bankingRepo.findBankTransactionById(
+        tenantId,
+        proposal.bankTransactionId,
+      );
+      if (!tx || checkedStatements.has(tx.bankStatementId)) {
+        continue;
+      }
+      checkedStatements.add(tx.bankStatementId);
+      const statement = await this.bankingRepo.findBankStatementById(tenantId, tx.bankStatementId);
+      if (!statement) {
+        continue;
+      }
+      const proof = (statement.metadata?.balanceProof ?? {}) as { status?: string };
+      const computedClosing =
+        statement.openingBalanceCents + statement.totalCreditsCents - statement.totalDebitsCents;
+      const hasBalances =
+        statement.openingBalanceCents !== 0n || statement.closingBalanceCents !== 0n;
+      if (
+        proof.status === 'MISMATCH' ||
+        (hasBalances && computedClosing !== statement.closingBalanceCents)
+      ) {
+        throw new ValidationError(
+          'The totals in this statement do not match its opening and closing balance, so bulk approve is blocked. Please review the rows one by one, or re-upload the statement.',
+        );
+      }
+    }
+  }
+
   async batchResolveExceptions(
     tenantId: string,
     userId: string,
@@ -2064,6 +2165,9 @@ export class BankProcessingService {
       );
     }
     const dto = parseResult.data;
+    if (dto.status === 'RESOLVED') {
+      await this.assertBalanceProofForBulkApprove(tenantId, dto.exceptionIds);
+    }
     const results: Array<{ id: string; success: boolean; error?: string }> = [];
     let resolvedCount = 0;
     let failedCount = 0;
@@ -2242,6 +2346,10 @@ export class BankProcessingService {
       const clusters = await this.getExceptionClusters(tenantId);
       const match = clusters.find((c) => c.payee.toLowerCase() === dto.payee.toLowerCase());
       targetExceptionIds = match ? match.exceptionIds : [];
+    }
+
+    if (dto.action === 'APPROVE') {
+      await this.assertBalanceProofForBulkApprove(tenantId, targetExceptionIds);
     }
 
     let resolvedCount = 0;

@@ -4,9 +4,11 @@ import { ValidationError } from '../errors/app-error';
 
 import type { Readable } from 'node:stream';
 
-export const MAX_STATEMENT_BYTES = 15 * 1024 * 1024;
+export const MAX_STATEMENT_BYTES = 25 * 1024 * 1024;
 export const MAX_IMAGE_STATEMENT_BYTES = 10 * 1024 * 1024;
-export const MAX_PDF_PAGES = 100;
+export const MAX_PDF_PAGES = 2000;
+/** Pages parsed per sequential batch; page text is dropped after each batch. */
+export const PDF_PAGE_BATCH_SIZE = 25;
 export const MAX_CSV_ROWS = 10_000;
 
 function statementPrefix(tenantId: string): string {
@@ -35,7 +37,7 @@ export function validateStatementSize(size: number, mimeType?: string): void {
   }
   if (size > MAX_STATEMENT_BYTES) {
     throw new ValidationError(
-      'This file is over 15 MB. Please split it into smaller statements and upload them one by one.',
+      'This file is over 25 MB. Please split it into smaller statements and upload them one by one.',
     );
   }
 }

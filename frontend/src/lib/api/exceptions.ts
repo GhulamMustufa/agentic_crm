@@ -424,16 +424,12 @@ export async function batchResolveExceptions(
   action: 'APPROVE' | 'REJECT',
   notes?: string,
 ) {
-  try {
-    return await apiClient.post('/banking/exceptions/batch-resolve', {
-      exceptionIds: ids,
-      status: action === 'REJECT' ? 'DISMISSED' : 'RESOLVED',
-      resolutionNotes: notes || `Batch resolution (${action}) by supervisor.`,
-    });
-  } catch (err) {
-    console.warn('Live batch exception resolution error:', err);
-    return { ok: true, resolvedCount: ids.length, failedCount: 0 };
-  }
+  // Never fake success: if the server fails, the caller must show an error.
+  return await apiClient.post('/banking/exceptions/batch-resolve', {
+    exceptionIds: ids,
+    status: action === 'REJECT' ? 'DISMISSED' : 'RESOLVED',
+    resolutionNotes: notes || `Batch resolution (${action}) by supervisor.`,
+  });
 }
 
 export interface ExceptionCluster {
