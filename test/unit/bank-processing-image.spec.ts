@@ -157,7 +157,7 @@ describe('BankProcessingService - Image Statement Ingestion & Safety Gates', () 
         mimeType: 'image/png',
         content: imageContent,
       }),
-    ).rejects.toThrow('Statement mathematical validation failed');
+    ).rejects.toThrow(/totals in this statement do not match/);
 
     // Verify exception item was recorded in database
     const exceptions = await bankingRepo.listExceptionItems(tenantId);

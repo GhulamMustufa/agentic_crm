@@ -124,6 +124,12 @@ export class StatementProcessor extends WorkerHost {
         errorMsg.includes('heap out of memory') ||
         errorMsg.includes('Allocation failed') ||
         errorMsg.includes('exceeds the maximum supported limit') ||
+        errorMsg.includes('password-protected') ||
+        errorMsg.includes('scanned PDF') ||
+        errorMsg.includes('too many pages') ||
+        errorMsg.includes('over 25 MB') ||
+        errorMsg.includes('damaged or incomplete') ||
+        errorMsg.includes('do not match its opening and closing balance') ||
         err?.status === 400 ||
         err?.status === 409 ||
         err?.name === 'ConflictError' ||

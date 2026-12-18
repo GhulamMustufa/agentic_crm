@@ -15,7 +15,7 @@ import {
 } from '../../src/modules/banking/parsers/layout/document-inspector.service';
 
 describe('heavy-file limits', () => {
-  it('rejects files over 15 MB with a plain split message', () => {
+  it('rejects files over 25 MB with a plain split message', () => {
     expect(() => validateStatementSize(MAX_STATEMENT_BYTES + 1, 'application/pdf')).toThrow(
       /split it into smaller statements/,
     );
@@ -39,14 +39,14 @@ describe('heavy-file limits', () => {
     ).rejects.toThrow(/split the file by month/);
   });
 
-  it('estimates PDF pages from the page tree and rejects over 100 before extraction', async () => {
+  it('estimates PDF pages from the page tree and rejects over 2000 before extraction', async () => {
     const pdf = Buffer.from(
-      '%PDF-1.4\n1 0 obj\n<< /Type /Pages /Kids [] /Count 250 >>\nendobj\n%%EOF',
+      '%PDF-1.4\n1 0 obj\n<< /Type /Pages /Kids [] /Count 2500 >>\nendobj\n%%EOF',
     );
-    expect(estimatePdfPageCount(pdf)).toBe(250);
+    expect(estimatePdfPageCount(pdf)).toBe(2500);
     const result = await new DocumentInspectorService().inspect(pdf);
     expect(result.isValidPdf).toBe(false);
-    expect(result.pageCount).toBe(250);
+    expect(result.pageCount).toBe(2500);
     expect(result.reasons[0]).toMatch(/split it by month/);
   });
 
@@ -65,7 +65,9 @@ describe('JwtAuthGuard workspace bootstrap', () => {
       verifyAccessToken: () => ({ sub: 'user-1', email: 'a@b.c', tenantId: 'old-tenant' }),
     };
     const reflector = { getAllAndOverride: () => false };
-    const tenants = { findMembership: vi.fn(async () => ({ status: 'INACTIVE', roleCode: 'USER' })) };
+    const tenants = {
+      findMembership: vi.fn(async () => ({ status: 'INACTIVE', roleCode: 'USER' })),
+    };
     return new JwtAuthGuard(tokenService as never, reflector as never, tenants as never);
   }
 

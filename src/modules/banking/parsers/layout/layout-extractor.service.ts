@@ -49,10 +49,46 @@ export class LayoutExtractorService {
     /SME\s*FIRST\s*ACCOUNT/i,
   ];
 
+  // Only true footer/disclaimer lines switch the rest of the page to
+  // metadata. Header boilerplate (bank name, account number, statement
+  // date) appears before the table and must not swallow transaction rows.
+  private static readonly FOOTER_ZONE_PATTERNS: RegExp[] = [
+    /Perhatian\s*\/\s*Note/i,
+    /All\s*items\s*and\s*balances\s*shown\s*will\s*be\s*considered\s*correct/i,
+    /Please\s*notify\s*us\s*of\s*any\s*change\s*of\s*address/i,
+    /Interest\s*refers\s*to\s*the\s*money\s*earned/i,
+    /Overdrawn\s*balances\s*are/i,
+    /LEDGER\s*BALANCE\s*=\s*ENDING\s*BALANCE/i,
+    /Semua\s*maklumat\s*dan\s*baki/i,
+    /Sila\s*beritahu\s*kami\s*sebarang\s*pertukaran\s*alamat/i,
+  ];
+
   constructor(private readonly inspectorService: DocumentInspectorService) {}
 
   /**
+   * Extracts structured layout for one batch of pages only (page-sequential
+   * large-PDF processing: caller drops each batch before fetching the next).
+   */
+  async extractPageBatch(
+    content: Buffer,
+    inspection: DocumentInspectionResult,
+    pageNumbers: number[],
+  ): Promise<StructuredDocumentLayout> {
+    const rawPages = await this.fetchRawPages(content, pageNumbers);
+    const pages = this.toExtractedPages(rawPages);
+    return {
+      pageCount: inspection.pageCount,
+      totalCharacters: pages.reduce((acc, pg) => acc + pg.rawText.length, 0),
+      pages,
+      detectedBank: inspection.detectedBank,
+      detectedFormat: inspection.detectedFormat,
+    };
+  }
+
+  /**
    * Extracts structured page-by-page layout with isolated table and metadata zones.
+   * Compatibility path for small documents / direct callers; large PDFs go
+   * through extractPageBatch so the whole text is never held at once.
    */
   async extractLayout(
     content: Buffer | Uint8Array | string,
@@ -65,52 +101,60 @@ export class LayoutExtractorService {
         : Buffer.from(content);
 
     const inspection = precomputedInspection ?? (await this.inspectorService.inspect(rawBuffer));
+    const total = Math.max(1, inspection.pageCount || 1);
+    const allPages = Array.from({ length: total }, (_, i) => i + 1);
+    const layout = await this.extractPageBatch(rawBuffer, inspection, allPages);
+    return { ...layout, pageCount: layout.pages.length || total };
+  }
 
-    let rawPages: Array<{ num: number; text: string }> = inspection.rawPages ?? [];
-
-    if (rawPages.length === 0) {
-      try {
-        const mod = pdfParseModule as unknown as Record<string, unknown>;
-        if (mod && typeof mod.PDFParse === 'function') {
-          const PDFParseClass = mod.PDFParse as new (data: Uint8Array) => {
-            getText: () => Promise<
-              | { text?: string; pages?: Array<{ num: number; text: string }>; total?: number }
-              | string
-            >;
-          };
-          const instance = new PDFParseClass(new Uint8Array(rawBuffer));
-          const res = await instance.getText();
-
-          if (
-            typeof res === 'object' &&
-            res !== null &&
-            Array.isArray(res.pages) &&
-            res.pages.length > 0
-          ) {
-            rawPages = res.pages;
-          } else if (typeof res === 'string') {
-            rawPages = [{ num: 1, text: res }];
-          } else if (res && typeof res === 'object' && typeof res.text === 'string') {
-            rawPages = [{ num: 1, text: res.text }];
-          }
-        } else if (typeof mod === 'function') {
-          const res = await (mod as (buf: Buffer) => Promise<{ text?: string }>)(rawBuffer);
-          rawPages = [{ num: 1, text: res.text ?? '' }];
+  private async fetchRawPages(
+    rawBuffer: Buffer,
+    pageNumbers: number[],
+  ): Promise<Array<{ num: number; text: string }>> {
+    try {
+      const mod = pdfParseModule as unknown as Record<string, unknown>;
+      if (mod && typeof mod.PDFParse === 'function') {
+        const PDFParseClass = mod.PDFParse as new (data: Uint8Array) => {
+          getText: (params?: {
+            partial?: number[];
+          }) => Promise<
+            { text?: string; pages?: Array<{ num: number; text: string }>; total?: number } | string
+          >;
+          destroy?: () => Promise<void>;
+        };
+        const instance = new PDFParseClass(new Uint8Array(rawBuffer));
+        const res = await instance.getText({ partial: pageNumbers });
+        await instance.destroy?.().catch(() => undefined);
+        if (typeof res === 'object' && res !== null && Array.isArray(res.pages)) {
+          return res.pages;
         }
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.logger.warn(`PDF parser warning during layout extraction: ${msg}`);
-        rawPages = [{ num: 1, text: rawBuffer.toString('utf-8') }];
+        if (typeof res === 'string') {
+          return [{ num: pageNumbers[0] ?? 1, text: res }];
+        }
+        if (res && typeof res === 'object' && typeof res.text === 'string') {
+          return [{ num: pageNumbers[0] ?? 1, text: res.text }];
+        }
+      } else if (typeof mod === 'function') {
+        const res = await (mod as (buf: Buffer) => Promise<{ text?: string }>)(rawBuffer);
+        return [{ num: 1, text: res.text ?? '' }];
       }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`PDF parser warning during layout extraction: ${msg}`);
+      // Plain-text synthetic PDFs (tests) and other non-stream documents:
+      // treat the buffer itself as page 1, only for the first batch.
+      if ((pageNumbers[0] ?? 1) === 1) {
+        return [{ num: 1, text: rawBuffer.toString('utf-8') }];
+      }
+      return [];
     }
+    return [];
+  }
 
-    if (rawPages.length === 0) {
-      rawPages = [{ num: 1, text: rawBuffer.toString('utf-8') }];
-    }
-
-    const pages: ExtractedPage[] = rawPages.map((p, idx) => {
-      const pageNum = p.num || idx + 1;
-      const rawText = p.text || '';
+  private toExtractedPages(rawPages: Array<{ num: number; text: string }>): ExtractedPage[] {
+    return rawPages.map((pg, idx) => {
+      const pageNum = pg.num || idx + 1;
+      const rawText = pg.text || '';
       const lines = rawText
         .split(/\r?\n/)
         .map((l) => l.trim())
@@ -118,42 +162,25 @@ export class LayoutExtractorService {
 
       const tableLines: string[] = [];
       const metadataLines: string[] = [];
-
       let reachedFooterDisclaimer = false;
 
       for (const line of lines) {
         if (this.isBoilerplateDisclaimer(line)) {
-          reachedFooterDisclaimer = true;
+          if (LayoutExtractorService.FOOTER_ZONE_PATTERNS.some((pattern) => pattern.test(line))) {
+            reachedFooterDisclaimer = true;
+          }
           metadataLines.push(line);
           continue;
         }
-
         if (reachedFooterDisclaimer) {
-          // Once in footer disclaimer zone, subsequent lines belong to metadata
           metadataLines.push(line);
         } else {
           tableLines.push(line);
         }
       }
 
-      return {
-        pageNumber: pageNum,
-        rawText,
-        lines,
-        tableLines,
-        metadataLines,
-      };
+      return { pageNumber: pageNum, rawText, lines, tableLines, metadataLines };
     });
-
-    const totalCharacters = pages.reduce((acc, p) => acc + p.rawText.length, 0);
-
-    return {
-      pageCount: pages.length,
-      totalCharacters,
-      pages,
-      detectedBank: inspection.detectedBank,
-      detectedFormat: inspection.detectedFormat,
-    };
   }
 
   private isBoilerplateDisclaimer(line: string): boolean {

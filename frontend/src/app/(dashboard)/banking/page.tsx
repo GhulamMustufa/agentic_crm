@@ -53,6 +53,11 @@ import {
 import { apiClient } from '@/lib/api-client';
 import { formatCurrency, formatIsoDate } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
+import {
+  formatProgressDetail,
+  plainUploadError,
+  type UploadProgressFields,
+} from '@/lib/upload-progress';
 
 import {
   useBankAccountsQuery,
@@ -123,6 +128,7 @@ interface BatchQueueItem {
   jobId?: string;
   statementId?: string;
   transactionsCount?: number;
+  progressDetail?: string;
   errorMessage?: string;
   result?: UploadResult | null;
   startedAt: number;
@@ -137,30 +143,6 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 const activePollingJobIds = new Set<string>();
-
-/** Plain words for users: no hashes, IDs or raw server text. */
-function plainUploadError(message: string): string {
-  const lower = message.toLowerCase();
-  if (lower.includes('duplicate') || lower.includes('already uploaded')) {
-    return 'This statement was already uploaded. Check Statement History below.';
-  }
-  if (lower.includes('pages')) {
-    return 'This PDF has too many pages (limit 100). Please split it by month and upload each part.';
-  }
-  if (lower.includes('rows') || lower.includes('over 15 mb') || lower.includes('over 10 mb')) {
-    return message;
-  }
-  if (lower.includes('password') || lower.includes('encrypt')) {
-    return 'This PDF is password-protected. Please remove the password, or upload a CSV instead.';
-  }
-  const cleaned = message
-    .replace(/\b[0-9a-f]{32,}\b/gi, '')
-    .replace(/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/gi, '')
-    .replace(/\[Exception[^\]]*\]/gi, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-  return cleaned.length > 220 ? `${cleaned.slice(0, 220)}…` : cleaned || 'Processing failed. Please try again.';
-}
 
 export default function BankingPage() {
   const isMountedRef = React.useRef(true);
@@ -373,7 +355,7 @@ export default function BankingPage() {
       };
       let attempts = 0;
       let completed = false;
-      while (attempts < 160 && !completed && isMountedRef.current) {
+      while (attempts < 200 && !completed && isMountedRef.current) {
         attempts++;
         try {
           const statusRes = await apiClient.get<{
@@ -382,42 +364,53 @@ export default function BankingPage() {
               state: string;
               result: UploadResult | null;
               failedReason?: string;
-              progress?:
-                { percent?: number; stage?: string; step?: number; message?: string } | number;
+              progress?: UploadProgressFields | number;
             };
           }>(`/banking/statements/jobs/${jobId}`, {
             silent: true,
           });
           const { state, result, failedReason, progress } = statusRes.data;
           if (progress && typeof progress === 'object') {
+            const progressDetail = formatProgressDetail(progress);
+            const pagePercent =
+              progress.totalPages && progress.pagesDone
+                ? Math.round((progress.pagesDone / progress.totalPages) * 100)
+                : undefined;
+            const percent = progress.percent ?? pagePercent;
             if (progress.stage === 'DOWNLOADING' || progress.stage === 'EXTRACTING') {
               updateItem({
                 status: 'EXTRACTING',
-                stageName: 'Reading document layout & tables...',
+                stageName: 'Reading your statement…',
                 step: 1,
-                progress: progress.percent || 35,
+                progress: percent || 35,
+                progressDetail,
               });
             } else if (progress.stage === 'VALIDATING') {
               updateItem({
                 status: 'VALIDATING',
-                stageName: 'Verifying numbers & checksums...',
+                stageName: 'Checking the numbers add up…',
                 step: 2,
-                progress: progress.percent || 55,
+                progress: percent || 55,
+                progressDetail,
               });
-            } else if (progress.stage === 'CATEGORIZING') {
+            } else if (progress.stage === 'CATEGORIZING' || progress.stage === 'AI_BATCH_START' || progress.stage === 'AI_BATCH_COMPLETE') {
               updateItem({
                 status: 'CATEGORIZING',
-                stageName: 'Sorting rows and suggesting categories...',
+                stageName: 'Sorting rows and suggesting categories…',
                 step: 3,
-                progress: progress.percent || 75,
+                progress: percent || 75,
+                progressDetail,
               });
-            } else if (progress.stage === 'RECONCILING') {
+            } else if (progress.stage === 'RECONCILING' || progress.stage === 'BATCH_DB_PERSISTED') {
               updateItem({
                 status: 'RECONCILING',
-                stageName: progress.message || 'Finalizing statement…',
+                stageName: 'Almost done — saving your rows…',
                 step: 4,
-                progress: progress.percent || 95,
+                progress: percent || 95,
+                progressDetail,
               });
+            } else if (progressDetail || percent) {
+              updateItem({ progress: percent || item.progress, progressDetail });
             }
           }
           if (state === 'completed' && result) {
@@ -452,7 +445,7 @@ export default function BankingPage() {
             );
             completed = true;
             break;
-          } else if (state === 'active') {
+          } else if (state === 'active' && !(progress && typeof progress === 'object')) {
             updateItem({ status: 'VALIDATING', stageName: 'Processing statement…', step: 2 });
           } else if (state === 'not_found') {
             updateItem({
@@ -792,11 +785,11 @@ export default function BankingPage() {
 
     const uploadable = validFiles.filter((file) => {
       const isImage = resolveStatementMimeType(file).startsWith('image/');
-      return file.size <= (isImage ? 10 : 15) * 1024 * 1024;
+      return file.size <= (isImage ? 10 : 25) * 1024 * 1024;
     });
     if (uploadable.length < validFiles.length) {
       toast.error(
-        'Some files were skipped: limit is 15 MB (10 MB for images). Split them into smaller statements.',
+        'Some files were skipped: limit is 25 MB (10 MB for images).',
       );
     }
     if (uploadable.length === 0) return;
@@ -1076,7 +1069,7 @@ export default function BankingPage() {
                     Upload Bank Statements
                   </CardTitle>
                   <CardDescription className="text-xs mt-0.5">
-                    PDF, CSV, PNG, JPG or WebP · up to 15 MB. You can add more than one file.
+                    PDF, CSV, PNG, JPG or WebP · up to 15 MB. Big PDF? Up to 2,000 pages is OK.
                   </CardDescription>
                 </div>
                 <Badge
@@ -1174,6 +1167,10 @@ export default function BankingPage() {
                   </h3>
                   <p className="text-xs text-muted-foreground max-w-sm mx-auto">
                     PDF, CSV, PNG, JPG or WebP · up to 15 MB
+                  </p>
+                  <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+                    Big statement? A PDF up to 2,000 pages works, but it can take a few
+                    minutes. A CSV from your bank is much faster.
                   </p>
                 </div>
 
@@ -1320,7 +1317,7 @@ export default function BankingPage() {
                                 ({formatFileSize(item.fileSize)})
                               </span>
                             </div>
-                            <div className="text-xs text-muted-foreground truncate mt-0.5">
+                            <div className="text-xs text-muted-foreground break-words mt-0.5">
                               {item.stageName}
                             </div>
                           </div>
@@ -1377,6 +1374,11 @@ export default function BankingPage() {
                       {!isDone && !isFail && (
                         <div className="mt-2.5 space-y-1">
                           <Progress value={item.progress} className="h-1.5 rounded-full" />
+                          <p className="text-xs text-muted-foreground break-words">
+                            {item.progressDetail ? `${item.progressDetail} · ` : ''}
+                            You can leave this page — we keep working and it will show in
+                            Statement History below.
+                          </p>
                         </div>
                       )}
 
@@ -1387,13 +1389,13 @@ export default function BankingPage() {
                             <span className="text-sm">
                               <strong className="text-foreground">Done.</strong>{' '}
                               <strong className="text-foreground font-mono">
-                                {item.transactionsCount || item.result?.transactions?.length || 0}
+                                {(item.transactionsCount || item.result?.transactions?.length || 0).toLocaleString()}
                               </strong>{' '}
                               rows sorted.{' '}
                               <strong className="text-amber-600 dark:text-amber-400 font-mono">
-                                {item.result?.exceptionsCount ??
+                                {(item.result?.exceptionsCount ??
                                   item.result?.exceptions?.length ??
-                                  0}
+                                  0).toLocaleString()}
                               </strong>{' '}
                               need your OK.
                             </span>
@@ -1426,7 +1428,7 @@ export default function BankingPage() {
                       {/* Failure Message & Action */}
                       {isFail && (
                         <div className="mt-2.5 pt-2 border-t border-destructive/20 flex items-center justify-between gap-2 text-xs">
-                          <span className="text-destructive font-medium truncate">
+                          <span className="text-destructive font-medium break-words min-w-0">
                             {item.errorMessage || 'Statement processing failed'}
                           </span>
                           <Button
@@ -1788,8 +1790,8 @@ export default function BankingPage() {
                                 {stmt.fileName}
                               </span>
                               {stmt.errorMessage && (
-                                <span className="text-xs text-destructive truncate block max-w-[200px]">
-                                  {stmt.errorMessage}
+                                <span className="text-xs text-destructive break-words block max-w-[200px]">
+                                  {plainUploadError(stmt.errorMessage)}
                                 </span>
                               )}
                             </div>

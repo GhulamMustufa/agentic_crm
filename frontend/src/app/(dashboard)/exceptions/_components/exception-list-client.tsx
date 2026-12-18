@@ -883,7 +883,7 @@ export function ExceptionListClient({
   return (
     <div className="flex flex-col flex-1 min-h-0 space-y-3">
       {/* Smart Payee Clusters Banner for bulk approvals */}
-      <ExceptionClustersBanner />
+      <ExceptionClustersBanner items={exceptions} />
 
       {/* Filter Tabs Bar (Scrollable on Mobile) */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-0.5">

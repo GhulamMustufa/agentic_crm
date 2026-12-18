@@ -61,21 +61,40 @@ function serializeBigInt(obj: unknown): unknown {
   return obj;
 }
 
-
 /** Strip hashes, IDs and raw internals from errors shown to users. */
 export function plainStatementError(message: string): string {
   const lower = message.toLowerCase();
   if (lower.includes('duplicate') || lower.includes('already uploaded')) {
     return 'This statement was already uploaded. Check Statement History below — no need to upload it again.';
   }
-  if (lower.includes('over 15 mb') || lower.includes('over 10 mb') || lower.includes('split')) {
-    return message;
-  }
-  if (lower.includes('pages')) {
-    return 'This PDF has too many pages (limit 100). Please split it by month and upload each part.';
-  }
   if (lower.includes('password') || lower.includes('encrypt')) {
     return 'This PDF is password-protected. Please remove the password, or upload a CSV from your bank instead.';
+  }
+  if (lower.includes('scanned') || lower.includes('no readable text')) {
+    return 'This looks like a scanned PDF with no readable text. Please upload the original PDF or a CSV from your bank instead.';
+  }
+  if (lower.includes('too many pages') || lower.includes('pages (limit')) {
+    return 'This PDF has too many pages (limit 2000). Please split it by month and upload each part.';
+  }
+  if (
+    lower.includes('over 25 mb') ||
+    lower.includes('over 15 mb') ||
+    lower.includes('over 10 mb') ||
+    lower.includes('split it into smaller')
+  ) {
+    return message.replace('over 15 MB', 'over 25 MB');
+  }
+  if (lower.includes('do not match') || lower.includes('checksum') || lower.includes('mismatch')) {
+    return 'The totals in this statement do not match its opening and closing balance, so nothing was imported. Please check the file, or upload a CSV from your bank instead.';
+  }
+  if (
+    lower.includes('malformed') ||
+    lower.includes('damaged') ||
+    lower.includes('corrupt') ||
+    lower.includes('missing %pdf') ||
+    lower.includes('missing eof')
+  ) {
+    return 'This PDF looks damaged or incomplete. Please download it again from your bank and re-upload.';
   }
   if (lower.includes('object not found') || lower.includes('upload the statement')) {
     return 'The file did not finish uploading. Please try uploading it again.';

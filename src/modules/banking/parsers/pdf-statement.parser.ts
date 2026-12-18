@@ -6,8 +6,14 @@ import { AiStatementParser } from './ai-statement.parser';
 import { DocumentInspectorService } from './layout/document-inspector.service';
 import { LayoutExtractorService } from './layout/layout-extractor.service';
 import { ValidationError } from '../../../core/errors/app-error';
+import { MAX_PDF_PAGES, PDF_PAGE_BATCH_SIZE } from '../../../core/storage/statement-upload';
 
-import type { IStatementParser, ParsedStatementResult } from './statement-parser.interface';
+import type {
+  IStatementParser,
+  ParsedStatementResult,
+  ParsedTransactionLine,
+  ParseStatementOptions,
+} from './statement-parser.interface';
 
 export async function extractTextFromPdfBuffer(rawBuffer: Buffer): Promise<string> {
   try {
@@ -61,49 +67,129 @@ export class PdfStatementParser implements IStatementParser {
     this.adapterRegistry = adapterRegistry ?? new BankAdapterRegistry();
   }
 
-  async parse(content: string | Buffer): Promise<ParsedStatementResult> {
+  async parse(
+    content: string | Buffer,
+    options?: ParseStatementOptions,
+  ): Promise<ParsedStatementResult> {
     const rawBuffer = Buffer.isBuffer(content)
       ? content
       : Buffer.from(content, content.startsWith('%PDF') ? 'utf-8' : 'base64');
 
-    // 1. PDF Header and EOF verification using buffer checks without string cloning
     const hasPdfHeader = rawBuffer.indexOf('%PDF-') !== -1;
     const hasEof = rawBuffer.indexOf('%%EOF') !== -1 || rawBuffer.indexOf('trailer') !== -1;
-    if (!hasPdfHeader) {
-      throw new MalformedPdfError('Missing %PDF- header magic bytes');
-    }
-    if (!hasEof) {
-      throw new MalformedPdfError('Truncated or corrupted PDF: missing EOF trailer marker');
-    }
-
-    // 2. Document Inspection & Security
-    const inspection = await this.inspectorService.inspect(rawBuffer);
-    if (!inspection.isValidPdf) {
-      throw new MalformedPdfError(inspection.reasons[0] || 'Invalid PDF structure');
-    }
-    if (inspection.isEncrypted) {
+    if (!hasPdfHeader || !hasEof) {
       throw new MalformedPdfError(
-        'Password-protected or encrypted PDF statements are not supported',
+        'This PDF looks damaged or incomplete. Please download it again from your bank and re-upload.',
       );
     }
 
-    // 3. Layout Extraction (pass precomputed inspection to avoid duplicate parsing)
-    const layout = await this.layoutExtractor.extractLayout(rawBuffer, inspection);
+    const inspection = await this.inspectorService.inspect(rawBuffer);
+    if (inspection.detectedFormat === 'EXCESSIVE_PAGES') {
+      throw new MalformedPdfError(
+        `This PDF has too many pages (${inspection.pageCount} pages, limit ${MAX_PDF_PAGES}). Please split it by month and upload each part.`,
+      );
+    }
+    if (!inspection.isValidPdf) {
+      throw new MalformedPdfError(
+        'This PDF looks damaged or incomplete. Please download it again from your bank and re-upload.',
+      );
+    }
+    if (inspection.isEncrypted) {
+      // Open-password locked. (Copy-restricted PDFs that still extract text
+      // are not flagged encrypted and parse normally.)
+      throw new MalformedPdfError(
+        'This PDF is password-protected. Please remove the password, or upload a CSV from your bank instead.',
+      );
+    }
+    const totalPages = Math.max(1, inspection.pageCount || 1);
+    if (!inspection.isSearchableText && totalPages > PDF_PAGE_BATCH_SIZE) {
+      throw new MalformedPdfError(
+        'This looks like a scanned PDF with no readable text. Please upload the original PDF or a CSV from your bank instead.',
+      );
+    }
 
-    // 4. Resolve Bank Adapter & Parse
+    // Page-sequential batches: extract 25 pages, parse rows, flush, then
+    // drop that batch's text before fetching the next. Rows accumulate for
+    // the balance-proof validation; full document text never does.
     const adapter = this.adapterRegistry.getAdapter(inspection);
-    const result = await adapter.parse(layout, inspection);
+    const transactions: ParsedTransactionLine[] = [];
+    let first: ParsedStatementResult | undefined;
+    let last: ParsedStatementResult | undefined;
+    let batches = 0;
 
-    // 5. Fallback to AI vision parser if 0 transactions extracted and AI parser is available
-    if (
-      result.transactions.length === 0 &&
-      this.aiParser &&
-      typeof this.aiParser.parse === 'function'
-    ) {
+    for (let start = 1; start <= totalPages; start += PDF_PAGE_BATCH_SIZE) {
+      const end = Math.min(start + PDF_PAGE_BATCH_SIZE - 1, totalPages);
+      const pageNumbers = Array.from({ length: end - start + 1 }, (_, i) => start + i);
+      const layout = await this.layoutExtractor.extractPageBatch(
+        rawBuffer,
+        inspection,
+        pageNumbers,
+      );
+      const batch = await adapter.parse(layout, inspection);
+      batches++;
+      first ??= batch;
+      last = batch;
+      const offset = transactions.length;
+      const rows = batch.transactions.map((tx, i) => ({
+        ...tx,
+        sourceSequence: offset + i + 1,
+      }));
+      transactions.push(...rows);
+      const progress = { pagesDone: end, totalPages, rowsSoFar: transactions.length };
+      await options?.onBatch?.(rows, progress);
+      await options?.onProgress?.(progress);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+
+    let totalDebitsCents = 0n;
+    let totalCreditsCents = 0n;
+    for (const tx of transactions) {
+      if (tx.amountCents < 0n) {
+        totalDebitsCents += -tx.amountCents;
+      } else {
+        totalCreditsCents += tx.amountCents;
+      }
+    }
+    const openingBalanceCents = first?.openingBalanceCents ?? 0n;
+    const lastRunning = [...transactions]
+      .reverse()
+      .find((tx) => tx.runningBalanceCents !== undefined)?.runningBalanceCents;
+    const closingBalanceCents =
+      last && last.transactions.length > 0 && last.closingBalanceCents !== 0n
+        ? last.closingBalanceCents
+        : (lastRunning ?? openingBalanceCents + totalCreditsCents - totalDebitsCents);
+
+    const result: ParsedStatementResult = {
+      ...(last ?? (first as ParsedStatementResult)),
+      startDate: first?.startDate || transactions[0]?.date || '',
+      endDate: last?.endDate || transactions[transactions.length - 1]?.date || '',
+      openingBalanceCents,
+      closingBalanceCents,
+      totalDebitsCents,
+      totalCreditsCents,
+      transactions,
+      pageCount: totalPages,
+      metadata: {
+        ...(first?.metadata ?? {}),
+        pageBatches: batches,
+        pageBatchSize: PDF_PAGE_BATCH_SIZE,
+        totalExtracted: transactions.length,
+      },
+    };
+
+    if (transactions.length === 0 && !inspection.isSearchableText) {
+      throw new MalformedPdfError(
+        'This looks like a scanned PDF with no readable text. Please upload the original PDF or a CSV from your bank instead.',
+      );
+    }
+
+    // Fallback to AI parser if 0 transactions extracted (small docs only:
+    // large scanned docs already rejected above, never sent whole to AI).
+    if (transactions.length === 0 && this.aiParser && typeof this.aiParser.parse === 'function') {
       const aiResult = await this.aiParser.parse(content);
       return {
         ...aiResult,
-        pageCount: layout.pageCount,
+        pageCount: totalPages,
         extractionMode: 'AI_VISION',
         bankDetected: inspection.detectedBank,
         formatDetected: inspection.detectedFormat,

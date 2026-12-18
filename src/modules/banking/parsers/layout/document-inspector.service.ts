@@ -77,12 +77,19 @@ export class DocumentInspectorService {
       const mod = pdfParseModule as unknown as Record<string, unknown>;
       if (mod && typeof mod.PDFParse === 'function') {
         const PDFParseClass = mod.PDFParse as new (data: Uint8Array) => {
-          getText: () => Promise<
+          getText: (params?: {
+            partial?: number[];
+          }) => Promise<
             { text?: string; pages?: Array<{ num: number; text: string }>; total?: number } | string
           >;
+          destroy?: () => Promise<void>;
         };
         const instance = new PDFParseClass(new Uint8Array(rawBuffer));
-        const res = await instance.getText();
+        // Sample only the first pages for bank/format detection: a 2000-page
+        // statement must never be fully extracted just to inspect it.
+        // `total` still reports the real page count.
+        const res = await instance.getText({ partial: [1, 2, 3] });
+        await instance.destroy?.().catch(() => undefined);
 
         if (typeof res === 'string') {
           fullText = res;
@@ -96,6 +103,8 @@ export class DocumentInspectorService {
           }
           if (typeof res.total === 'number' && res.total > 0) {
             pageCount = res.total;
+          } else if (declaredPages !== null && declaredPages > 0) {
+            pageCount = declaredPages;
           } else if (rawPages.length > 0) {
             pageCount = rawPages.length;
           }
@@ -159,7 +168,8 @@ export class DocumentInspectorService {
       );
     }
 
-    const averageCharsPerPage = pageCount > 0 ? Math.round(totalCharacters / pageCount) : 0;
+    const sampledPages = Math.max(1, Math.min(rawPages.length || 1, pageCount || 1));
+    const averageCharsPerPage = Math.round(totalCharacters / sampledPages);
 
     // A document is considered natively searchable text if it has >= 40 characters per page average
     isSearchableText = averageCharsPerPage >= 40;

@@ -40,10 +40,20 @@ export interface ParsedStatementResult {
   metadata?: Record<string, unknown>;
 }
 
+export interface PdfParseProgress {
+  pagesDone: number;
+  totalPages: number;
+  rowsSoFar: number;
+}
+
 export interface ParseStatementOptions {
   dateFormat?: 'DD/MM/YYYY' | 'MM/DD/YYYY' | 'AUTO';
   bankInstitution?: string;
   currency?: string;
+  /** Called after each 25-page batch (large PDF progress for job status). */
+  onProgress?: (progress: PdfParseProgress) => Promise<void> | void;
+  /** Rows flushed per batch; page text of the batch is dropped afterwards. */
+  onBatch?: (rows: ParsedTransactionLine[], progress: PdfParseProgress) => Promise<void> | void;
 }
 
 export interface IStatementParser {
