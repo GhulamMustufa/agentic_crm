@@ -364,6 +364,29 @@ If you were not expecting this invitation, you can safely ignore this email.
     return this.sendEmail({ to, subject, html, text });
   }
 
+  /** Statement done. Counts + link only — never transaction details. */
+  async sendStatementReadyEmail(
+    to: string,
+    params: { rows: number; needOk: number },
+  ): Promise<boolean> {
+    const link = 'https://crm.ghulam-mustafa.com/banking';
+    const rows = params.rows.toLocaleString('en-US');
+    const needOk = params.needOk.toLocaleString('en-US');
+    const subject = 'Your statement is ready';
+    const text = `Good news — your bank statement is ready.\n\n${rows} rows sorted. ${needOk} need your OK.\n\nReview here: ${link}\n\nNothing is recorded in your books until you approve it.`;
+    const html = `<p>Good news — your bank statement is ready.</p><p><strong>${rows} rows sorted.</strong> ${needOk} need your OK.</p><p><a href="${link}">Review your statement</a></p><p>Nothing is recorded in your books until you approve it.</p>`;
+    return this.sendEmail({ to, subject, html, text });
+  }
+
+  /** Statement failed. Plain words, no file/transaction details. */
+  async sendStatementFailedEmail(to: string): Promise<boolean> {
+    const link = 'https://crm.ghulam-mustafa.com/banking';
+    const subject = 'We could not read your statement';
+    const text = `Sorry — we could not read your bank statement.\n\nPlease try again, or upload a CSV from your bank — it is faster and usually works best.\n\nTry again here: ${link}\n\nNothing was recorded in your books.`;
+    const html = `<p>Sorry — we could not read your bank statement.</p><p>Please try again, or upload a CSV from your bank — it is faster and usually works best.</p><p><a href="${link}">Try again</a></p><p>Nothing was recorded in your books.</p>`;
+    return this.sendEmail({ to, subject, html, text });
+  }
+
   async sendEmail(options: SendEmailOptions): Promise<boolean> {
     const resendApiKey = this.config.get('RESEND_API_KEY');
     const from = this.config.get('EMAIL_FROM') || 'Agentic OS <onboarding@resend.dev>';
