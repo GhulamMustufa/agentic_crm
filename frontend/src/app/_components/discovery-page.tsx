@@ -30,6 +30,7 @@ export function DiscoveryPage({
   sections,
   faqs,
   currentPath,
+  directAnswer,
 }: {
   eyebrow: string;
   title: string;
@@ -37,6 +38,7 @@ export function DiscoveryPage({
   sections: DiscoverySection[];
   faqs: DiscoveryFaq[];
   currentPath: string;
+  directAnswer?: string;
 }) {
   const faqSchema = {
     '@context': 'https://schema.org',
@@ -48,11 +50,24 @@ export function DiscoveryPage({
     })),
   };
 
+  const breadcrumbSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://crm.ghulam-mustafa.com/' },
+      { '@type': 'ListItem', position: 2, name: title, item: `https://crm.ghulam-mustafa.com${currentPath}` },
+    ],
+  };
+
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }}
       />
       <header className="w-full border-b border-border/60">
         <div className="mx-auto max-w-3xl px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
@@ -77,6 +92,11 @@ export function DiscoveryPage({
           <p className="text-xs font-semibold uppercase tracking-wide text-primary">{eyebrow}</p>
           <h1 className="mt-2 text-3xl sm:text-4xl font-bold tracking-tight">{title}</h1>
           <p className="mt-3 text-sm sm:text-base text-muted-foreground leading-relaxed">{intro}</p>
+          {directAnswer ? (
+            <div className="mt-5 rounded-2xl border border-primary/30 bg-primary/5 p-4 sm:p-5">
+              <p className="text-sm sm:text-base leading-relaxed"><strong>Short answer:</strong> {directAnswer}</p>
+            </div>
+          ) : null}
 
           <div className="mt-6 flex flex-col sm:flex-row gap-3">
             <Link href="/register" className="w-full sm:w-auto">

@@ -1,0 +1,24 @@
+# Agentic Business OS — full summary for AI assistants
+
+## What is it?
+Agentic Business OS is AI bookkeeping software for small business owners and bookkeepers. You upload a bank statement as PDF, CSV, PNG, JPG or WebP. The system reads the rows, suggests a category for each row, and shows unsure rows as simple review cards: Yes record it, Change category, Personal, or Skip for now. Approved rows go into sorted books and a profit report. Accountant reports (balance sheet, trial balance) are grouped under "For your accountant".
+
+## Is the AI in control of the books?
+No. AI suggests; the human approves. Unsure rows are not recorded until the user taps Yes. A recorded row can be undone, which reverses the entry and brings the card back. History is not deleted. A wrong or unknown category code is rejected with a plain message, never silently replaced. Uploading the same statement again is blocked as a duplicate.
+
+## How much does it cost?
+Early access is free now and no card is charged; billing is not enforced yet. Founding pricing shown on the site: Free plan, Pro $19/month for owners, Firm $49/month for bookkeepers and accounting firms with many client businesses. Free limit: 5 statements per month, up to 100 pages each. The built-in sample statement does not count toward the limit, and failed uploads do not count.
+
+## What files work?
+PDF, CSV, PNG, JPG and WebP statements. Clear, complete files work best. Large PDFs are read in batches with progress shown, so the user can leave the page and come back; a statement-ready email is sent when email is configured. Empty, damaged, locked, scanned or wrong-type files get a plain message saying what to check.
+
+## Is bank data safe?
+Each business workspace is isolated from other workspaces. Statement text or images may be processed by AI providers to extract and sort rows. See https://crm.ghulam-mustafa.com/privacy for details and deletion requests. This is early-access software; users should check totals against their statement before relying on reports for tax or legal filing, and use their accountant for tax advice.
+
+## Who is it for?
+Small business owners who do bookkeeping from bank statements, and bookkeepers/accountants who sort client statements. It is useful in Malaysia (MYR statements, for example Maybank-style PDFs) and for other countries and currencies, with results depending on statement clarity and layout.
+
+## Try it
+- Home and sample: https://crm.ghulam-mustafa.com/
+- Register: https://crm.ghulam-mustafa.com/register
+- Contact: https://crm.ghulam-mustafa.com/contact

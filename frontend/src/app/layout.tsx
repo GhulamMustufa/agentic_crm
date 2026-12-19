@@ -25,6 +25,7 @@ export const metadata: Metadata = {
   title: SITE_TITLE,
   description: SITE_DESCRIPTION,
   alternates: { canonical: '/' },
+  manifest: '/manifest.webmanifest',
   verification: {
     other: { 'msvalidate.01': ['EA7AC2F5493D6F68BB1E29A84E6A3D30', 'EA7AC2F549E74777035A84670B7CED16'] },
   },
@@ -34,11 +35,13 @@ export const metadata: Metadata = {
     siteName: 'Agentic Business OS',
     title: SITE_TITLE,
     description: SITE_DESCRIPTION,
+    images: [{ url: '/opengraph-image', width: 1200, height: 630, alt: 'Agentic Business OS — Bank statement in. Sorted books out.' }],
   },
   twitter: {
-    card: 'summary',
+    card: 'summary_large_image',
     title: SITE_TITLE,
     description: SITE_DESCRIPTION,
+    images: ['/opengraph-image'],
   },
   icons: {
     icon: [

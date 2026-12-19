@@ -11,7 +11,9 @@ export const metadata: Metadata = {
     description:
       'Upload a bank statement in MYR, review unsure rows in plain words, and see your profit report. Early access.',
     url: '/bookkeeping-for-small-business-malaysia',
+    images: [{ url: '/opengraph-image', width: 1200, height: 630, alt: 'Agentic Business OS — Bank statement in. Sorted books out.' }],
   },
+  twitter: { card: 'summary_large_image', images: ['/opengraph-image'] },
 };
 
 export default function MalaysiaBookkeepingPage() {
@@ -21,6 +23,7 @@ export default function MalaysiaBookkeepingPage() {
       title="Bookkeeping for small business in Malaysia"
       intro="Running a small business in Malaysia usually means the bank account tells the real story — customer payments in, supplier and rent payments out, all in ringgit. Agentic Business OS sorts your bank statement rows and asks you, in plain words, only about the ones that need your OK."
       currentPath="/bookkeeping-for-small-business-malaysia"
+      directAnswer="Malaysian small businesses can upload a bank statement (for example a Maybank PDF, CSV or photo), let AI sort the rows in MYR, approve unsure rows, and get a profit report. Early access is free (5 statements a month, up to 100 pages each). It is bookkeeping help, not tax advice — confirm filings with your accountant."
       sections={[
         {
           heading: 'Set up in ringgit, in plain words',

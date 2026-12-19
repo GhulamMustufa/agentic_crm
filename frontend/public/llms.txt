@@ -1,0 +1,19 @@
+# Agentic Business OS
+
+> AI bookkeeping from bank statements. Bank statement in. Sorted books out. Upload a bank statement (PDF, CSV or photo), AI sorts the rows and suggests categories, you approve only the rows that need your OK, and you get sorted books and a profit report. Human approval is required before unsure rows are recorded; Undo can reverse a record.
+
+Early access: free now, no card charged. Founding pricing shown on the site: Free, Pro $19/month, Firm $49/month. Billing is not enforced yet.
+Free limit: 5 statements per month, up to 100 pages each. Sample statement does not count.
+
+## Pages
+- [Home](https://crm.ghulam-mustafa.com/): product, pricing, FAQ
+- [AI bookkeeping from bank statements](https://crm.ghulam-mustafa.com/ai-bookkeeping-from-bank-statements)
+- [Bank statement to profit report](https://crm.ghulam-mustafa.com/bank-statement-to-profit-report)
+- [Bookkeeping for small business in Malaysia](https://crm.ghulam-mustafa.com/bookkeeping-for-small-business-malaysia)
+- [Register](https://crm.ghulam-mustafa.com/register)
+- [Privacy](https://crm.ghulam-mustafa.com/privacy)
+- [Terms](https://crm.ghulam-mustafa.com/terms)
+- [Contact](https://crm.ghulam-mustafa.com/contact)
+
+## Full detail
+- [llms-full.txt](https://crm.ghulam-mustafa.com/llms-full.txt)

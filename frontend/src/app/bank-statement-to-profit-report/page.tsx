@@ -11,7 +11,9 @@ export const metadata: Metadata = {
     description:
       'Upload a bank statement, approve the unsure rows, and see your profit report. Early access.',
     url: '/bank-statement-to-profit-report',
+    images: [{ url: '/opengraph-image', width: 1200, height: 630, alt: 'Agentic Business OS — Bank statement in. Sorted books out.' }],
   },
+  twitter: { card: 'summary_large_image', images: ['/opengraph-image'] },
 };
 
 export default function ProfitReportPage() {
@@ -21,6 +23,7 @@ export default function ProfitReportPage() {
       title="From bank statement to profit report"
       intro="A bank statement already holds most of your story: money in, money out, and who it went to. Agentic Business OS sorts those rows with you, then builds the profit report from the rows you approved — so the number at the end is one you can explain."
       currentPath="/bank-statement-to-profit-report"
+      directAnswer="Upload a bank statement (PDF, CSV or photo), approve the rows that need your OK, and Agentic Business OS builds sorted books and a profit report from the approved rows. Personal spending can be kept out. Early access is free now; check totals against your statement before tax filing."
       sections={[
         {
           heading: 'What you see at the end',
