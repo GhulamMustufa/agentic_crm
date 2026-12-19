@@ -28,6 +28,11 @@ describe('formatProgressDetail', () => {
       formatProgressDetail({ pagesDone: 250, totalPages: 1275, batchesDone: 10, totalBatches: 51 }),
     ).toBe('Page 250 of 1,275 · part 10 of 51');
   });
+  it('shows early results while large file still reading', () => {
+    expect(formatProgressDetail({ pagesDone: 250, totalPages: 1275, rowsSoFar: 2700 })).toBe(
+      'Page 250 of 1,275 · First results ready — 2,700 rows so far',
+    );
+  });
   it('accepts alias field names and hides missing data', () => {
     expect(formatProgressDetail({ page: 5, pageCount: 20 })).toBe('Page 5 of 20');
     expect(formatProgressDetail(undefined)).toBe('');

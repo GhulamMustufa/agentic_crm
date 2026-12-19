@@ -1,7 +1,9 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Inject, Logger } from '@nestjs/common';
+import { Inject, Logger, Optional } from '@nestjs/common';
 import { Job, UnrecoverableError } from 'bullmq';
 
+import { EmailService } from '../../../core/email/email.service';
+import { PrismaService } from '../../../core/prisma/prisma.service';
 import { isStatementUploadKey } from '../../../core/storage/statement-upload';
 import { OBJECT_STORAGE_TOKEN } from '../../../core/storage/storage.service';
 import { BankProcessingService } from '../services/bank-processing.service';
@@ -25,9 +27,14 @@ interface StatementJobData {
 export class StatementProcessor extends WorkerHost {
   private readonly logger = new Logger(StatementProcessor.name);
 
+  /** Job ids already emailed (best-effort dedupe within this process). */
+  private readonly emailedJobs = new Set<string>();
+
   constructor(
     private readonly bankProcessingService: BankProcessingService,
     @Inject(OBJECT_STORAGE_TOKEN) private readonly storageService: IObjectStorage,
+    @Optional() private readonly emailService?: EmailService,
+    @Optional() private readonly prisma?: PrismaService,
   ) {
     super();
   }
@@ -37,6 +44,7 @@ export class StatementProcessor extends WorkerHost {
     this.logger.log(`Processing statement job ${job.id} for tenant ${job.data.tenantId}`);
 
     const { tenantId, userId, dto } = job.data;
+    let maxRowsSoFar = 0;
 
     try {
       // 1. Download from S3/Neon Object Storage
@@ -75,7 +83,15 @@ export class StatementProcessor extends WorkerHost {
           jobId: job.id,
           storedObjectKey: dto.objectKey,
           onProgress: async (progress) => {
-            await job.updateProgress(progress);
+            // Early results: rows-so-far only ever grows for the user.
+            const rowsSoFar =
+              typeof progress.rowsSoFar === 'number'
+                ? Math.max(progress.rowsSoFar, maxRowsSoFar)
+                : undefined;
+            if (rowsSoFar !== undefined) maxRowsSoFar = rowsSoFar;
+            await job.updateProgress(
+              rowsSoFar === undefined ? progress : { ...progress, rowsSoFar },
+            );
           },
         },
       );
@@ -85,6 +101,11 @@ export class StatementProcessor extends WorkerHost {
         percent: 100,
         message: 'Statement processing complete',
         step: 4,
+      });
+
+      await this.notifyUser(job, userId, 'ready', {
+        rows: result.lineCount ?? result.transactions.length,
+        needOk: result.exceptionsCount ?? result.exceptions.length,
       });
 
       logMemoryDiagnostics(this.logger, { stage: 'JOB_COMPLETE', jobId: job.id });
@@ -135,11 +156,43 @@ export class StatementProcessor extends WorkerHost {
         err?.name === 'ConflictError' ||
         err?.name === 'BadRequestError';
 
+      const attempts = job.opts?.attempts ?? 1;
+      const isFinalAttempt = isUnrecoverable || (job.attemptsMade ?? 0) + 1 >= attempts;
+      if (isFinalAttempt) {
+        await this.notifyUser(job, userId, 'failed');
+      }
+
       if (isUnrecoverable) {
         throw new UnrecoverableError(errorMsg);
       }
 
       throw error; // Let BullMQ handle network/transient retries
+    }
+  }
+
+  /** Best-effort email. Never fails the job; no key = EmailService logs only. */
+  private async notifyUser(
+    job: Job<StatementJobData, unknown, string>,
+    userId: string,
+    kind: 'ready' | 'failed',
+    counts?: { rows: number; needOk: number },
+  ): Promise<void> {
+    const key = `${job.id}:${kind}`;
+    if (!this.emailService || !this.prisma || this.emailedJobs.has(key)) return;
+    this.emailedJobs.add(key);
+    try {
+      const user = await (this.prisma as unknown as { user: { findUnique: (a: unknown) => Promise<{ email: string } | null> } }).user.findUnique({
+        where: { id: userId },
+        select: { email: true },
+      });
+      if (!user?.email) return;
+      if (kind === 'ready') {
+        await this.emailService.sendStatementReadyEmail(user.email, counts ?? { rows: 0, needOk: 0 });
+      } else {
+        await this.emailService.sendStatementFailedEmail(user.email);
+      }
+    } catch (err) {
+      this.logger.warn(`Statement ${kind} email not sent for job ${job.id}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 }

@@ -53,7 +53,12 @@ export function formatProgressDetail(progress?: UploadProgressFields | null): st
   const rows = pair(progress.rowsDone, progress.totalRows);
   if (rows && !pages) parts.push(`Row ${num(rows[0])} of ${num(rows[1])}`);
   if (typeof progress.rowsSoFar === 'number' && progress.rowsSoFar > 0) {
-    parts.push(`${num(Math.floor(progress.rowsSoFar))} rows found so far`);
+    const stillReading = pages && pages[0] < pages[1];
+    parts.push(
+      stillReading
+        ? `First results ready — ${num(Math.floor(progress.rowsSoFar))} rows so far`
+        : `${num(Math.floor(progress.rowsSoFar))} rows found so far`,
+    );
   }
   return parts.join(' · ');
 }

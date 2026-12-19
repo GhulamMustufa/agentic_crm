@@ -1384,8 +1384,8 @@ export default function BankingPage() {
                           <Progress value={item.progress} className="h-1.5 rounded-full" />
                           <p className="text-xs text-muted-foreground break-words">
                             {item.progressDetail ? `${item.progressDetail} · ` : ''}
-                            You can leave this page — we keep working and it will show in
-                            Statement History below.
+                            You can leave this page — we keep working, email you when it is
+                            ready, and it will show in Statement History below.
                           </p>
                         </div>
                       )}
