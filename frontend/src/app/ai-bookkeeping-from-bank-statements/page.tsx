@@ -11,9 +11,9 @@ export const metadata: Metadata = {
     description:
       'Upload a bank statement, review only the rows that need your OK, and get sorted books. Early access.',
     url: '/ai-bookkeeping-from-bank-statements',
-    images: [{ url: '/og-image.png', width: 1200, height: 630, alt: 'Agentic Business OS — Bank statement in. Sorted books out.' }],
+    images: [{ url: '/opengraph-image', width: 1200, height: 630, alt: 'Agentic Business OS — Bank statement in. Sorted books out.' }],
   },
-  twitter: { card: 'summary_large_image', images: ['/og-image.png'] },
+  twitter: { card: 'summary_large_image', images: ['/opengraph-image'] },
 };
 
 export default function AiBookkeepingPage() {

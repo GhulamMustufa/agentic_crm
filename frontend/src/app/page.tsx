@@ -38,7 +38,7 @@ const HOME_SCHEMA = {
       applicationCategory: 'FinanceApplication',
       operatingSystem: 'Web',
       url: 'https://crm.ghulam-mustafa.com/',
-      image: 'https://crm.ghulam-mustafa.com/og-image.png',
+      image: 'https://crm.ghulam-mustafa.com/opengraph-image',
       description:
         'AI bookkeeping from bank statements. Upload a statement (PDF, CSV or photo), approve only the rows that need your OK, and get sorted books and a profit report. Early access free now; founding pricing Free, Pro $19/month, Firm $49/month.',
       offers: [

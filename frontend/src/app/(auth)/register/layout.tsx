@@ -9,9 +9,9 @@ export const metadata: Metadata = {
     title: 'Start free — Agentic Business OS',
     description: 'Bank statement in. Sorted books out. Free early access, no card charged.',
     url: '/register',
-    images: [{ url: '/og-image.png', width: 1200, height: 630, alt: 'Agentic Business OS — Bank statement in. Sorted books out.' }],
+    images: [{ url: '/opengraph-image', width: 1200, height: 630, alt: 'Agentic Business OS — Bank statement in. Sorted books out.' }],
   },
-  twitter: { card: 'summary_large_image', images: ['/og-image.png'] },
+  twitter: { card: 'summary_large_image', images: ['/opengraph-image'] },
 };
 
 export default function RegisterLayout({ children }: { children: React.ReactNode }) {

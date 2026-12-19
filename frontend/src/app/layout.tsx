@@ -35,13 +35,13 @@ export const metadata: Metadata = {
     siteName: 'Agentic Business OS',
     title: SITE_TITLE,
     description: SITE_DESCRIPTION,
-    images: [{ url: '/og-image.png', width: 1200, height: 630, alt: 'Agentic Business OS — Bank statement in. Sorted books out.' }],
+    images: [{ url: '/opengraph-image', width: 1200, height: 630, alt: 'Agentic Business OS — Bank statement in. Sorted books out.' }],
   },
   twitter: {
     card: 'summary_large_image',
     title: SITE_TITLE,
     description: SITE_DESCRIPTION,
-    images: ['/og-image.png'],
+    images: ['/opengraph-image'],
   },
   icons: {
     icon: [
