@@ -7,62 +7,55 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 
 export function LandingPricing() {
-  const [isAnnual, setIsAnnual] = React.useState(true);
 
   const tiers = [
     {
-      id: 'starter',
-      name: 'Starter',
+      id: 'free',
+      name: 'Free',
       badge: null,
-      priceMonthly: 49,
-      priceAnnual: 39,
-      description:
-        'Ideal for solo founders and early-stage companies with straightforward banking.',
+      priceMonthly: 0,
+      priceAnnual: 0,
+      description: 'Try it with real monthly statements. No card needed.',
       features: [
-        'Up to 500 transactions / month',
-        '1 business',
+        '5 statements / month',
+        'Up to 100 pages each',
         'Upload PDF, CSV or photo statements',
-        'Automatic category suggestions',
+        'Sample statement does not count',
+        'Failed uploads do not count',
         'Sorted books and profit report',
-        '1 User Account',
-        'Standard Email Support',
       ],
-      ctaText: 'Start early access',
+      ctaText: 'Start free',
       popular: false,
     },
     {
-      id: 'growth',
-      name: 'Growth',
+      id: 'pro',
+      name: 'Pro',
       badge: 'MOST POPULAR',
-      priceMonthly: 129,
-      priceAnnual: 99,
-      description: 'For growing businesses and agencies wanting less manual bookkeeping.',
+      priceMonthly: 19,
+      priceAnnual: 19,
+      description: 'For owners who want every statement sorted, including big files.',
       features: [
-        'Up to 2,500 transactions / month',
-        '3 businesses',
+        'Unlimited statements',
+        'Big files up to 2,000 pages',
         'Approve repeated rows together',
-        'More than one currency',
         'Match invoices to bank rows',
-        '5 team members',
-        'Priority Email & Chat Support',
+        'Reports you can share with your accountant',
       ],
       ctaText: 'Start early access',
       popular: true,
     },
     {
-      id: 'partner',
-      name: 'Partner / Scale',
+      id: 'firm',
+      name: 'Firm',
       badge: 'FOR FIRMS & PROS',
-      priceMonthly: 299,
-      priceAnnual: 239,
-      description: 'For accounting firms and bookkeepers.',
+      priceMonthly: 49,
+      priceAnnual: 49,
+      description: 'For bookkeepers and accounting firms with many clients.',
       features: [
-        'Unlimited transactions / month',
         'Many client businesses',
-        'Reports you can share with your accountant',
+        'Unlimited statements and big files',
         'Audit trail for reviewed entries',
         'Your own category list',
-        'Unlimited Team Seats',
         'Help getting started',
       ],
       ctaText: 'Start early access',
@@ -85,42 +78,15 @@ export function LandingPricing() {
             Simple planned pricing.
           </h2>
           <p className="mt-3 text-sm sm:text-base text-muted-foreground">
-            Early access: billing and trials are not enforced yet, and no card is charged today.
-            Prices below are the planned plan prices.
+            Early access free now — founding price locked. No card is charged today; billing opens later.
           </p>
 
-          {/* Billing Interval Switcher */}
-          <div className="mt-8 inline-flex items-center gap-3 p-1 rounded-full bg-background border border-border shadow-xs">
-            <button
-              onClick={() => setIsAnnual(false)}
-              className={`px-4 py-1.5 text-xs sm:text-sm font-semibold rounded-full transition-all cursor-pointer ${
-                !isAnnual
-                  ? 'bg-primary text-primary-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              Monthly Billing
-            </button>
-            <button
-              onClick={() => setIsAnnual(true)}
-              className={`px-4 py-1.5 text-xs sm:text-sm font-semibold rounded-full transition-all cursor-pointer flex items-center gap-1.5 ${
-                isAnnual
-                  ? 'bg-primary text-primary-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <span>Annual Billing</span>
-              <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-bold">
-                Save 20%
-              </span>
-            </button>
-          </div>
         </div>
 
         {/* Pricing Cards Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 sm:gap-8 items-stretch max-w-7xl mx-auto">
           {tiers.map((tier) => {
-            const price = isAnnual ? tier.priceAnnual : tier.priceMonthly;
+            const price = tier.priceMonthly;
 
             return (
               <div
@@ -161,11 +127,6 @@ export function LandingPricing() {
                       ${price}
                     </span>
                     <span className="text-xs text-muted-foreground font-medium">/ month</span>
-                    {isAnnual && (
-                      <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium ml-2">
-                        (billed annually)
-                      </span>
-                    )}
                   </div>
 
                   <div className="space-y-3 pt-6 border-t border-border/60 mb-8">
@@ -194,7 +155,7 @@ export function LandingPricing() {
                     </Button>
                   </Link>
                   <div className="text-xs text-muted-foreground text-center mt-2.5">
-                    Early access • No card charged today
+                    Early access free now • Founding price locked
                   </div>
                 </div>
               </div>

@@ -19,6 +19,7 @@ export const queryKeys = {
   accounts: (tenantId?: string | null) => ['bank-accounts', tenantId || 'active'] as const,
   statements: (tenantId?: string | null, bankAccountId?: string) =>
     ['bank-statements', tenantId || 'active', bankAccountId || 'all'] as const,
+  freeUsage: (tenantId?: string | null) => ['free-usage', tenantId || 'active'] as const,
   invoices: (tenantId?: string | null) => ['invoices', tenantId || 'active'] as const,
   counterparties: (tenantId?: string | null) => ['counterparties', tenantId || 'active'] as const,
   ledgerAccounts: (tenantId?: string | null) => ['ledger-accounts', tenantId || 'active'] as const,
@@ -542,4 +543,28 @@ export function useSmartInvalidate() {
       queryClient.invalidateQueries({ queryKey: ['financial-reports'] });
     },
   };
+}
+
+export interface FreePlanUsage {
+  limit: number;
+  used: number;
+  remaining: number;
+  maxPagesPerStatement: number;
+}
+
+export function useFreePlanUsageQuery() {
+  const tenantId = getActiveTenantId();
+  return useQuery<FreePlanUsage | null>({
+    queryKey: queryKeys.freeUsage(tenantId),
+    queryFn: async () => {
+      try {
+        const res = await apiClient.get<{ data: FreePlanUsage }>('/banking/statements/free-usage');
+        return res.data || null;
+      } catch {
+        return null;
+      }
+    },
+    staleTime: 10 * 1000,
+    refetchOnMount: 'always',
+  });
 }
