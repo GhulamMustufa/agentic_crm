@@ -24,11 +24,12 @@ import { Badge } from '@/components/ui/badge';
 import { formatCurrency } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 
-import { useDashboardOverviewQuery } from '@/hooks/use-dashboard-queries';
+import { useDashboardOverviewQuery, useFreePlanUsageQuery } from '@/hooks/use-dashboard-queries';
 
 export default function DashboardPage() {
   const tenantCurrency = useTenantCurrency();
   const { data: overview, isLoading: loading } = useDashboardOverviewQuery();
+  const { data: freeUsage } = useFreePlanUsageQuery();
 
   const accounts = overview?.accounts || [];
   const transactionCount = overview?.transactionCount || 0;
@@ -73,6 +74,12 @@ export default function DashboardPage() {
             <p className="text-xs text-muted-foreground">
               Sample adds 6 clearly labelled SAMPLE rows to try the flow first.
             </p>
+            {freeUsage && (
+              <p className="text-sm font-medium text-primary">
+                {freeUsage.remaining} free statement{freeUsage.remaining === 1 ? '' : 's'} left
+                this month
+              </p>
+            )}
             {exceptionsCount > 0 && (
               <p className="text-sm text-amber-700 dark:text-amber-300">
                 {exceptionsCount} item{exceptionsCount === 1 ? '' : 's'} from an earlier upload

@@ -64,6 +64,9 @@ export function plainUploadError(message: string): string {
   if (lower.includes('duplicate') || lower.includes('already uploaded')) {
     return 'This statement was already uploaded. Check Statement History below.';
   }
+  if (lower.includes('free statements')) {
+    return message;
+  }
   if (lower.includes('page')) {
     return 'This PDF is too big to read here (limit 2,000 pages). Please upload a CSV from your bank instead — it is faster — or split the PDF by year.';
   }

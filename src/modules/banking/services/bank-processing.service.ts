@@ -3,6 +3,14 @@ import * as crypto from 'crypto';
 import { Inject, Injectable, Optional, forwardRef, Logger } from '@nestjs/common';
 
 import { AiAccountantService } from './ai-accountant.service';
+import {
+  FREE_MAX_PDF_PAGES,
+  freeLimitReachedMessage,
+  freePageLimitMessage,
+  getFreePlanUsage,
+  isSampleStatement,
+  type FreePlanUsage,
+} from './free-plan-limit';
 import { StatementValidationService } from './statement-validation.service';
 import { AppConfigService } from '../../../core/config/config.service';
 import {
@@ -184,6 +192,24 @@ export class BankProcessingService {
     return this.bankingRepo.findBankStatementByHash(tenantId, fileSha256);
   }
 
+  async getFreePlanUsage(tenantId: string): Promise<FreePlanUsage> {
+    const statements = await this.bankingRepo.listBankStatements(tenantId);
+    return getFreePlanUsage(statements, tenantId);
+  }
+
+  /** Throws a plain message when the free monthly limit is already used up. Sample never counts. */
+  async assertFreePlanAllowsUpload(
+    tenantId: string,
+    fileName: string,
+    fileSha256?: string | null,
+  ): Promise<void> {
+    if (isSampleStatement(fileName, fileSha256)) return;
+    const usage = await this.getFreePlanUsage(tenantId);
+    if (usage.remaining <= 0) {
+      throw new ValidationError(freeLimitReachedMessage());
+    }
+  }
+
   async listBankAccounts(tenantId: string): Promise<BankAccountEntity[]> {
     return this.bankingRepo.listBankAccounts(tenantId);
   }
@@ -303,6 +329,10 @@ export class BankProcessingService {
         );
       }
 
+      // Free-plan limit: sample never counts; failed uploads never count
+      // because only successfully parsed statements are counted.
+      await this.assertFreePlanAllowsUpload(tenantId, dto.fileName, fileSha256);
+
       // 3. Document Extraction (CSV, Image, or PDF)
       let parsedData;
       try {
@@ -377,6 +407,15 @@ export class BankProcessingService {
 
         void exc;
         throw new ValidationError(reason.replace(/^Malformed PDF statement:\s*/i, ''));
+      }
+
+      // Free-plan page limit, checked once page count is known. Throwing
+      // here creates no counted statement, so this upload stays free.
+      if (
+        !isSampleStatement(dto.fileName, fileSha256) &&
+        (parsedData.pageCount || 1) > FREE_MAX_PDF_PAGES
+      ) {
+        throw new ValidationError(freePageLimitMessage(parsedData.pageCount || 1));
       }
 
       // 3.25 Deterministic Financial Validation Engine (Phase 6)

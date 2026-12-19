@@ -62,6 +62,7 @@ import {
 import {
   useBankAccountsQuery,
   useBankStatementsQuery,
+  useFreePlanUsageQuery,
   useSmartInvalidate,
   type BankAccount,
   type BankStatementRecord,
@@ -166,6 +167,7 @@ export default function BankingPage() {
     isLoading: isLoadingStatements,
     refetch: refetchStatements,
   } = useBankStatementsQuery();
+  const { data: freeUsage } = useFreePlanUsageQuery();
   const { invalidateBanking } = useSmartInvalidate();
   const [retryingId, setRetryingId] = React.useState<string | null>(null);
 
@@ -903,6 +905,12 @@ export default function BankingPage() {
           <p className="text-muted-foreground text-sm mt-1">
             Upload a statement first — adding an account name is optional and can be done below.
           </p>
+          {freeUsage && (
+            <p className="text-sm font-medium text-primary mt-2">
+              {freeUsage.remaining} free statement{freeUsage.remaining === 1 ? '' : 's'} left this
+              month · up to {freeUsage.maxPagesPerStatement} pages each · sample is free
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <Button

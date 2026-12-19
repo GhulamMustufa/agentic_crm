@@ -73,6 +73,9 @@ export function plainStatementError(message: string): string {
   if (lower.includes('scanned') || lower.includes('no readable text')) {
     return 'This looks like a scanned PDF with no readable text. Please upload the original PDF or a CSV from your bank instead.';
   }
+  if (lower.includes('free statements') || lower.includes('free statements can be')) {
+    return message;
+  }
   if (lower.includes('too many pages') || lower.includes('pages (limit')) {
     return 'This PDF has too many pages (limit 2000). Please split it by month and upload each part.';
   }
@@ -160,6 +163,9 @@ export class BankingController {
     if (input.data.fileSize !== undefined) {
       validateStatementSize(input.data.fileSize, input.data.mimeType);
     }
+    if (input.data.fileName !== 'sample-statement.csv') {
+      await this.bankProcessingService.assertFreePlanAllowsUpload(tenantId, input.data.fileName);
+    }
     const objectKey = createStatementUploadKey(tenantId);
     const url = await this.storageService.getPresignedUploadUrl(
       objectKey,
@@ -199,6 +205,11 @@ export class BankingController {
         );
       }
     }
+    await this.bankProcessingService.assertFreePlanAllowsUpload(
+      tenantId,
+      input.data.fileName,
+      input.data.fileSha256,
+    );
     if (!isStatementUploadKey(tenantId, input.data.objectKey)) {
       throw new AuthorizationError('Statement upload is outside the active workspace');
     }
@@ -299,6 +310,14 @@ export class BankingController {
         isSubscribed = false;
       };
     });
+  }
+
+  @Get('statements/free-usage')
+  @HttpCode(HttpStatus.OK)
+  async freeUsage(@CurrentUser() user: TenantSessionContext) {
+    const tenantId = this.requireTenant(user);
+    const usage = await this.bankProcessingService.getFreePlanUsage(tenantId);
+    return { data: usage };
   }
 
   @Get('statements')
