@@ -164,6 +164,15 @@ export class OpenAiProvider extends UniversalAiProvider {
   }
 }
 
+export const AI_PROVIDER_CHAIN = [
+  'gemini',
+  'groq',
+  'cloudflare',
+  'deepseek',
+  'openai',
+  'mock',
+] as const;
+
 @Injectable()
 export class AiGatewayService {
   private readonly providers = new Map<string, IAiProvider>();
@@ -177,8 +186,8 @@ export class AiGatewayService {
     if (openAiKey && !openAiKey.startsWith('mock') && openAiKey.trim().length > 10) {
       try {
         this.registerProvider(new OpenAiProvider(openAiKey.trim()));
-      } catch (err) {
-        console.warn('Failed to initialize OpenAI provider:', err);
+      } catch {
+        console.warn('Failed to initialize OpenAI provider');
       }
     }
 
@@ -195,8 +204,8 @@ export class AiGatewayService {
             model: 'deepseek-chat',
           }),
         );
-      } catch (err) {
-        console.warn('Failed to initialize DeepSeek provider:', err);
+      } catch {
+        console.warn('Failed to initialize DeepSeek provider');
       }
     }
 
@@ -214,10 +223,59 @@ export class AiGatewayService {
             model: geminiModel,
           }),
         );
-      } catch (err) {
-        console.warn('Failed to initialize Gemini provider:', err);
+      } catch {
+        console.warn('Failed to initialize Gemini provider');
       }
     }
+
+    // 4. Groq (free tier, OpenAI-compatible)
+    const groqKey = (this.config?.get('GROQ_API_KEY') ?? process.env.GROQ_API_KEY) as
+      string | undefined;
+    if (groqKey && groqKey.trim().length > 10) {
+      try {
+        this.registerProvider(
+          new UniversalAiProvider({
+            providerName: 'groq',
+            apiKey: groqKey.trim(),
+            baseURL: 'https://api.groq.com/openai/v1',
+            model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+          }),
+        );
+      } catch {
+        console.warn('Failed to initialize Groq provider');
+      }
+    }
+
+    // 5. Cloudflare Workers AI (free tier, OpenAI-compatible)
+    const cfToken = (this.config?.get('CLOUDFLARE_API_TOKEN') ??
+      process.env.CLOUDFLARE_API_TOKEN) as string | undefined;
+    const cfAccount = (this.config?.get('CLOUDFLARE_ACCOUNT_ID') ??
+      process.env.CLOUDFLARE_ACCOUNT_ID) as string | undefined;
+    if (cfToken && cfToken.trim().length > 10 && cfAccount && cfAccount.trim().length > 0) {
+      try {
+        this.registerProvider(
+          new UniversalAiProvider({
+            providerName: 'cloudflare',
+            apiKey: cfToken.trim(),
+            baseURL: `https://api.cloudflare.com/client/v4/accounts/${cfAccount.trim()}/ai/v1`,
+            model: process.env.CLOUDFLARE_AI_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+          }),
+        );
+      } catch {
+        console.warn('Failed to initialize Cloudflare provider');
+      }
+    }
+  }
+
+  /** Registered providers in fallback order (preferred env provider first). */
+  providerOrder(): string[] {
+    const order: string[] = [];
+    const envPreferred = process.env.AI_PROVIDER || this.config?.get('AI_PROVIDER');
+    if (envPreferred && this.providers.has(envPreferred)) order.push(envPreferred);
+    for (const p of AI_PROVIDER_CHAIN) {
+      if (this.providers.has(p) && !order.includes(p)) order.push(p);
+    }
+    return order;
   }
 
   registerProvider(provider: IAiProvider): void {
@@ -229,12 +287,8 @@ export class AiGatewayService {
     let target = 'mock';
     if (preferred && this.providers.has(preferred)) {
       target = preferred;
-    } else if (this.providers.has('deepseek')) {
-      target = 'deepseek';
-    } else if (this.providers.has('openai')) {
-      target = 'openai';
-    } else if (this.providers.has('gemini')) {
-      target = 'gemini';
+    } else {
+      target = this.providerOrder()[0] ?? 'mock';
     }
 
     const provider = this.providers.get(target);
@@ -253,17 +307,7 @@ export class AiGatewayService {
   ): Promise<{ data: T; confidence: number; durationMs: number; providerUsed: string }> {
     let order = providerOrder;
     if (!order || order.length === 0) {
-      const candidates: string[] = [];
-      const envPreferred = process.env.AI_PROVIDER || this.config?.get('AI_PROVIDER');
-      if (envPreferred && this.providers.has(envPreferred)) {
-        candidates.push(envPreferred);
-      }
-      for (const p of ['deepseek', 'openai', 'gemini', 'mock']) {
-        if (this.providers.has(p) && !candidates.includes(p)) {
-          candidates.push(p);
-        }
-      }
-      order = candidates;
+      order = this.providerOrder();
     }
 
     let lastError: unknown;
