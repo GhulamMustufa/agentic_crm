@@ -1,0 +1,23 @@
+{
+  "name": "Agentic Business OS",
+  "short_name": "Business OS",
+  "description": "AI bookkeeping from bank statements. Bank statement in. Sorted books out.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#eff6ff",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

@@ -11,7 +11,9 @@ export const metadata: Metadata = {
     description:
       'Upload a bank statement, review only the rows that need your OK, and get sorted books. Early access.',
     url: '/ai-bookkeeping-from-bank-statements',
+    images: [{ url: '/og-image.png', width: 1200, height: 630, alt: 'Agentic Business OS — Bank statement in. Sorted books out.' }],
   },
+  twitter: { card: 'summary_large_image', images: ['/og-image.png'] },
 };
 
 export default function AiBookkeepingPage() {
@@ -21,6 +23,7 @@ export default function AiBookkeepingPage() {
       title="AI bookkeeping from bank statements"
       intro="Most small-business bookkeeping starts in the bank account. Agentic Business OS reads your bank statement, sorts each row into a suggested category, and asks you to check only the rows it is unsure about — one simple card at a time."
       currentPath="/ai-bookkeeping-from-bank-statements"
+      directAnswer="AI bookkeeping means software reads your bank statement, sorts each row, and suggests a category. In Agentic Business OS you approve only unsure rows, one card at a time, before anything is recorded. Early access is free (5 statements a month, up to 100 pages each); founding pricing is Free, Pro $19/month, Firm $49/month."
       sections={[
         {
           heading: 'You stay in control',
