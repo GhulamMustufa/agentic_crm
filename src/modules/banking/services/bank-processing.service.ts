@@ -203,7 +203,9 @@ export class BankProcessingService {
     fileName: string,
     fileSha256?: string | null,
   ): Promise<void> {
-    if (isSampleStatement(fileName, fileSha256)) return;
+    if (isSampleStatement(fileName, fileSha256)) {
+      return;
+    }
     const usage = await this.getFreePlanUsage(tenantId);
     if (usage.remaining <= 0) {
       throw new ValidationError(freeLimitReachedMessage());
@@ -801,8 +803,11 @@ export class BankProcessingService {
         let savedCredits = 0n;
         let savedDebits = 0n;
         for (const line of validLinesToPersist) {
-          if (line.amountCents >= 0n) savedCredits += line.amountCents;
-          else savedDebits += -line.amountCents;
+          if (line.amountCents >= 0n) {
+            savedCredits += line.amountCents;
+          } else {
+            savedDebits += -line.amountCents;
+          }
         }
         const updatedStatement = await this.bankingRepo.updateBankStatementTotals(
           tenantId,
@@ -1496,10 +1501,7 @@ export class BankProcessingService {
       throw new UnprocessableEntityError(`Cannot approve proposal in status '${proposal.status}'`);
     }
 
-    const tx = await this.bankingRepo.findBankTransactionById(
-      tenantId,
-      proposal.bankTransactionId,
-    );
+    const tx = await this.bankingRepo.findBankTransactionById(tenantId, proposal.bankTransactionId);
     if (!tx) {
       throw new NotFoundError('Bank Transaction', proposal.bankTransactionId);
     }
@@ -1547,10 +1549,7 @@ export class BankProcessingService {
       throw new UnprocessableEntityError(`Cannot correct proposal in status '${proposal.status}'`);
     }
 
-    const tx = await this.bankingRepo.findBankTransactionById(
-      tenantId,
-      proposal.bankTransactionId,
-    );
+    const tx = await this.bankingRepo.findBankTransactionById(tenantId, proposal.bankTransactionId);
     if (!tx) {
       throw new NotFoundError('Bank Transaction', proposal.bankTransactionId);
     }
@@ -1782,10 +1781,14 @@ export class BankProcessingService {
     if (dto.status === 'RESOLVED') {
       const codesToCheck = [
         ...(dto.accountCode ? [dto.accountCode] : []),
-        ...(dto.splits ?? []).flatMap((s) => (s.accountCode && !s.accountId ? [s.accountCode] : [])),
+        ...(dto.splits ?? []).flatMap((s) =>
+          s.accountCode && !s.accountId ? [s.accountCode] : [],
+        ),
       ];
       for (const code of codesToCheck) {
-        if (code === '3020') continue;
+        if (code === '3020') {
+          continue;
+        }
         const acc = await this.ledgerService.findAccountByCode(tenantId, code);
         if (!acc) {
           throw new ValidationError(
@@ -1794,7 +1797,9 @@ export class BankProcessingService {
         }
       }
       if (dto.accountId) {
-        const acc = await this.ledgerService.getAccountById(tenantId, dto.accountId).catch(() => null);
+        const acc = await this.ledgerService
+          .getAccountById(tenantId, dto.accountId)
+          .catch(() => null);
         if (!acc) {
           throw new ValidationError(
             'That category was not found. Nothing was recorded — please pick a category from the list.',
@@ -2056,10 +2061,7 @@ export class BankProcessingService {
     if (!proposal) {
       throw new NotFoundError('Proposal', exc.entityId);
     }
-    const tx = await this.bankingRepo.findBankTransactionById(
-      tenantId,
-      proposal.bankTransactionId,
-    );
+    const tx = await this.bankingRepo.findBankTransactionById(tenantId, proposal.bankTransactionId);
 
     if (exc.status === 'RESOLVED' && proposal.status === 'APPROVED') {
       // Reversal must always be allowed, even in review-only mode.
@@ -2116,11 +2118,7 @@ export class BankProcessingService {
       };
     }
 
-    const reopened = await this.bankingRepo.updateExceptionStatus(
-      tenantId,
-      exceptionId,
-      'OPEN',
-    );
+    const reopened = await this.bankingRepo.updateExceptionStatus(tenantId, exceptionId, 'OPEN');
     await this.auditService.recordEvent({
       tenantId,
       action: 'EXCEPTION_RESOLUTION_UNDONE',
