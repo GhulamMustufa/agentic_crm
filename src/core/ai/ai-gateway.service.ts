@@ -271,9 +271,13 @@ export class AiGatewayService {
   providerOrder(): string[] {
     const order: string[] = [];
     const envPreferred = process.env.AI_PROVIDER || this.config?.get('AI_PROVIDER');
-    if (envPreferred && this.providers.has(envPreferred)) order.push(envPreferred);
+    if (envPreferred && this.providers.has(envPreferred)) {
+      order.push(envPreferred);
+    }
     for (const p of AI_PROVIDER_CHAIN) {
-      if (this.providers.has(p) && !order.includes(p)) order.push(p);
+      if (this.providers.has(p) && !order.includes(p)) {
+        order.push(p);
+      }
     }
     return order;
   }

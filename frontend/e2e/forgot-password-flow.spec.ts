@@ -142,7 +142,7 @@ test.describe('Forgot Password & Password Reset Flow', () => {
 
     // Step J: Verify arrival on Dashboard
     await expect(page).toHaveURL(/\//, { timeout: 10000 });
-    await expect(page.getByRole('heading', { name: /financial command center/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^welcome$/i })).toBeVisible();
   });
 
   test('should validate email format and support "use different email" on forgot password page', async ({

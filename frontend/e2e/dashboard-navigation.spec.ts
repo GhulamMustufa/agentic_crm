@@ -52,7 +52,16 @@ test.describe('Dashboard & Navigation Flow', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ data: [] }),
+        body: JSON.stringify({
+          data: [
+            {
+              id: 'acc-1',
+              accountName: 'Main Bank Account',
+              currency: 'USD',
+              currentBalanceCents: 5400000,
+            },
+          ],
+        }),
       });
     });
 
@@ -60,7 +69,19 @@ test.describe('Dashboard & Navigation Flow', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ data: [] }),
+        body: JSON.stringify({
+          data: [
+            {
+              id: 'tx-1',
+              description: 'Client payment',
+              amountCents: 125000,
+              currency: 'USD',
+              status: 'RECONCILED',
+              transactionDate: '2026-11-08',
+            },
+          ],
+          meta: { pagination: { totalCount: 42 } },
+        }),
       });
     });
 
@@ -76,7 +97,13 @@ test.describe('Dashboard & Navigation Flow', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ data: [] }),
+        body: JSON.stringify({
+          data: [
+            { id: 'exc-1', status: 'OPEN' },
+            { id: 'exc-2', status: 'OPEN' },
+          ],
+          meta: { pagination: { totalCount: 2 } },
+        }),
       });
     });
   });
@@ -84,26 +111,26 @@ test.describe('Dashboard & Navigation Flow', () => {
   test('should render dashboard metrics and navigate across main sections', async ({ page }) => {
     // 1. Visit Dashboard
     await page.goto('/overview');
-    await expect(page.getByRole('heading', { name: /financial command center/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^home$/i })).toBeVisible();
 
     // 2. Verify Key Metric Cards with exact match
-    await expect(page.getByText('Financial Health', { exact: true })).toBeVisible();
+    await expect(page.getByText('Workspace', { exact: true })).toBeVisible();
     await expect(page.getByText('Total Cash Balance', { exact: true })).toBeVisible();
-    await expect(page.getByText('Bookkeeping Accuracy', { exact: true })).toBeVisible();
+    await expect(page.getByText('42 Processed')).toBeVisible();
 
     // 3. Test Sidebar Navigation: Approvals
-    await page.getByRole('link', { name: 'Approvals' }).click();
+    await page.getByRole('link', { name: 'Need your OK' }).click();
     await expect(page).toHaveURL(/\/exceptions/);
     await expect(page.getByRole('heading', { name: /review & approvals/i })).toBeVisible();
 
     // 4. Test Sidebar Navigation: Banking
-    await page.getByRole('link', { name: 'Banking' }).click();
+    await page.getByRole('link', { name: 'Statements' }).click();
     await expect(page).toHaveURL(/\/banking/);
     await expect(page.getByRole('heading', { name: /bank accounts/i })).toBeVisible();
 
     // 5. Test Sidebar Navigation: Overview
-    await page.getByRole('link', { name: 'Overview' }).click();
+    await page.getByRole('link', { name: 'Home' }).click();
     await expect(page).toHaveURL(/\/overview/);
-    await expect(page.getByRole('heading', { name: /financial command center/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^home$/i })).toBeVisible();
   });
 });
