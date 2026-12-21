@@ -1,7 +1,11 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "rootDir": "./"
+    "rootDir": "./",
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "incremental": true
   },
   "exclude": [
     "node_modules",
