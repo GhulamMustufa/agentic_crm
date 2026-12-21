@@ -28,7 +28,9 @@ describe('free plan limit', () => {
 
   it('5th ok, 6th blocked (remaining math)', () => {
     const four = Array.from({ length: 4 }, (_, i) => stmt({ fileSha256: String(i).repeat(64) }));
-    expect(getFreePlanUsage(four as never, 't1', new Date('2026-12-15T00:00:00Z')).remaining).toBe(1);
+    expect(getFreePlanUsage(four as never, 't1', new Date('2026-12-15T00:00:00Z')).remaining).toBe(
+      1,
+    );
     const five = [...four, stmt({ fileSha256: '9'.repeat(64) })];
     const usage = getFreePlanUsage(five as never, 't1', new Date('2026-12-15T00:00:00Z'));
     expect(usage.used).toBe(5);

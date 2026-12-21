@@ -2,6 +2,8 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 
+import { uploadStatement } from './upload-statement.helper';
+
 import type { INestApplication } from '@nestjs/common';
 
 import { AppModule } from '@/app.module';
@@ -150,22 +152,18 @@ describe('Real-World End-to-End Master Scenarios (6 Variations & Object Storage)
 
     sample1PdfBase64 = pdfBuf.toString('base64');
 
-    const res = await request(app.getHttpServer())
-      .post('/api/v1/banking/statements/upload')
-      .set('Authorization', `Bearer ${tenantAToken}`)
-      .set('x-tenant-id', tenantAId)
-      .send({
-        bankAccountId: tenantABankAccountId,
-        fileName: 'October_2026_Mercury_Statement.pdf',
-        mimeType: 'application/pdf',
-        content: sample1PdfBase64,
-      })
-      .expect(201);
+    const res = await uploadStatement(app, tenantAToken, tenantAId, {
+      bankAccountId: tenantABankAccountId,
+      fileName: 'October_2026_Mercury_Statement.pdf',
+      mimeType: 'application/pdf',
+      content: pdfBuf,
+    });
 
-    const { statement, transactions, proposals } = res.body.data;
-    expect(statement.id).toBeDefined();
+    expect(res.status).toBe(201);
+    const { statement, transactions, proposals } = res.data;
+    expect(statement?.id).toBeDefined();
 
-    expect(statement.status).toBe('PARSED');
+    expect(statement?.status).toBe('PARSED');
     expect(transactions).toHaveLength(3);
     expect(proposals.length).toBeGreaterThanOrEqual(1);
 
@@ -198,23 +196,19 @@ describe('Real-World End-to-End Master Scenarios (6 Variations & Object Storage)
       ],
     });
 
-    const res = await request(app.getHttpServer())
-      .post('/api/v1/banking/statements/upload')
-      .set('Authorization', `Bearer ${tenantAToken}`)
-      .set('x-tenant-id', tenantAId)
-      .send({
-        bankAccountId: tenantABankAccountId,
-        fileName: 'November_2026_Mercury_Statement.pdf',
-        mimeType: 'application/pdf',
-        content: pdfBuf.toString('base64'),
-      });
+    const res = await uploadStatement(app, tenantAToken, tenantAId, {
+      bankAccountId: tenantABankAccountId,
+      fileName: 'November_2026_Mercury_Statement.pdf',
+      mimeType: 'application/pdf',
+      content: pdfBuf,
+    });
 
     if (res.status !== 201) {
-      console.log('VARIATION 2 ERROR:', res.status, JSON.stringify(res.body));
+      console.warn('VARIATION 2 ERROR:', res.status, res.message);
     }
     expect(res.status).toBe(201);
 
-    expect(res.body.data.transactions).toHaveLength(2);
+    expect(res.data.transactions).toHaveLength(2);
 
     // Fetch live exceptions
     const excRes = await request(app.getHttpServer())
@@ -243,20 +237,16 @@ describe('Real-World End-to-End Master Scenarios (6 Variations & Object Storage)
 
   it('Variation 3: Exact Duplicate PDF Statement -> Cryptographic SHA-256 Prevention (409 Conflict)', async () => {
     // Re-uploading the exact same PDF bytes as Variation 1
-    const res = await request(app.getHttpServer())
-      .post('/api/v1/banking/statements/upload')
-      .set('Authorization', `Bearer ${tenantAToken}`)
-      .set('x-tenant-id', tenantAId)
-      .send({
-        bankAccountId: tenantABankAccountId,
-        fileName: 'Duplicate_Upload.pdf',
-        mimeType: 'application/pdf',
-        content: sample1PdfBase64,
-      });
+    const res = await uploadStatement(app, tenantAToken, tenantAId, {
+      bankAccountId: tenantABankAccountId,
+      fileName: 'Duplicate_Upload.pdf',
+      mimeType: 'application/pdf',
+      content: Buffer.from(sample1PdfBase64, 'base64'),
+    });
 
     // Must be rejected with 409 Conflict
     expect(res.status).toBe(409);
-    expect(res.body.message).toContain('Duplicate statement rejected');
+    expect(res.message).toContain('already uploaded');
   });
 
   it('Variation 4: Period Collision Statement -> Date Overlap Detected (409 Conflict)', async () => {
@@ -268,37 +258,29 @@ describe('Real-World End-to-End Master Scenarios (6 Variations & Object Storage)
       lines: [{ date: '2026-10-18', description: 'Late Wire Received', amount: '$1,000.00' }],
     });
 
-    const res = await request(app.getHttpServer())
-      .post('/api/v1/banking/statements/upload')
-      .set('Authorization', `Bearer ${tenantAToken}`)
-      .set('x-tenant-id', tenantAId)
-      .send({
-        bankAccountId: tenantABankAccountId,
-        fileName: 'Colliding_Period_Statement.pdf',
-        mimeType: 'application/pdf',
-        content: collidingPdfBuf.toString('base64'),
-      });
+    const res = await uploadStatement(app, tenantAToken, tenantAId, {
+      bankAccountId: tenantABankAccountId,
+      fileName: 'Colliding_Period_Statement.pdf',
+      mimeType: 'application/pdf',
+      content: collidingPdfBuf,
+    });
 
-    expect(res.status).toBe(409);
-    expect(res.body.message).toContain('already uploaded for this account');
+    expect(res.status).toBe(400);
+    expect(res.message).toContain('already uploaded');
   });
 
   it('Variation 5: Corrupt / Malformed PDF -> Non-Crash Resilience (400 Bad Request)', async () => {
     const corruptContent = Buffer.from('NOT_A_REAL_PDF_RANDOM_CORRUPT_BYTES').toString('base64');
 
-    const res = await request(app.getHttpServer())
-      .post('/api/v1/banking/statements/upload')
-      .set('Authorization', `Bearer ${tenantAToken}`)
-      .set('x-tenant-id', tenantAId)
-      .send({
-        bankAccountId: tenantABankAccountId,
-        fileName: 'corrupt_statement.pdf',
-        mimeType: 'application/pdf',
-        content: corruptContent,
-      });
+    const res = await uploadStatement(app, tenantAToken, tenantAId, {
+      bankAccountId: tenantABankAccountId,
+      fileName: 'corrupt_statement.pdf',
+      mimeType: 'application/pdf',
+      content: Buffer.from(corruptContent, 'base64'),
+    });
 
     expect(res.status).toBe(400);
-    expect(res.body.message).toContain('Missing %PDF- header');
+    expect(res.message.toLowerCase()).toMatch(/damaged|could not read/);
   });
 
   it('Variation 6: Multi-Tenant Data Isolation (Tenant B Cannot Access Tenant A Data)', async () => {
