@@ -869,6 +869,9 @@ describe('BankProcessingService - AI Accountant Workflow', () => {
       exceptionIds: [exc1.id, exc2.id],
       status: 'RESOLVED',
       resolutionNotes: 'Approved in bulk by financial controller',
+      // Unknown confidence: bulk approve needs a user-picked category.
+      accountCode: '6010',
+      categoryChosenByUser: true,
     });
 
     expect(batchResult.resolvedCount).toBe(2);
@@ -1004,6 +1007,8 @@ describe('BankProcessingService - AI Accountant Workflow', () => {
     const resolveResult = await bankProcessingService.resolveExceptionCluster(tenantId, userId, {
       payee: awsCluster!.payee,
       accountId: checkingLedgerAccId,
+      // 85% is below the 90% safe-bulk bar, so the user must pick category.
+      categoryChosenByUser: true,
       action: 'APPROVE',
       rememberRule: true,
       exceptionIds: awsCluster!.exceptionIds,
@@ -1026,6 +1031,102 @@ describe('BankProcessingService - AI Accountant Workflow', () => {
     );
     expect(createdCp).toBeDefined();
     expect(createdCp?.defaultAccountId).toBe(checkingLedgerAccId);
+  });
+
+  it('blocks bulk approve for Retained Earnings / low confidence, allows user-picked category', async () => {
+    const retained = await ledgerService.findAccountByCode(tenantId, '3999');
+    const ids: string[] = [];
+    for (const n of [1, 2]) {
+      const exc = await bankingRepo.createExceptionItem({
+        tenantId,
+        entityType: 'PROPOSAL',
+        entityId: `prop-danger-${n}`,
+        exceptionType: 'AMBIGUOUS_TRANSACTION',
+        severity: 'HIGH',
+        reason: `Unrecognized payee 'TEST PERSON ${n}' (Confidence: 45%)`,
+        evidence: [{ rawDescription: 'TEST PERSON' }],
+        proposedResolution: {
+          amountCents: '1000',
+          signedAmountCents: '-1000',
+          currency: 'MYR',
+          suggestedDebitAccountId: retained!.id,
+        },
+      });
+      ids.push(exc.id);
+    }
+
+    const clusters = await bankProcessingService.getExceptionClusters(tenantId);
+    const danger = clusters.find((c) => c.payee.toLowerCase().includes('test person'));
+    expect(danger).toBeDefined();
+    expect(danger?.bulkSafe).toBe(false);
+    expect(danger?.minConfidence).toBe(0.45);
+    expect(danger?.bulkBlockReason).toMatch(/category/i);
+
+    // 1-tap approve of the suggested (danger) category must be refused.
+    await expect(
+      bankProcessingService.resolveExceptionCluster(tenantId, userId, {
+        payee: danger!.payee,
+        accountId: retained!.id,
+        action: 'APPROVE',
+        exceptionIds: ids,
+      }),
+    ).rejects.toThrow(ValidationError);
+    for (const id of ids) {
+      expect((await bankingRepo.findExceptionItemById(tenantId, id))?.status).toBe('OPEN');
+    }
+
+    // Even a user pick cannot bulk-post into Retained Earnings.
+    await expect(
+      bankProcessingService.resolveExceptionCluster(tenantId, userId, {
+        payee: danger!.payee,
+        accountCode: '3999',
+        categoryChosenByUser: true,
+        action: 'APPROVE',
+        exceptionIds: ids,
+      }),
+    ).rejects.toThrow(ValidationError);
+
+    // User picks a real category once for the group: allowed, rows stay separate.
+    const ok = await bankProcessingService.resolveExceptionCluster(tenantId, userId, {
+      payee: danger!.payee,
+      accountCode: '6010',
+      categoryChosenByUser: true,
+      action: 'APPROVE',
+      exceptionIds: ids,
+    });
+    expect(ok.resolvedCount).toBe(2);
+    expect(ok.resolvedExceptionIds).toEqual(expect.arrayContaining(ids));
+  });
+
+  it('marks high-confidence normal-category cluster bulk-safe and splits money in/out', async () => {
+    const software = await ledgerService.findAccountByCode(tenantId, '6010');
+    const revenue = await ledgerService.findAccountByCode(tenantId, '4010');
+    const seed = async (signed: string, accountId: string, n: number) =>
+      bankingRepo.createExceptionItem({
+        tenantId,
+        entityType: 'PROPOSAL',
+        entityId: `prop-safe-${signed}-${n}`,
+        exceptionType: 'AMBIGUOUS_TRANSACTION',
+        severity: 'LOW',
+        reason: `Unrecognized payee 'SAFE VENDOR' (Confidence: 95%)`,
+        evidence: [{ rawDescription: 'SAFE VENDOR' }],
+        proposedResolution: {
+          amountCents: '2000',
+          signedAmountCents: signed,
+          currency: 'MYR',
+          suggestedDebitAccountId: accountId,
+          suggestedCreditAccountId: accountId,
+        },
+      });
+    await seed('-2000', software!.id, 1);
+    await seed('-2000', software!.id, 2);
+    await seed('2000', revenue!.id, 3);
+
+    const clusters = await bankProcessingService.getExceptionClusters(tenantId);
+    const safe = clusters.filter((c) => c.payee.toLowerCase().includes('safe vendor'));
+    expect(safe).toHaveLength(2);
+    expect(safe.every((c) => c.bulkSafe)).toBe(true);
+    expect(safe.map((c) => c.direction).sort()).toEqual(['INFLOW', 'OUTFLOW']);
   });
 
   it("should resolve exception and route debit to Account 3020 (Owner's Personal Draw) with 100% tax compliance", async () => {

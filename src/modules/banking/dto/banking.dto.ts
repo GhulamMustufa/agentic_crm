@@ -113,6 +113,8 @@ export const batchResolveExceptionsSchema = z.object({
   exceptionIds: z.array(z.string().min(1)).min(1).max(200),
   status: z.enum(['RESOLVED', 'DISMISSED']),
   resolutionNotes: z.string().min(1).max(500).optional().default('Batch resolved by supervisor'),
+  accountCode: z.string().optional(),
+  categoryChosenByUser: z.boolean().optional().default(false),
 });
 
 export type BatchResolveExceptionsInput = z.input<typeof batchResolveExceptionsSchema>;
@@ -125,6 +127,9 @@ export const resolveExceptionClusterSchema = z.object({
   action: z.enum(['APPROVE', 'REJECT']).default('APPROVE'),
   rememberRule: z.boolean().optional().default(true),
   exceptionIds: z.array(z.string().min(1)).optional(),
+  // True only when the user explicitly picked the category (or Personal).
+  // Suggested-category bulk approve must pass the safe-group bar instead.
+  categoryChosenByUser: z.boolean().optional().default(false),
 });
 
 export type ResolveExceptionClusterInput = z.input<typeof resolveExceptionClusterSchema>;
