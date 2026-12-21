@@ -418,7 +418,9 @@ export class PrismaBankingRepository implements IBankingRepository {
     closingBalanceCents: bigint,
   ): Promise<BankStatementEntity> {
     const existing = await this.findBankStatementById(tenantId, id);
-    if (!existing) throw new NotFoundError('Bank Statement', id);
+    if (!existing) {
+      throw new NotFoundError('Bank Statement', id);
+    }
     const updated = await this.prisma.bankStatement.update({
       where: { id },
       data: { totalDebitsCents, totalCreditsCents, closingBalanceCents, version: { increment: 1 } },
@@ -1114,7 +1116,9 @@ export class PrismaBankingRepository implements IBankingRepository {
     bankTransactionId: string,
   ): Promise<boolean> {
     const existing = await this.findReconciliationByTransactionId(tenantId, bankTransactionId);
-    if (!existing) {return false;}
+    if (!existing) {
+      return false;
+    }
     await this.prisma.reconciledTransaction.delete({ where: { bankTransactionId } });
     return true;
   }
