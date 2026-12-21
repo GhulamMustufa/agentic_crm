@@ -88,7 +88,9 @@ export class StatementProcessor extends WorkerHost {
               typeof progress.rowsSoFar === 'number'
                 ? Math.max(progress.rowsSoFar, maxRowsSoFar)
                 : undefined;
-            if (rowsSoFar !== undefined) maxRowsSoFar = rowsSoFar;
+            if (rowsSoFar !== undefined) {
+              maxRowsSoFar = rowsSoFar;
+            }
             await job.updateProgress(
               rowsSoFar === undefined ? progress : { ...progress, rowsSoFar },
             );
@@ -178,21 +180,34 @@ export class StatementProcessor extends WorkerHost {
     counts?: { rows: number; needOk: number },
   ): Promise<void> {
     const key = `${job.id}:${kind}`;
-    if (!this.emailService || !this.prisma || this.emailedJobs.has(key)) return;
+    if (!this.emailService || !this.prisma || this.emailedJobs.has(key)) {
+      return;
+    }
     this.emailedJobs.add(key);
     try {
-      const user = await (this.prisma as unknown as { user: { findUnique: (a: unknown) => Promise<{ email: string } | null> } }).user.findUnique({
+      const user = await (
+        this.prisma as unknown as {
+          user: { findUnique: (a: unknown) => Promise<{ email: string } | null> };
+        }
+      ).user.findUnique({
         where: { id: userId },
         select: { email: true },
       });
-      if (!user?.email) return;
+      if (!user?.email) {
+        return;
+      }
       if (kind === 'ready') {
-        await this.emailService.sendStatementReadyEmail(user.email, counts ?? { rows: 0, needOk: 0 });
+        await this.emailService.sendStatementReadyEmail(
+          user.email,
+          counts ?? { rows: 0, needOk: 0 },
+        );
       } else {
         await this.emailService.sendStatementFailedEmail(user.email);
       }
     } catch (err) {
-      this.logger.warn(`Statement ${kind} email not sent for job ${job.id}: ${err instanceof Error ? err.message : String(err)}`);
+      this.logger.warn(
+        `Statement ${kind} email not sent for job ${job.id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 }

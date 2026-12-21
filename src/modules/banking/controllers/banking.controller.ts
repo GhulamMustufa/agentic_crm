@@ -17,7 +17,7 @@ import { SkipThrottle } from '@nestjs/throttler';
 import { Queue } from 'bullmq';
 import { Observable } from 'rxjs';
 
-import { AuthorizationError, ConflictError, ValidationError} from '../../../core/errors/app-error';
+import { AuthorizationError, ConflictError, ValidationError } from '../../../core/errors/app-error';
 import { CurrentUser } from '../../../core/security/decorators/auth.decorators';
 import { JwtAuthGuard } from '../../../core/security/guards/jwt-auth.guard';
 import {

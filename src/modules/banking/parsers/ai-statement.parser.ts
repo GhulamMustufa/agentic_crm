@@ -28,7 +28,9 @@ const AiStatementSchema = z.object({
 /** Split statement text into line-boundary chunks so no single AI call
  * carries a whole large statement. Exported for tests. */
 export function splitStatementTextChunks(text: string, maxChars = 12000): string[] {
-  if (text.length <= maxChars) {return [text];}
+  if (text.length <= maxChars) {
+    return [text];
+  }
   const chunks: string[] = [];
   let current = '';
   for (const line of text.split('\n')) {
@@ -39,13 +41,18 @@ export function splitStatementTextChunks(text: string, maxChars = 12000): string
     // A single very long line is hard-split rather than sent whole.
     let rest = line;
     while (rest.length > maxChars) {
-      if (current) { chunks.push(current); current = ''; }
+      if (current) {
+        chunks.push(current);
+        current = '';
+      }
       chunks.push(rest.slice(0, maxChars));
       rest = rest.slice(maxChars);
     }
     current = current ? `${current}\n${rest}` : rest;
   }
-  if (current) {chunks.push(current);}
+  if (current) {
+    chunks.push(current);
+  }
   return chunks;
 }
 
@@ -115,7 +122,9 @@ NOTE: This is part ${i + 1} of ${chunks.length} of the statement. Extract only t
       if (merged.openingBalance === undefined && part.openingBalance !== undefined) {
         merged.openingBalance = part.openingBalance;
       }
-      if (part.closingBalance !== undefined) {merged.closingBalance = part.closingBalance;}
+      if (part.closingBalance !== undefined) {
+        merged.closingBalance = part.closingBalance;
+      }
       if (part.startDate && (!merged.startDate || part.startDate < merged.startDate)) {
         merged.startDate = part.startDate;
       }
@@ -156,7 +165,11 @@ NOTE: This is part ${i + 1} of ${chunks.length} of the statement. Extract only t
       },
     );
 
-    if (data.openingBalance !== undefined && data.closingBalance !== undefined && calculatedBalanceCents !== closingBalanceCents) {
+    if (
+      data.openingBalance !== undefined &&
+      data.closingBalance !== undefined &&
+      calculatedBalanceCents !== closingBalanceCents
+    ) {
       throw new ValidationError(
         `AI Mathematical validation failed: Opening Balance (${openingBalanceCents}) + Net (${totalCreditsCents - totalDebitsCents}) != Closing Balance (${closingBalanceCents})`,
       );

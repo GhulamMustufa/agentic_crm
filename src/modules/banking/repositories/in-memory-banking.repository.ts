@@ -222,7 +222,9 @@ export class InMemoryBankingRepository implements IBankingRepository {
     closingBalanceCents: bigint,
   ): Promise<BankStatementEntity> {
     const stmt = await this.findBankStatementById(tenantId, id);
-    if (!stmt) throw new NotFoundError('Bank Statement', id);
+    if (!stmt) {
+      throw new NotFoundError('Bank Statement', id);
+    }
     stmt.totalDebitsCents = totalDebitsCents;
     stmt.totalCreditsCents = totalCreditsCents;
     stmt.closingBalanceCents = closingBalanceCents;
@@ -714,7 +716,9 @@ export class InMemoryBankingRepository implements IBankingRepository {
     bankTransactionId: string,
   ): Promise<boolean> {
     const r = this.reconciliations.get(bankTransactionId);
-    if (!r || r.tenantId !== tenantId) {return false;}
+    if (!r || r.tenantId !== tenantId) {
+      return false;
+    }
     this.reconciliations.delete(bankTransactionId);
     return true;
   }

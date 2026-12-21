@@ -133,7 +133,9 @@ export class MemoryStorageService implements IObjectStorage {
 
   async getObjectSize(key: string): Promise<number | null> {
     const item = this.store.get(key);
-    if (item) return item.data.length;
+    if (item) {
+      return item.data.length;
+    }
     try {
       const diskPath = this.getDiskPath(key);
       return fs.existsSync(diskPath) ? fs.statSync(diskPath).size : null;
