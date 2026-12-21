@@ -32,6 +32,7 @@ import {
 import { formatCurrency } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import { apiClient } from '@/lib/api-client';
+import { emptyReportMessage, reportHasMoney, sortPeriodsLatestFirst } from '@/lib/report-period';
 
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -96,15 +97,31 @@ export default function ReportsPage() {
 
   const reportCurrency = pnl?.baseCurrency || balanceSheet?.baseCurrency || tenantCurrency || 'MYR';
 
-  const hasData =
-    (pnl?.revenues && pnl.revenues.length > 0) ||
-    (pnl?.expenses && pnl.expenses.length > 0) ||
-    (balanceSheet?.assets && balanceSheet.assets.length > 0) ||
-    (trialBalance?.rows || trialBalance?.items || []).length > 0;
+  const sortedPeriods = sortPeriodsLatestFirst(periods);
+  const selectedPeriod = periods.find((p) => p.id === selectedPeriodId);
+  const showingPeriodName = selectedPeriod?.periodName || pnl?.periodName;
+  const hasData = reportHasMoney({
+    revenues: pnl?.revenues,
+    expenses: pnl?.expenses,
+    assets: balanceSheet?.assets,
+    liabilities: balanceSheet?.liabilities,
+    equity: balanceSheet?.equity,
+    rows: (trialBalance?.rows || trialBalance?.items || []).map((row) => ({
+      debitCents:
+        (row as { debitCents?: string | number; debitBalanceCents?: string | number }).debitCents ??
+        (row as { debitBalanceCents?: string | number }).debitBalanceCents ??
+        0,
+      creditCents:
+        (row as { creditCents?: string | number; creditBalanceCents?: string | number })
+          .creditCents ??
+        (row as { creditBalanceCents?: string | number }).creditBalanceCents ??
+        0,
+    })),
+  });
+  const emptyMessage = emptyReportMessage(selectedPeriod?.periodName);
 
   const handleExportCsv = () => {
-    const selectedPeriod = periods.find((p) => p.id === selectedPeriodId);
-    const periodLabel = selectedPeriod ? selectedPeriod.periodName : 'All_Periods';
+    const periodLabel = showingPeriodName || 'Latest_month_with_money';
     const cleanPeriod = periodLabel.toLowerCase().replace(/[^a-z0-9]/g, '_');
 
     const escapeCsv = (val: string | number | null | undefined): string => {
@@ -259,7 +276,14 @@ export default function ReportsPage() {
             </Badge>
           </div>
           <p className="text-muted-foreground text-sm mt-1">
-            Real-time financial statements generated directly from your double-entry your books.
+            Your profit, from the rows you approved.
+            {showingPeriodName ? (
+              <>
+                {' '}
+                Showing: <strong className="text-foreground">{showingPeriodName}</strong>
+                {!selectedPeriodId ? ' (latest month with money)' : ''}
+              </>
+            ) : null}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
@@ -270,8 +294,8 @@ export default function ReportsPage() {
               onChange={(e) => setSelectedPeriodId(e.target.value)}
               className="bg-transparent border-0 focus:outline-none cursor-pointer font-medium text-xs"
             >
-              <option value="">Current Calendar Month</option>
-              {periods.map((p) => (
+              <option value="">Latest month with money</option>
+              {sortedPeriods.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.periodName}
                 </option>
@@ -373,10 +397,7 @@ export default function ReportsPage() {
               </div>
             </>
           ) : (
-            <p className="text-muted-foreground">
-              Operating with zero posted transactions. Books are balanced at $0.00. Upload bank
-              statements or create invoices to view your live financial statements.
-            </p>
+            <p className="text-muted-foreground">{emptyMessage.body}</p>
           )}
         </CardContent>
       </Card>
@@ -385,9 +406,7 @@ export default function ReportsPage() {
         <Card>
           <CardContent className="flex items-center justify-center py-16 text-muted-foreground gap-2">
             <Loader2 className="w-5 h-5 animate-spin text-primary" />
-            <span className="text-sm">
-              Calculating financial statements from your your books...
-            </span>
+            <span className="text-sm">Working out your profit...</span>
           </CardContent>
         </Card>
       ) : !hasData ? (
@@ -396,12 +415,15 @@ export default function ReportsPage() {
             <div className="w-12 h-12 rounded-2xl bg-muted flex items-center justify-center mb-3">
               <FileText className="w-6 h-6 text-muted-foreground" />
             </div>
-            <h3 className="font-semibold text-lg">No Financial Transactions Recorded Yet</h3>
-            <p className="text-sm text-muted-foreground max-w-md mt-1 mb-4">
-              Your business has no posted records for this period. Reconcile bank statements
-              or issue customer invoices to populate real-time P&L, What you own and owe (balance sheet), and For your accountant: trial balance
-              reports.
-            </p>
+            <h3 className="font-semibold text-lg">{emptyMessage.title}</h3>
+            <p className="text-sm text-muted-foreground max-w-md mt-1 mb-4">{emptyMessage.body}</p>
+            {selectedPeriodId ? (
+              <Button onClick={() => setSelectedPeriodId('')}>Show latest month with money</Button>
+            ) : (
+              <Button asChild>
+                <a href="/banking">Upload a bank statement</a>
+              </Button>
+            )}
           </CardContent>
         </Card>
       ) : (

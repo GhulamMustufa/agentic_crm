@@ -136,6 +136,10 @@ export class LedgerService {
         created.push(item);
       }
     }
+    // A fresh workspace also needs months to record into and to pick in
+    // reports. Without them, approving a statement row cannot post and
+    // the profit report shows zero with an empty month list.
+    await this.createFiscalYearAndPeriods(tenantId, new Date().getFullYear());
     return created;
   }
 
@@ -279,8 +283,55 @@ export class LedgerService {
     return this.ledgerRepo.listPeriods(tenantId, fiscalYearId);
   }
 
+  /**
+   * Period covering a date. If the workspace has no fiscal year for that
+   * date yet (fresh setup, or a statement from another year), create that
+   * year's 12 open months first. An existing CLOSED/LOCKED period is
+   * returned as-is, so period locking still blocks posting.
+   */
   async getPeriodByDate(tenantId: string, date: string): Promise<AccountingPeriodEntity | null> {
+    const existing = await this.ledgerRepo.findPeriodByDate(tenantId, date);
+    if (existing) {
+      return existing;
+    }
+    const year = Number(date.slice(0, 4));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isInteger(year)) {
+      return null;
+    }
+    try {
+      await this.createFiscalYearAndPeriods(tenantId, year);
+    } catch {
+      // A parallel request may have created the year first; re-read below.
+    }
     return this.ledgerRepo.findPeriodByDate(tenantId, date);
+  }
+
+  /**
+   * Which month a report shows when the user did not pick one: the
+   * current month if it has recorded money, otherwise the latest month
+   * that has recorded money, otherwise the current month (zero report).
+   * This stops a December visit hiding November statement rows.
+   */
+  private async resolveReportPeriod(
+    tenantId: string,
+    periodId?: string,
+  ): Promise<AccountingPeriodEntity | null> {
+    if (periodId) {
+      return this.ledgerRepo.findPeriodById(tenantId, periodId);
+    }
+    const periods = (await this.ledgerRepo.listPeriods(tenantId)).sort((a, b) =>
+      b.startDate.localeCompare(a.startDate),
+    );
+    const today = new Date().toISOString().slice(0, 10);
+    const current = periods.find((p) => today >= p.startDate && today <= p.endDate) ?? null;
+    const ordered = current ? [current, ...periods.filter((p) => p.id !== current.id)] : periods;
+    for (const period of ordered) {
+      const balances = await this.ledgerRepo.listBalancesForPeriod(tenantId, period.id);
+      if (balances.some((b) => b.totalDebitCents !== 0n || b.totalCreditCents !== 0n)) {
+        return period;
+      }
+    }
+    return current;
   }
 
   async closeAccountingPeriod(
@@ -344,7 +395,7 @@ export class LedgerService {
     const dto = parseResult.data;
 
     // 1. Validate accounting period
-    const period = await this.ledgerRepo.findPeriodByDate(tenantId, dto.entryDate);
+    const period = await this.getPeriodByDate(tenantId, dto.entryDate);
     if (!period) {
       throw new NotFoundError(
         'Accounting Period',
@@ -458,7 +509,7 @@ export class LedgerService {
     }
 
     const reversalDate = dto.reversalDate || (new Date().toISOString().split('T')[0] ?? '');
-    const period = await this.ledgerRepo.findPeriodByDate(tenantId, reversalDate);
+    const period = await this.getPeriodByDate(tenantId, reversalDate);
     if (!period || period.status !== 'OPEN') {
       throw new UnprocessableEntityError('No open accounting period available for reversal date');
     }
@@ -581,29 +632,12 @@ export class LedgerService {
    * Invariant: Total Debits must equal Total Credits.
    */
   async getTrialBalance(tenantId: string, periodId?: string): Promise<TrialBalanceReport> {
-    let targetPeriodId = periodId;
-    if (!targetPeriodId) {
-      const today = new Date().toISOString().split('T')[0]!;
-      const currentPeriod = await this.ledgerRepo.findPeriodByDate(tenantId, today);
-      targetPeriodId = currentPeriod?.id;
-    }
-
-    if (!targetPeriodId) {
+    const period = await this.resolveReportPeriod(tenantId, periodId);
+    const targetPeriodId = period?.id;
+    if (!targetPeriodId || !period) {
       return {
         tenantId,
-        periodId: '',
-        items: [],
-        totalDebitCents: 0n,
-        totalCreditCents: 0n,
-        isBalanced: true,
-      };
-    }
-
-    const period = await this.ledgerRepo.findPeriodById(tenantId, targetPeriodId);
-    if (!period) {
-      return {
-        tenantId,
-        periodId: targetPeriodId,
+        periodId: periodId ?? '',
         items: [],
         totalDebitCents: 0n,
         totalCreditCents: 0n,
@@ -662,6 +696,7 @@ export class LedgerService {
     return {
       tenantId,
       periodId: targetPeriodId,
+      periodName: period.periodName,
       baseCurrency,
       items,
       totalDebitCents: totalDebitSum,
@@ -675,17 +710,12 @@ export class LedgerService {
    * Net Income = Total Revenues - Total Expenses.
    */
   async getProfitAndLoss(tenantId: string, periodId?: string): Promise<ProfitAndLossReport> {
-    let targetPeriodId = periodId;
-    if (!targetPeriodId) {
-      const today = new Date().toISOString().split('T')[0]!;
-      const currentPeriod = await this.ledgerRepo.findPeriodByDate(tenantId, today);
-      targetPeriodId = currentPeriod?.id;
-    }
-
-    if (!targetPeriodId) {
+    const period = await this.resolveReportPeriod(tenantId, periodId);
+    const targetPeriodId = period?.id;
+    if (!targetPeriodId || !period) {
       return {
         tenantId,
-        periodId: '',
+        periodId: periodId ?? '',
         revenues: [],
         expenses: [],
         totalRevenueCents: 0n,
@@ -732,6 +762,7 @@ export class LedgerService {
     return {
       tenantId,
       periodId: targetPeriodId,
+      periodName: period.periodName,
       baseCurrency,
       revenues,
       expenses,
@@ -746,17 +777,12 @@ export class LedgerService {
    * Invariant: Assets === Liabilities + Equity + Net Income.
    */
   async getBalanceSheet(tenantId: string, asOfPeriodId?: string): Promise<BalanceSheetReport> {
-    let targetPeriodId = asOfPeriodId;
-    if (!targetPeriodId) {
-      const today = new Date().toISOString().split('T')[0]!;
-      const currentPeriod = await this.ledgerRepo.findPeriodByDate(tenantId, today);
-      targetPeriodId = currentPeriod?.id;
-    }
-
-    if (!targetPeriodId) {
+    const period = await this.resolveReportPeriod(tenantId, asOfPeriodId);
+    const targetPeriodId = period?.id;
+    if (!targetPeriodId || !period) {
       return {
         tenantId,
-        asOfPeriodId: '',
+        asOfPeriodId: asOfPeriodId ?? '',
         assets: [],
         liabilities: [],
         equity: [],
@@ -823,6 +849,7 @@ export class LedgerService {
     return {
       tenantId,
       asOfPeriodId: targetPeriodId,
+      periodName: period.periodName,
       baseCurrency,
       assets,
       liabilities,
