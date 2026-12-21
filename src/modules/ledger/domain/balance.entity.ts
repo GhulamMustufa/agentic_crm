@@ -24,6 +24,7 @@ export interface TrialBalanceItem {
 export interface TrialBalanceReport {
   tenantId: string;
   periodId: string;
+  periodName?: string;
   baseCurrency?: string;
   items: TrialBalanceItem[];
   totalDebitCents: bigint;
@@ -41,6 +42,7 @@ export interface StatementLineItem {
 export interface ProfitAndLossReport {
   tenantId: string;
   periodId: string;
+  periodName?: string;
   baseCurrency?: string;
   revenues: StatementLineItem[];
   expenses: StatementLineItem[];
@@ -52,6 +54,7 @@ export interface ProfitAndLossReport {
 export interface BalanceSheetReport {
   tenantId: string;
   asOfPeriodId: string;
+  periodName?: string;
   baseCurrency?: string;
   assets: StatementLineItem[];
   liabilities: StatementLineItem[];

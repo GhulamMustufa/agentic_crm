@@ -136,6 +136,8 @@ export interface StatementLineItem {
 }
 
 export interface ProfitAndLossData {
+  periodId?: string;
+  periodName?: string;
   baseCurrency?: string;
   revenues: StatementLineItem[];
   expenses: StatementLineItem[];
@@ -145,6 +147,7 @@ export interface ProfitAndLossData {
 }
 
 export interface BalanceSheetData {
+  periodName?: string;
   baseCurrency?: string;
   assets: StatementLineItem[];
   liabilities: StatementLineItem[];
@@ -164,6 +167,7 @@ export interface TrialBalanceRow {
 }
 
 export interface TrialBalanceData {
+  periodName?: string;
   rows?: TrialBalanceRow[];
   items?: TrialBalanceRow[];
   totalDebitCents: string | number;
@@ -501,12 +505,20 @@ export function useDashboardOverviewQuery() {
 export function usePeriodsQuery() {
   const tenantId = getActiveTenantId();
 
-  return useQuery<Array<{ id: string; periodName: string }>>({
+  return useQuery<
+    Array<{ id: string; periodName: string; startDate?: string; endDate?: string; status?: string }>
+  >({
     queryKey: queryKeys.periods(tenantId),
     queryFn: async () => {
-      const res = await apiClient.get<{ data: Array<{ id: string; periodName: string }> }>(
-        '/ledger/periods',
-      );
+      const res = await apiClient.get<{
+        data: Array<{
+          id: string;
+          periodName: string;
+          startDate?: string;
+          endDate?: string;
+          status?: string;
+        }>;
+      }>('/ledger/periods');
       return res.data || [];
     },
     staleTime: 10 * 60 * 1000,
