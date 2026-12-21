@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 import { authStorage } from './auth-storage';
+import { isRetryableRequest, isWakeStatus, WAKE_MESSAGE, withWakeRetry } from './wake-retry';
 
 // Localhost fallback is for local development only. In production a missing
 // NEXT_PUBLIC_API_URL must surface as a clear config error, never silently
@@ -136,16 +137,44 @@ export const apiClient = {
       },
     };
 
+    // Server may be waking from sleep. Safe requests (reads, login) retry
+    // for up to ~60s with a plain "Starting up" note; writes never retry.
+    const method = (config.method || 'GET').toUpperCase();
+    const retryable = isRetryableRequest(method, endpoint);
+    let waitingToastShown = false;
+
     let response: Response;
     try {
-      response = await fetch(url, config);
+      response = await withWakeRetry(
+        () => {
+          if (!retryable) return fetch(url, config);
+          const timeout = AbortSignal.timeout(25_000);
+          const signal = config.signal
+            ? AbortSignal.any([config.signal, timeout])
+            : timeout;
+          return fetch(url, { ...config, signal });
+        },
+        {
+          retryable,
+          onWaiting: () => {
+            if (!options.silent && !waitingToastShown) {
+              waitingToastShown = true;
+              toast.loading(WAKE_MESSAGE, { id: 'server-waking' });
+            }
+          },
+        },
+      );
     } catch (netErr) {
-      const msg = 'Unable to connect to backend server. Please check server availability.';
+      if (waitingToastShown) toast.dismiss('server-waking');
+      // User cancelled: pass through without an error toast.
+      if (config.signal?.aborted) throw netErr;
+      const msg = 'Could not reach the server. Please try again in a minute.';
       if (!options.silent) {
         toast.error(msg);
       }
       throw new ApiError(msg, 0, netErr);
     }
+    if (waitingToastShown) toast.dismiss('server-waking');
 
     if (!response.ok) {
       if (response.status === 401 && typeof window !== 'undefined') {
@@ -209,7 +238,9 @@ export const apiClient = {
         errorData = null;
       }
 
-      const message = extractReadableError(errorData, response.status, response.statusText);
+      const message = isWakeStatus(response.status)
+        ? 'Server is starting up but took too long. Please try again in a minute.'
+        : extractReadableError(errorData, response.status, response.statusText);
 
       if (response.status !== 401 && !options.silent) {
         toast.error(message);
