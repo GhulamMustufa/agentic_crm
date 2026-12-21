@@ -2145,6 +2145,115 @@ export class BankProcessingService {
    * single-row review stays available. Statements with no reported
    * balances (both zero, e.g. plain CSV) have no proof to check.
    */
+
+  /** Categories that must never be bulk-approved from a suggestion. */
+  private isDangerBulkCategory(name?: string, code?: string): boolean {
+    if (code === '3010' || code === '3999') return true;
+    const n = (name || '').trim();
+    if (!n) return true;
+    return /retained earnings|owner'?s? equity|common stock|opening balance|suspense|uncategor|general expense|general operating expense/i.test(
+      n,
+    );
+  }
+
+  /**
+   * Safe 1-tap bulk bar: suggested category must be normal and every row
+   * at least 90% sure (lowest row, not average). If the user explicitly
+   * picked the category (or Personal 3020), confidence no longer blocks,
+   * but Retained Earnings / owner equity can never be bulk-posted.
+   * Rows stay separate book entries; only the user decision is merged.
+   */
+  private async assertSafeBulkApprove(
+    tenantId: string,
+    exceptionIds: string[],
+    opts: { accountId?: string; accountCode?: string; categoryChosenByUser?: boolean },
+  ): Promise<{ id: string; accountCode: string; name: string } | null> {
+    const accounts = await this.ledgerService.listAccounts(tenantId);
+    const byId = new Map(accounts.map((a) => [a.id, a]));
+    const target = opts.accountId
+      ? byId.get(opts.accountId)
+      : opts.accountCode
+        ? accounts.find((a) => a.accountCode === opts.accountCode)
+        : undefined;
+
+    if (opts.categoryChosenByUser) {
+      if (!target) {
+        throw new ValidationError(
+          'Pick a category for this group first. Nothing was recorded.',
+        );
+      }
+      if (this.isDangerBulkCategory(target.name, target.accountCode)) {
+        throw new ValidationError(
+          'That category cannot be used for group approve. Pick a real income or expense category, or Personal. Nothing was recorded.',
+        );
+      }
+    }
+
+    const unsafeTypes = new Set([
+      'DUPLICATE',
+      'DUPLICATE_TRANSACTION',
+      'DUPLICATE_STATEMENT',
+      'OUT_OF_BALANCE_TRANSACTION',
+      'INVOICE_TOTAL_MISMATCH',
+      'UNASSIGNED_STATEMENT',
+      'AI_FAILURE',
+      'AI_TIMEOUT',
+    ]);
+    let direction: string | null = null;
+    let currency: string | null = null;
+    for (const id of exceptionIds) {
+      const exc = await this.bankingRepo.findExceptionItemById(tenantId, id);
+      if (!exc || exc.status !== 'OPEN') continue;
+      if (unsafeTypes.has(exc.exceptionType)) {
+        throw new ValidationError(
+          'Some rows in this group must be checked one by one (possible duplicate or totals problem). Nothing was recorded.',
+        );
+      }
+      if (opts.categoryChosenByUser) continue;
+      const proposed = exc.proposedResolution as Record<string, unknown> | undefined;
+      const signed = String(proposed?.signedAmountCents || '0');
+      const dir = signed.startsWith('-') ? 'OUTFLOW' : 'INFLOW';
+      const cur = String(proposed?.currency || '');
+      if (direction && direction !== dir) {
+        throw new ValidationError(
+          'This group mixes money in and money out, so group approve is blocked. Nothing was recorded.',
+        );
+      }
+      if (currency && cur && currency !== cur) {
+        throw new ValidationError(
+          'This group mixes currencies, so group approve is blocked. Nothing was recorded.',
+        );
+      }
+      direction = dir;
+      currency = cur || currency;
+      const suggestedId =
+        dir === 'OUTFLOW'
+          ? proposed?.suggestedDebitAccountId
+          : proposed?.suggestedCreditAccountId;
+      const suggested = suggestedId ? byId.get(String(suggestedId)) : undefined;
+      if (!suggested || this.isDangerBulkCategory(suggested.name, suggested.accountCode)) {
+        throw new ValidationError(
+          'Suggested category is not safe for group approve. Pick a real category first. Nothing was recorded.',
+        );
+      }
+      if (target && target.id !== suggested.id) {
+        throw new ValidationError(
+          'Category does not match the suggestion. Pick the category for this group first. Nothing was recorded.',
+        );
+      }
+      const confMatch = exc.reason.match(/Confidence:\s*(\d+)%/i);
+      const confidence = confMatch ? Number(confMatch[1]) / 100 : 0;
+      if (confidence < 0.9) {
+        throw new ValidationError(
+          'Not sure enough for group approve (needs 90%+ on every row). Pick a category for this group first. Nothing was recorded.',
+        );
+      }
+    }
+    return target
+      ? { id: target.id, accountCode: target.accountCode, name: target.name }
+      : null;
+  }
+
   private async assertBalanceProofForBulkApprove(
     tenantId: string,
     exceptionIds: string[],
@@ -2205,6 +2314,10 @@ export class BankProcessingService {
     }
     const dto = parseResult.data;
     if (dto.status === 'RESOLVED') {
+      await this.assertSafeBulkApprove(tenantId, dto.exceptionIds, {
+        accountCode: dto.accountCode,
+        categoryChosenByUser: dto.categoryChosenByUser,
+      });
       await this.assertBalanceProofForBulkApprove(tenantId, dto.exceptionIds);
     }
     const results: Array<{ id: string; success: boolean; error?: string }> = [];
@@ -2216,6 +2329,7 @@ export class BankProcessingService {
         await this.resolveException(tenantId, userId, exceptionId, {
           status: dto.status,
           resolutionNotes: dto.resolutionNotes,
+          accountCode: dto.categoryChosenByUser ? dto.accountCode : undefined,
         });
         results.push({ id: exceptionId, success: true });
         resolvedCount++;
@@ -2246,6 +2360,9 @@ export class BankProcessingService {
       suggestedAccountCode?: string;
       suggestedAccountId?: string;
       averageConfidence: number;
+      minConfidence: number;
+      bulkSafe: boolean;
+      bulkBlockReason?: string;
       exceptionIds: string[];
     }>
   > {
@@ -2253,31 +2370,38 @@ export class BankProcessingService {
       status: 'OPEN',
       limit: 3000,
     });
-
-    if (openExceptions.length === 0) {
-      return [];
-    }
+    if (openExceptions.length === 0) return [];
 
     const accounts = await this.ledgerService.listAccounts(tenantId);
     const accountMap = new Map(accounts.map((a) => [a.id, a]));
+    const unsafeTypes = new Set([
+      'DUPLICATE',
+      'DUPLICATE_TRANSACTION',
+      'DUPLICATE_STATEMENT',
+      'OUT_OF_BALANCE_TRANSACTION',
+      'INVOICE_TOTAL_MISMATCH',
+      'UNASSIGNED_STATEMENT',
+      'AI_FAILURE',
+      'AI_TIMEOUT',
+    ]);
 
-    const clusterMap = new Map<
-      string,
-      {
-        payee: string;
-        count: number;
-        totalAmountCents: bigint;
-        currency: string;
-        direction: 'INFLOW' | 'OUTFLOW';
-        suggestedAccountId?: string;
-        suggestedAccountCode?: string;
-        suggestedCategory?: string;
-        confidenceSum: number;
-        exceptionIds: string[];
-      }
-    >();
+    type ClusterAcc = {
+      payee: string;
+      count: number;
+      totalAmountCents: bigint;
+      currency: string;
+      direction: 'INFLOW' | 'OUTFLOW';
+      suggestedAccountId?: string;
+      suggestedAccountCode?: string;
+      suggestedCategory?: string;
+      confidenceSum: number;
+      minConfidence: number;
+      exceptionIds: string[];
+    };
+    const clusterMap = new Map<string, ClusterAcc>();
 
     for (const exc of openExceptions) {
+      if (unsafeTypes.has(exc.exceptionType)) continue;
       let rawText = '';
       if (Array.isArray(exc.evidence)) {
         for (const ev of exc.evidence) {
@@ -2291,70 +2415,82 @@ export class BankProcessingService {
           }
         }
       }
-
       const payee = cleanBankPayee(rawText || exc.reason);
       const proposed = exc.proposedResolution as Record<string, unknown> | undefined;
-      const amountStr = String(proposed?.amountCents || '0');
-      const amountCents = BigInt(amountStr.replace(/\D/g, '') || '0');
+      const amountCents = BigInt(String(proposed?.amountCents || '0').replace(/\D/g, '') || '0');
       const currency = String(proposed?.currency || 'USD');
-      const signedAmount = String(proposed?.signedAmountCents || '0');
-      const direction: 'INFLOW' | 'OUTFLOW' = signedAmount.startsWith('-') ? 'OUTFLOW' : 'INFLOW';
-
-      const debitAccId = proposed?.suggestedDebitAccountId
-        ? String(proposed.suggestedDebitAccountId)
-        : undefined;
-      const creditAccId = proposed?.suggestedCreditAccountId
-        ? String(proposed.suggestedCreditAccountId)
-        : undefined;
-      const targetAccountId = direction === 'OUTFLOW' ? debitAccId : creditAccId;
-      const targetAccount = targetAccountId ? accountMap.get(targetAccountId) : undefined;
-
+      const direction: 'INFLOW' | 'OUTFLOW' = String(
+        proposed?.signedAmountCents || '0',
+      ).startsWith('-')
+        ? 'OUTFLOW'
+        : 'INFLOW';
+      const targetAccountId = (
+        direction === 'OUTFLOW'
+          ? proposed?.suggestedDebitAccountId
+          : proposed?.suggestedCreditAccountId
+      ) as string | undefined;
+      const targetAccount = targetAccountId ? accountMap.get(String(targetAccountId)) : undefined;
       const confMatch = exc.reason.match(/Confidence:\s*(\d+)%/i);
-      const confidence = confMatch ? Number(confMatch[1]) / 100 : 0.75;
+      // Unknown confidence is 0, never invented: it blocks 1-tap bulk.
+      const confidence = confMatch ? Number(confMatch[1]) / 100 : 0;
 
-      const existing = clusterMap.get(payee);
+      // Never mix money in/out, currencies, or categories in one group.
+      const key = [
+        payee.toLowerCase(),
+        direction,
+        currency,
+        targetAccount?.id || 'no-category',
+      ].join('|');
+      const existing = clusterMap.get(key);
       if (existing) {
         existing.count++;
         existing.totalAmountCents += amountCents;
         existing.confidenceSum += confidence;
+        existing.minConfidence = Math.min(existing.minConfidence, confidence);
         existing.exceptionIds.push(exc.id);
-        if (!existing.suggestedAccountId && targetAccountId) {
-          existing.suggestedAccountId = targetAccountId;
-          existing.suggestedAccountCode = targetAccount?.accountCode;
-          existing.suggestedCategory = targetAccount?.name;
-        }
       } else {
-        clusterMap.set(payee, {
+        clusterMap.set(key, {
           payee,
           count: 1,
           totalAmountCents: amountCents,
           currency,
           direction,
-          suggestedAccountId: targetAccountId,
+          suggestedAccountId: targetAccount?.id,
           suggestedAccountCode: targetAccount?.accountCode,
-          suggestedCategory: targetAccount?.name || 'General Expense',
+          suggestedCategory: targetAccount?.name,
           confidenceSum: confidence,
+          minConfidence: confidence,
           exceptionIds: [exc.id],
         });
       }
     }
 
-    const clusters = Array.from(clusterMap.values())
-      .map((c) => ({
-        payee: c.payee,
-        count: c.count,
-        totalAmountCents: c.totalAmountCents.toString(),
-        currency: c.currency,
-        direction: c.direction,
-        suggestedCategory: c.suggestedCategory || 'General Operating Expense',
-        suggestedAccountCode: c.suggestedAccountCode || '5010',
-        suggestedAccountId: c.suggestedAccountId,
-        averageConfidence: Math.round((c.confidenceSum / c.count) * 100) / 100,
-        exceptionIds: c.exceptionIds,
-      }))
-      .sort((a, b) => b.count - a.count);
-
-    return clusters.slice(0, 15);
+    return Array.from(clusterMap.values())
+      .map((c) => {
+        const danger = this.isDangerBulkCategory(c.suggestedCategory, c.suggestedAccountCode);
+        const bulkSafe = !danger && c.minConfidence >= 0.9;
+        return {
+          payee: c.payee,
+          count: c.count,
+          totalAmountCents: c.totalAmountCents.toString(),
+          currency: c.currency,
+          direction: c.direction,
+          suggestedCategory: c.suggestedCategory || 'No category yet',
+          suggestedAccountCode: c.suggestedAccountCode,
+          suggestedAccountId: c.suggestedAccountId,
+          averageConfidence: Math.round((c.confidenceSum / c.count) * 100) / 100,
+          minConfidence: Math.round(c.minConfidence * 100) / 100,
+          bulkSafe,
+          bulkBlockReason: bulkSafe
+            ? undefined
+            : danger
+              ? 'Suggested category is not safe for group approve. Pick a real category first.'
+              : 'Not sure enough for group approve (needs 90%+ on every row). Pick a category first.',
+          exceptionIds: c.exceptionIds,
+        };
+      })
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 15);
   }
 
   async resolveExceptionCluster(
@@ -2367,6 +2503,7 @@ export class BankProcessingService {
     payee: string;
     action: string;
     ruleRemembered: boolean;
+    resolvedExceptionIds: string[];
   }> {
     const parseResult = resolveExceptionClusterSchema.safeParse(rawDto);
     if (!parseResult.success) {
@@ -2387,12 +2524,19 @@ export class BankProcessingService {
       targetExceptionIds = match ? match.exceptionIds : [];
     }
 
+    let targetAccount: { id: string; accountCode: string; name: string } | null = null;
     if (dto.action === 'APPROVE') {
+      targetAccount = await this.assertSafeBulkApprove(tenantId, targetExceptionIds, {
+        accountId: dto.accountId,
+        accountCode: dto.accountCode,
+        categoryChosenByUser: dto.categoryChosenByUser,
+      });
       await this.assertBalanceProofForBulkApprove(tenantId, targetExceptionIds);
     }
 
     let resolvedCount = 0;
     let failedCount = 0;
+    const resolvedExceptionIds: string[] = [];
 
     const CHUNK_SIZE = 25;
     for (let i = 0; i < targetExceptionIds.length; i += CHUNK_SIZE) {
@@ -2400,7 +2544,7 @@ export class BankProcessingService {
       await Promise.all(
         chunk.map(async (excId) => {
           try {
-            if (dto.accountId && dto.action === 'APPROVE') {
+            if (targetAccount && dto.action === 'APPROVE') {
               const exc = await this.bankingRepo.findExceptionItemById(tenantId, excId);
               if (exc && exc.entityType === 'PROPOSAL' && exc.entityId) {
                 const prop = await this.bankingRepo.findProposalById(tenantId, exc.entityId);
@@ -2408,9 +2552,9 @@ export class BankProcessingService {
                   const direction = prop.debitAccountId ? 'OUTFLOW' : 'INFLOW';
                   await this.bankingRepo.updateProposalStatus(tenantId, prop.id, 'PROPOSED', {
                     modifications: {
-                      debitAccountId: direction === 'OUTFLOW' ? dto.accountId : prop.debitAccountId,
+                      debitAccountId: direction === 'OUTFLOW' ? targetAccount.id : prop.debitAccountId,
                       creditAccountId:
-                        direction === 'INFLOW' ? dto.accountId : prop.creditAccountId,
+                        direction === 'INFLOW' ? targetAccount.id : prop.creditAccountId,
                     },
                   });
                 }
@@ -2420,8 +2564,13 @@ export class BankProcessingService {
             await this.resolveException(tenantId, userId, excId, {
               status: dto.action === 'REJECT' ? 'DISMISSED' : 'RESOLVED',
               resolutionNotes: `Cluster resolved for payee "${dto.payee}".`,
+              accountCode:
+                dto.action === 'APPROVE' && dto.categoryChosenByUser
+                  ? targetAccount?.accountCode
+                  : undefined,
             });
             resolvedCount++;
+            resolvedExceptionIds.push(excId);
           } catch {
             failedCount++;
           }
@@ -2430,7 +2579,7 @@ export class BankProcessingService {
     }
 
     let ruleRemembered = false;
-    if (dto.rememberRule && dto.accountId && dto.action === 'APPROVE') {
+    if (dto.rememberRule && targetAccount && dto.action === 'APPROVE') {
       try {
         const normalizedName = dto.payee.toUpperCase().trim();
         const existingCp = await this.counterpartyRepo.findByNormalizedName(
@@ -2439,7 +2588,7 @@ export class BankProcessingService {
         );
         if (existingCp) {
           await this.counterpartyRepo.update(tenantId, existingCp.id, {
-            defaultAccountId: dto.accountId,
+            defaultAccountId: targetAccount.id,
           });
         } else {
           await this.counterpartyRepo.create({
@@ -2447,7 +2596,7 @@ export class BankProcessingService {
             type: 'VENDOR',
             legalName: dto.payee,
             normalizedName,
-            defaultAccountId: dto.accountId,
+            defaultAccountId: targetAccount.id,
             paymentTermsDays: 30,
           });
         }
@@ -2463,6 +2612,7 @@ export class BankProcessingService {
       payee: dto.payee,
       action: dto.action,
       ruleRemembered,
+      resolvedExceptionIds,
     };
   }
 

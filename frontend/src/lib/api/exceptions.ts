@@ -423,12 +423,15 @@ export async function batchResolveExceptions(
   ids: string[],
   action: 'APPROVE' | 'REJECT',
   notes?: string,
+  opts?: { accountCode?: string; categoryChosenByUser?: boolean },
 ) {
   // Never fake success: if the server fails, the caller must show an error.
   return await apiClient.post('/banking/exceptions/batch-resolve', {
     exceptionIds: ids,
     status: action === 'REJECT' ? 'DISMISSED' : 'RESOLVED',
     resolutionNotes: notes || `Batch resolution (${action}) by supervisor.`,
+    accountCode: opts?.accountCode,
+    categoryChosenByUser: opts?.categoryChosenByUser ?? false,
   });
 }
 
@@ -442,6 +445,9 @@ export interface ExceptionCluster {
   suggestedAccountCode?: string;
   suggestedAccountId?: string;
   averageConfidence: number;
+  minConfidence?: number;
+  bulkSafe?: boolean;
+  bulkBlockReason?: string;
   exceptionIds: string[];
 }
 
@@ -462,9 +468,20 @@ export async function resolveExceptionCluster(params: {
   action: 'APPROVE' | 'REJECT';
   rememberRule?: boolean;
   exceptionIds?: string[];
-}): Promise<{ resolvedCount: number; failedCount: number; payee: string }> {
+  categoryChosenByUser?: boolean;
+}): Promise<{
+  resolvedCount: number;
+  failedCount: number;
+  payee: string;
+  resolvedExceptionIds?: string[];
+}> {
   const res = await apiClient.post<{
-    data: { resolvedCount: number; failedCount: number; payee: string };
+    data: {
+      resolvedCount: number;
+      failedCount: number;
+      payee: string;
+      resolvedExceptionIds?: string[];
+    };
   }>('/banking/exceptions/resolve-cluster', params);
   return res.data;
 }

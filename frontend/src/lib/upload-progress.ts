@@ -131,6 +131,7 @@ export interface GroupableException {
   currency: string;
   direction: 'INFLOW' | 'OUTFLOW';
   type: string;
+  confidenceScore?: number;
 }
 
 export interface ExceptionGroup {
@@ -144,6 +145,8 @@ export interface ExceptionGroup {
   /** Sum of amounts already sent by the server, for display only. */
   totalAmount: number;
   exceptionIds: string[];
+  /** Lowest confidence in group (0-100); unknown counts as 0. */
+  minConfidence: number;
 }
 
 /**
@@ -162,6 +165,7 @@ export function groupExceptionsForApproval(items: GroupableException[]): Excepti
       group.count += 1;
       group.totalAmount += item.amount;
       group.exceptionIds.push(item.id);
+      group.minConfidence = Math.min(group.minConfidence, item.confidenceScore ?? 0);
     } else {
       map.set(key, {
         key,
@@ -173,6 +177,7 @@ export function groupExceptionsForApproval(items: GroupableException[]): Excepti
         count: 1,
         totalAmount: item.amount,
         exceptionIds: [item.id],
+        minConfidence: item.confidenceScore ?? 0,
       });
     }
   }
