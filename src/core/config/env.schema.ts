@@ -46,6 +46,8 @@ export const envSchema = z.object({
   ANTHROPIC_API_KEY: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().default('Agentic OS <onboarding@resend.dev>'),
+  // Comma-separated admin emails for /admin. Empty = nobody is admin.
+  ADMIN_EMAILS: z.string().optional(),
   FRONTEND_URL: z.string().default('http://localhost:3000'),
 });
 
