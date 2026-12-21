@@ -28,7 +28,7 @@ export default function ExceptionsPage() {
           </div>
           <p className="text-sm text-muted-foreground">
             Review and confirm new vendors, categories, and charges before they are recorded to your
-            official your books.
+            your books.
           </p>
         </div>
 

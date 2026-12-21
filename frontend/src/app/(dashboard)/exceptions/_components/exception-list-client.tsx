@@ -669,6 +669,16 @@ export function ExceptionListClient({
         },
         {
           onSuccess: () => {
+            const last = batchItems.approvable[batchItems.approvable.length - 1];
+            if (last) {
+              setLastApproved({
+                exceptionId: last.id,
+                payee: last.cleanPayee,
+                amount: last.amount,
+                currency: last.currency,
+                categoryName: last.suggestedCategory.replace(/^\d+\s*-\s*/, ''),
+              });
+            }
             if (batchItems.anomalies.length > 0) {
               toast.info(
                 `${batchItems.anomalies.length} items with critical anomalies remain in the queue for manual review.`,
@@ -970,8 +980,7 @@ export function ExceptionListClient({
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-primary shrink-0" />
             <span className="text-foreground">
-              <strong>{highConfidenceExceptions.length} exceptions</strong> have high AI confidence
-              (≥ 90%) with unambiguous vendor categorization.
+              <strong>{highConfidenceExceptions.length} {highConfidenceExceptions.length === 1 ? 'item looks' : 'items look'} clear</strong> — AI is fairly sure (90%+) about the category.
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
