@@ -16,18 +16,24 @@ const ENV_KEYS = [
 ] as const;
 
 function clearEnv() {
-  for (const k of ENV_KEYS) delete process.env[k];
+  for (const k of ENV_KEYS) {
+    delete process.env[k];
+  }
 }
 
 function stub(name: string, fail = false): IAiProvider {
   return {
     providerName: name,
     async generateCompletion() {
-      if (fail) throw new Error('429 rate limited');
+      if (fail) {
+        throw new Error('429 rate limited');
+      }
       return name;
     },
     async extractStructured<T>() {
-      if (fail) throw new Error('429 rate limited');
+      if (fail) {
+        throw new Error('429 rate limited');
+      }
       return { data: {} as T, confidence: 0.9, durationMs: 1 };
     },
   };
@@ -81,7 +87,9 @@ describe('AI free fallback chain', () => {
   it('falls back on 429 through chain', async () => {
     clearEnv();
     const g = new AiGatewayService();
-    for (const n of ['gemini', 'groq', 'cloudflare']) g.registerProvider(stub(n, true));
+    for (const n of ['gemini', 'groq', 'cloudflare']) {
+      g.registerProvider(stub(n, true));
+    }
     g.registerProvider(stub('deepseek'));
     const r = await g.extractStructuredWithFallback({
       systemPrompt: 'x',

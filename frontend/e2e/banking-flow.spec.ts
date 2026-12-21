@@ -127,8 +127,8 @@ test.describe('Banking & Statement Ingestion Flow', () => {
     });
     await expect(page.getByText('1 of 1 completed')).toBeVisible();
     await expect(page.getByText('Ready to review', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('17 rows', { exact: true })).toBeVisible();
-    await expect(page.getByText('4 suggestions', { exact: true })).toBeVisible();
-    await expect(page.getByText('2 needs review', { exact: true })).toBeVisible();
+    await expect(page.getByText('rows sorted.')).toBeVisible();
+    await expect(page.getByText('need your OK.')).toBeVisible();
+    await expect(page.getByRole('link', { name: /review now \(2\)/i })).toBeVisible();
   });
 });

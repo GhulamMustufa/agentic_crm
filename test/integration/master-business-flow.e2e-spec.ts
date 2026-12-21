@@ -2,6 +2,8 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 
+import { uploadStatement } from './upload-statement.helper';
+
 import type { INestApplication } from '@nestjs/common';
 
 import { AppModule } from '@/app.module';
@@ -305,19 +307,15 @@ describe('Master End-to-End Business Lifecycle (10 Domains Unified)', () => {
 
     // Ingest CSV statement with $750.00 customer deposit
     const csvContent = `date,description,amount\n2026-01-20,Wire Transfer Acme Enterprise Corp INV-2026-001,750.00`;
-    const stmtRes = await request(app.getHttpServer())
-      .post('/api/v1/banking/statements/upload')
-      .set('Authorization', `Bearer ${userToken}`)
-      .set('x-tenant-id', tenantId)
-      .send({
-        bankAccountId,
-        fileName: 'statement_jan_2026.csv',
-        mimeType: 'text/csv',
-        content: csvContent,
-      })
-      .expect(201);
+    const stmtRes = await uploadStatement(app, userToken, tenantId, {
+      bankAccountId,
+      fileName: 'statement_jan_2026.csv',
+      mimeType: 'text/csv',
+      content: Buffer.from(csvContent),
+    });
 
-    expect(stmtRes.body.data.transactions.length).toBe(1);
+    expect(stmtRes.status).toBe(201);
+    expect(stmtRes.data.transactions.length).toBe(1);
 
     // List proposals
     const proposalsRes = await request(app.getHttpServer())

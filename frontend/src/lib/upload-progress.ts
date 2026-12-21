@@ -43,7 +43,10 @@ const num = (n: number) => n.toLocaleString('en-US');
 export function formatProgressDetail(progress?: UploadProgressFields | null): string {
   if (!progress) return '';
   const parts: string[] = [];
-  const pages = pair(progress.pagesDone ?? progress.page, progress.totalPages ?? progress.pageCount);
+  const pages = pair(
+    progress.pagesDone ?? progress.page,
+    progress.totalPages ?? progress.pageCount,
+  );
   if (pages) parts.push(`Page ${num(pages[0])} of ${num(pages[1])}`);
   const batches = pair(
     progress.batchesDone ?? progress.batch,
@@ -90,10 +93,18 @@ export function plainUploadError(message: string): string {
   if (lower.includes('corrupt') || lower.includes('invalid pdf') || lower.includes('damaged')) {
     return 'This file looks damaged and cannot be opened. Please download it again from your bank, or upload a CSV instead.';
   }
-  if (lower.includes('balance') && (lower.includes('mismatch') || lower.includes('does not match') || lower.includes('not match'))) {
+  if (
+    lower.includes('balance') &&
+    (lower.includes('mismatch') || lower.includes('does not match') || lower.includes('not match'))
+  ) {
     return 'The totals in this statement do not add up, so nothing was approved automatically. Please check the statement, or upload a CSV from your bank.';
   }
-  if (lower.includes('too large') || lower.includes('over 15 mb') || lower.includes('over 10 mb') || lower.includes('file size')) {
+  if (
+    lower.includes('too large') ||
+    lower.includes('over 15 mb') ||
+    lower.includes('over 10 mb') ||
+    lower.includes('file size')
+  ) {
     return 'This file is too big (limit 15 MB, 10 MB for photos). A CSV from your bank is much smaller and faster.';
   }
   if (lower.includes('rows')) {
@@ -159,7 +170,12 @@ export function groupExceptionsForApproval(items: GroupableException[]): Excepti
     if (GROUP_UNSAFE_TYPES.has(item.type)) continue;
     const payee = item.cleanPayee.trim();
     if (!payee) continue;
-    const key = [payee.toLowerCase(), item.suggestedAccountCode, item.direction, item.currency].join('|');
+    const key = [
+      payee.toLowerCase(),
+      item.suggestedAccountCode,
+      item.direction,
+      item.currency,
+    ].join('|');
     const group = map.get(key);
     if (group) {
       group.count += 1;

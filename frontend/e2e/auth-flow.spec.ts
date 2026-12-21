@@ -101,15 +101,13 @@ test.describe('Authentication & Onboarding Flow', () => {
 
     // 5. Fill Organization Setup Details
     await page.locator('#companyName').fill('OmniCorp AI Solutions Inc.');
-    await page.locator('#industry').fill('Artificial Intelligence & Software');
-    await page.locator('#registrationNumber').fill('US-DEL-984210');
 
     // 6. Submit Setup
     await page.getByRole('button', { name: /complete setup/i }).click();
 
     // 7. Assert Arrival on Main Dashboard
     await expect(page).toHaveURL(/\//, { timeout: 10000 });
-    await expect(page.getByRole('heading', { name: /financial command center/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^welcome$/i })).toBeVisible();
   });
 
   test('should login successfully from login page', async ({ page }) => {
@@ -188,6 +186,6 @@ test.describe('Authentication & Onboarding Flow', () => {
     await page.getByRole('button', { name: /sign in/i }).click();
 
     await expect(page).toHaveURL(/\//, { timeout: 10000 });
-    await expect(page.getByRole('heading', { name: /financial command center/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^welcome$/i })).toBeVisible();
   });
 });

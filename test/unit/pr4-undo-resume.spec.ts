@@ -128,7 +128,9 @@ describe('PR4 undo + safe retry + chunking', () => {
     const text = Array.from({ length: 100 }, (_, i) => `line ${i} ${'x'.repeat(50)}`).join('\n');
     const chunks = splitStatementTextChunks(text, 500);
     expect(chunks.length).toBeGreaterThan(1);
-    for (const c of chunks) {expect(c.length).toBeLessThanOrEqual(500);}
+    for (const c of chunks) {
+      expect(c.length).toBeLessThanOrEqual(500);
+    }
     expect(chunks.join('\n')).toBe(text);
     expect(splitStatementTextChunks('short', 500)).toEqual(['short']);
   });

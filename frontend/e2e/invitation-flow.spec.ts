@@ -117,7 +117,7 @@ test.describe('Invitation System Flow', () => {
     // Step E: Verify success state and auto-redirect to dashboard overview
     await expect(page.getByRole('heading', { name: /invitation accepted!/i })).toBeVisible();
     await expect(page).toHaveURL(/\/(overview)?/, { timeout: 10000 });
-    await expect(page.getByRole('heading', { name: /financial command center/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^welcome$/i })).toBeVisible();
   });
 
   test('should accept invitation as an existing user with one-click', async ({ page }) => {
@@ -232,7 +232,7 @@ test.describe('Invitation System Flow', () => {
     // Step D: Verify success state and auto-redirect
     await expect(page.getByRole('heading', { name: /invitation accepted!/i })).toBeVisible();
     await expect(page).toHaveURL(/\/(overview)?/, { timeout: 10000 });
-    await expect(page.getByRole('heading', { name: /financial command center/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^welcome$/i })).toBeVisible();
   });
 
   test('should show unavailable card when invitation token is missing', async ({ page }) => {
