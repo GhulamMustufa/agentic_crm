@@ -15,6 +15,7 @@ import { PrismaModule } from './core/prisma/prisma.module';
 import { QueueModule } from './core/queue/queue.module';
 import { SecurityModule } from './core/security/security.module';
 import { StorageModule } from './core/storage/storage.module';
+import { AdminModule } from './modules/admin/admin.module';
 import { AgentsModule } from './modules/agents/agents.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { BankingModule } from './modules/banking/banking.module';
@@ -66,6 +67,7 @@ import { PayrollModule } from './modules/payroll/payroll.module';
     InventoryModule,
     AgentsModule,
     ExceptionsModule,
+    AdminModule,
   ],
   controllers: [AppController],
   providers: [

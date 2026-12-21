@@ -14,6 +14,7 @@ import {
   X,
   LogOut,
   Settings,
+  ShieldCheck,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -38,6 +39,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [currentUser, setCurrentUser] = React.useState<AuthUser | null>(null);
   const [isCheckingAuth, setIsCheckingAuth] = React.useState(true);
+  const [isAdmin, setIsAdmin] = React.useState(false);
 
   React.useEffect(() => {
     if (!authStorage.isAuthenticated()) {
@@ -47,6 +49,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       setCurrentUser(user);
       setIsCheckingAuth(false);
 
+      apiClient.get('/admin/overview', { silent: true }).then(() => setIsAdmin(true)).catch(() => {});
       const tenantId = authStorage.getActiveTenantId() || user?.tenantId;
       if (tenantId) {
         apiClient
@@ -100,7 +103,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </Button>
         </div>
         <nav className="flex-1 overflow-y-auto p-4 space-y-1">
-          {navigation.map((item) => {
+          {[...navigation, ...(isAdmin ? [{ name: 'Admin', href: '/admin', icon: ShieldCheck }] : [])].map((item) => {
             const isActive =
               pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href));
             return (
@@ -166,7 +169,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <span className="font-semibold tracking-tight">Agentic Business OS</span>
         </div>
         <nav className="flex-1 overflow-y-auto p-4 space-y-1">
-          {navigation.map((item) => {
+          {[...navigation, ...(isAdmin ? [{ name: 'Admin', href: '/admin', icon: ShieldCheck }] : [])].map((item) => {
             const isActive =
               pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href));
             return (

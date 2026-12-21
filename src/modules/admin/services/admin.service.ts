@@ -1,0 +1,172 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+
+import { AppConfigService } from '../../../core/config/config.service';
+import { AuthorizationError, NotFoundError, ValidationError } from '../../../core/errors/app-error';
+import { PrismaService } from '../../../core/prisma/prisma.service';
+import { OBJECT_STORAGE_TOKEN, type IObjectStorage } from '../../../core/storage/storage.service';
+import { AuditService } from '../../audit/services/audit.service';
+
+export interface AdminActor { userId: string; email: string }
+
+// A workspace counts as TEST only with a clear test/demo/sample marker in its
+// name/slug or a test-style owner email. "Latest Foods" must not match.
+export function isTestWorkspace(name: string, slug: string, ownerEmails: string[]): boolean {
+  const marker = /(^|[\s\-_])(test|demo|sample)([\s\-_]|$)/i;
+  if (marker.test(name) || marker.test(slug)) return true;
+  return ownerEmails.some((e) => /\+agentic-test@|(^|[+._-])test([+._-]|@)|@example\./i.test(e));
+}
+
+const EMPTY_ORDER = [
+  'paymentAllocation','payment','invoiceLine','invoice','reconciledTransaction','proposal',
+  'bankingExceptionItem','bankTransaction','bankStatement','bankAccount','journalEntryLine',
+  'journalEntry','accountMonthlyBalance','transaction','exception','counterparty','payrollItem',
+  'payrollRun','compensationConfig','employee','inventoryAlert','stockMovement','stockBatch','product',
+] as const;
+
+@Injectable()
+export class AdminService {
+  private readonly logger = new Logger(AdminService.name);
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: AppConfigService,
+    private readonly audit: AuditService,
+    @Inject(OBJECT_STORAGE_TOKEN) private readonly storage: IObjectStorage,
+  ) {}
+
+  private adminEmails(): string[] {
+    return (this.config.get('ADMIN_EMAILS') || '')
+      .split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+  }
+  assertAdmin(actor: AdminActor): void {
+    // Fail closed: no ADMIN_EMAILS set = nobody is admin.
+    if (!actor?.email || !this.adminEmails().includes(actor.email.toLowerCase())) {
+      throw new AuthorizationError('Admin access only');
+    }
+  }
+  isAdminEmail(email: string): boolean {
+    return this.adminEmails().includes(email.toLowerCase());
+  }
+
+  async overview(actor: AdminActor) {
+    this.assertAdmin(actor);
+    const [companies, users, statements, rows, suspended] = await Promise.all([
+      this.prisma.tenant.count(), this.prisma.user.count(),
+      this.prisma.bankStatement.count(), this.prisma.bankTransaction.count(),
+      this.prisma.user.count({ where: { status: 'SUSPENDED' } }),
+    ]);
+    return { companies, users, statements, rows, suspendedUsers: suspended };
+  }
+
+  async listCompanies(actor: AdminActor) {
+    this.assertAdmin(actor);
+    const tenants = await this.prisma.tenant.findMany({
+      orderBy: { createdAt: 'desc' }, take: 200,
+      include: {
+        memberships: { include: { user: { select: { email: true } } } },
+        _count: { select: { memberships: true, bankStatements: true, bankTransactions: true, invoices: true } },
+      },
+    });
+    return tenants.map((t: any) => ({
+      id: t.id, name: t.legalName, slug: t.slug, status: t.status,
+      currency: t.baseCurrency, createdAt: t.createdAt,
+      members: t._count.memberships, statements: t._count.bankStatements,
+      rows: t._count.bankTransactions, invoices: t._count.invoices,
+      ownerEmails: t.memberships.map((m: any) => m.user.email),
+      isTest: isTestWorkspace(t.legalName, t.slug, t.memberships.map((m: any) => m.user.email)),
+    }));
+  }
+
+  async listUsers(actor: AdminActor) {
+    this.assertAdmin(actor);
+    const users = await this.prisma.user.findMany({
+      orderBy: { createdAt: 'desc' }, take: 200,
+      select: {
+        id: true, email: true, fullName: true, status: true,
+        isSuperadmin: true, createdAt: true,
+        _count: { select: { memberships: true } },
+      },
+    });
+    return users.map((u: any) => ({ ...u, companies: u._count.memberships, isAdmin: this.isAdminEmail(u.email) }));
+  }
+
+  private async setUserStatus(actor: AdminActor, userId: string, confirmEmail: string, status: 'SUSPENDED' | 'ACTIVE') {
+    this.assertAdmin(actor);
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId }, include: { memberships: { select: { tenantId: true } } },
+    });
+    if (!user) throw new NotFoundError('User', userId);
+    if (user.id === actor.userId || this.isAdminEmail(user.email)) {
+      throw new AuthorizationError('Admin accounts cannot be disabled here');
+    }
+    if ((confirmEmail || '').trim().toLowerCase() !== user.email.toLowerCase()) {
+      throw new ValidationError('Type the exact email to confirm. Nothing changed.');
+    }
+    await this.prisma.user.update({ where: { id: userId }, data: { status } });
+    if (status === 'SUSPENDED') {
+      await this.prisma.userSession.updateMany({
+        where: { userId, isRevoked: false }, data: { isRevoked: true },
+      });
+    }
+    this.logger.warn(`ADMIN ${status === 'SUSPENDED' ? 'DISABLE' : 'ENABLE'} user=${user.email} by=${actor.email}`);
+    for (const m of user.memberships ?? []) {
+      await this.audit.log({
+        tenantId: m.tenantId, action: status === 'SUSPENDED' ? 'ADMIN_USER_DISABLED' : 'ADMIN_USER_ENABLED',
+        entityType: 'User', entityId: user.id, actorType: 'USER', actorId: actor.userId,
+        newState: { email: user.email, status },
+      }).catch(() => undefined);
+    }
+    return { id: user.id, email: user.email, status };
+  }
+  disableUser(actor: AdminActor, userId: string, confirmEmail: string) {
+    return this.setUserStatus(actor, userId, confirmEmail, 'SUSPENDED');
+  }
+  enableUser(actor: AdminActor, userId: string, confirmEmail: string) {
+    return this.setUserStatus(actor, userId, confirmEmail, 'ACTIVE');
+  }
+
+  async emptyWorkspace(actor: AdminActor, tenantId: string, confirmName: string) {
+    this.assertAdmin(actor);
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      include: { memberships: { include: { user: { select: { email: true } } } } },
+    });
+    if (!tenant) throw new NotFoundError('Company', tenantId);
+    const emails = tenant.memberships.map((m: any) => m.user.email);
+    if (!isTestWorkspace(tenant.legalName, tenant.slug, emails)) {
+      throw new AuthorizationError(
+        'Only TEST workspaces can be emptied here. Real company data is protected. Nothing was deleted.',
+      );
+    }
+    if (emails.some((e: string) => this.isAdminEmail(e))) {
+      throw new AuthorizationError('This workspace belongs to an admin account. Emptying is blocked.');
+    }
+    if ((confirmName || '').trim() !== tenant.legalName) {
+      throw new ValidationError('Type the exact company name to confirm. Nothing was deleted.');
+    }
+    const statements = await this.prisma.bankStatement.findMany({
+      where: { tenantId }, select: { metadata: true },
+    });
+    const fileKeys = statements
+      .map((s: any) => (s.metadata as { storedObjectKey?: string } | null)?.storedObjectKey)
+      .filter((k: string | undefined): k is string => !!k && k.includes(tenantId));
+
+    const deleted: Record<string, number> = {};
+    await this.prisma.$transaction(async (tx: any) => {
+      for (const model of EMPTY_ORDER) {
+        const res = await tx[model].deleteMany({ where: { tenantId } });
+        deleted[model] = res.count;
+      }
+    });
+    // Files after DB commit, best effort; DB rows are the source of truth.
+    let filesDeleted = 0;
+    for (const key of fileKeys) {
+      await this.storage.deleteObject(key).then(() => filesDeleted++).catch(() => undefined);
+    }
+    this.logger.warn(`ADMIN EMPTY workspace=${tenant.legalName} (${tenantId}) by=${actor.email}`);
+    await this.audit.log({
+      tenantId, action: 'ADMIN_WORKSPACE_EMPTIED', entityType: 'Tenant', entityId: tenantId,
+      actorType: 'USER', actorId: actor.userId, newState: { deleted, filesDeleted },
+    }).catch(() => undefined);
+    return { id: tenantId, name: tenant.legalName, deleted, filesDeleted };
+  }
+}
