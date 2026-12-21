@@ -17,10 +17,8 @@ export function LandingNav() {
   }, []);
 
   const navLinks = [
-    { name: 'Features', href: '#features' },
-    { name: 'Vs QuickBooks', href: '#comparison' },
+    { name: 'Preview', href: '#preview' },
     { name: 'How It Works', href: '#how-it-works' },
-    { name: 'ROI Calculator', href: '#roi-calculator' },
     { name: 'Pricing', href: '#pricing' },
     { name: 'FAQ', href: '#faq' },
   ];

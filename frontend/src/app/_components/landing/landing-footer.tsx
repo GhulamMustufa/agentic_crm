@@ -60,14 +60,11 @@ export function LandingFooter() {
           </div>
 
           <div className="flex flex-wrap items-center gap-6">
-            <a href="#features" className="hover:text-foreground transition-colors">
-              Features
+            <a href="#preview" className="hover:text-foreground transition-colors">
+              Preview
             </a>
-            <a href="#comparison" className="hover:text-foreground transition-colors">
-              Vs QuickBooks
-            </a>
-            <a href="#roi-calculator" className="hover:text-foreground transition-colors">
-              ROI Calculator
+            <a href="#how-it-works" className="hover:text-foreground transition-colors">
+              How It Works
             </a>
             <a href="#pricing" className="hover:text-foreground transition-colors">
               Pricing
