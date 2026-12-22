@@ -71,8 +71,10 @@ export function validateAppSettingsPatch(patch: unknown): Partial<AppSettings> {
     }
     const n = cleanNumber(key, p[key]);
     if (n === undefined) {
-      const [min, max] = RANGES[key];
-      throw new Error(`${key} must be a number between ${min} and ${max}. Nothing changed.`);
+      const range = RANGES[key]!;
+      throw new Error(
+        `${key} must be a number between ${range[0]} and ${range[1]}. Nothing changed.`,
+      );
     }
     (out as Record<string, unknown>)[key] = n;
   }
