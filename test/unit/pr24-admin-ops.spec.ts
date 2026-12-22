@@ -7,8 +7,8 @@ import {
   validateAppSettingsPatch,
 } from '../../src/core/settings/app-settings';
 import { AppSettingsService } from '../../src/core/settings/app-settings.service';
-import { getFreePlanUsage } from '../../src/modules/banking/services/free-plan-limit';
 import { AdminService } from '../../src/modules/admin/services/admin.service';
+import { getFreePlanUsage } from '../../src/modules/banking/services/free-plan-limit';
 
 const admin = { userId: 'a1', email: 'boss@example.com' };
 
@@ -17,7 +17,9 @@ function fakeSettingsPrisma() {
   return {
     store,
     $executeRawUnsafe: vi.fn(async (sql: string, ...args: unknown[]) => {
-      if (sql.includes('INSERT INTO "AppSetting"')) store.set(String(args[0]), String(args[1]));
+      if (sql.includes('INSERT INTO "AppSetting"')) {
+        store.set(String(args[0]), String(args[1]));
+      }
       return 1;
     }),
     $queryRawUnsafe: vi.fn(async (sql: string, ...args: unknown[]) => {

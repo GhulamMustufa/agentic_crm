@@ -122,7 +122,9 @@ describe('PR23 QA P0 fixes', () => {
         '2026-11-20,Unknown Rent Payee,-800.00',
       ].join('\n'),
     );
-    for (const p of result.proposals) await suggestRetainedEarnings(p.id, true);
+    for (const p of result.proposals) {
+      await suggestRetainedEarnings(p.id, true);
+    }
     const ids = result.proposals.map((p) => exceptions.find((e) => e.entityId === p.id)!.id);
     const resolved = await bank.resolveExceptionCluster(tenantId, userId, {
       payee: 'Unknown Rent Payee',
@@ -146,7 +148,9 @@ describe('PR23 QA P0 fixes', () => {
         '2026-11-20,Unknown Rent Payee,-200.00',
       ].join('\n'),
     );
-    for (const p of result.proposals) await suggestRetainedEarnings(p.id, true);
+    for (const p of result.proposals) {
+      await suggestRetainedEarnings(p.id, true);
+    }
     const ids = result.proposals.map((p) => exceptions.find((e) => e.entityId === p.id)!.id);
     await expect(
       bank.batchResolveExceptions(tenantId, userId, {

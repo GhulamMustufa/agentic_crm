@@ -33,7 +33,9 @@ const RANGES: Record<string, [number, number]> = {
 function cleanNumber(key: string, value: unknown): number | undefined {
   const n = typeof value === 'number' ? value : Number(value);
   const [min, max] = RANGES[key];
-  if (!Number.isFinite(n) || n < min || n > max) return undefined;
+  if (!Number.isFinite(n) || n < min || n > max) {
+    return undefined;
+  }
   return Math.round(n);
 }
 
@@ -43,11 +45,19 @@ export function mergeAppSettings(stored: unknown): AppSettings {
   const out = { ...DEFAULT_APP_SETTINGS };
   for (const key of Object.keys(RANGES)) {
     const n = cleanNumber(key, s[key]);
-    if (n !== undefined) (out as Record<string, unknown>)[key] = n;
+    if (n !== undefined) {
+      (out as Record<string, unknown>)[key] = n;
+    }
   }
-  if (typeof s.paymentsEnabled === 'boolean') out.paymentsEnabled = s.paymentsEnabled;
-  if (typeof s.announcementOn === 'boolean') out.announcementOn = s.announcementOn;
-  if (typeof s.announcement === 'string') out.announcement = s.announcement.slice(0, 200);
+  if (typeof s.paymentsEnabled === 'boolean') {
+    out.paymentsEnabled = s.paymentsEnabled;
+  }
+  if (typeof s.announcementOn === 'boolean') {
+    out.announcementOn = s.announcementOn;
+  }
+  if (typeof s.announcement === 'string') {
+    out.announcement = s.announcement.slice(0, 200);
+  }
   return out;
 }
 
@@ -56,7 +66,9 @@ export function validateAppSettingsPatch(patch: unknown): Partial<AppSettings> {
   const p = (patch && typeof patch === 'object' ? patch : {}) as Record<string, unknown>;
   const out: Partial<AppSettings> = {};
   for (const key of Object.keys(RANGES)) {
-    if (p[key] === undefined) continue;
+    if (p[key] === undefined) {
+      continue;
+    }
     const n = cleanNumber(key, p[key]);
     if (n === undefined) {
       const [min, max] = RANGES[key];
@@ -65,9 +77,12 @@ export function validateAppSettingsPatch(patch: unknown): Partial<AppSettings> {
     (out as Record<string, unknown>)[key] = n;
   }
   for (const key of ['paymentsEnabled', 'announcementOn'] as const) {
-    if (p[key] === undefined) continue;
-    if (typeof p[key] !== 'boolean')
+    if (p[key] === undefined) {
+      continue;
+    }
+    if (typeof p[key] !== 'boolean') {
       throw new Error(`${key} must be true or false. Nothing changed.`);
+    }
     out[key] = p[key] as boolean;
   }
   if (p.announcement !== undefined) {

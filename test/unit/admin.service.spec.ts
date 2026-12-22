@@ -30,8 +30,9 @@ function makePrisma() {
     'stockMovement',
     'stockBatch',
     'product',
-  ])
+  ]) {
     tx[m] = { deleteMany: del() };
+  }
   return {
     tx,
     prisma: {

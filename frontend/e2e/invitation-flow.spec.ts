@@ -441,6 +441,14 @@ test.describe('Invitation System Flow', () => {
       },
     );
 
+    await page.route('**/api/v1/ledger/periods', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: [] }),
+      });
+    });
+
     // Step A: Visit /settings
     await page.goto('/settings');
     await expect(page.getByRole('heading', { name: /organization settings/i })).toBeVisible();

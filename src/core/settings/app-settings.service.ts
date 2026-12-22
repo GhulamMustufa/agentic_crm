@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 
-import { PrismaService } from '../prisma/prisma.service';
 import {
   DEFAULT_APP_SETTINGS,
   bonusKey,
@@ -8,6 +7,7 @@ import {
   validateAppSettingsPatch,
   type AppSettings,
 } from './app-settings';
+import { PrismaService } from '../prisma/prisma.service';
 
 export interface AdminAuditEntry {
   at: string;
@@ -67,7 +67,9 @@ export class AppSettingsService {
   }
 
   async get(force = false): Promise<AppSettings> {
-    if (!force && this.cache && Date.now() - this.cache.at < CACHE_MS) return this.cache.value;
+    if (!force && this.cache && Date.now() - this.cache.at < CACHE_MS) {
+      return this.cache.value;
+    }
     try {
       const raw = await this.readKey(SETTINGS_KEY);
       const value = mergeAppSettings(raw ? JSON.parse(raw) : null);
