@@ -3,9 +3,9 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { AppConfigService } from '../../../core/config/config.service';
 import { AuthorizationError, NotFoundError, ValidationError } from '../../../core/errors/app-error';
 import { PrismaService } from '../../../core/prisma/prisma.service';
+import { AppSettingsService } from '../../../core/settings/app-settings.service';
 import { OBJECT_STORAGE_TOKEN, type IObjectStorage } from '../../../core/storage/storage.service';
 import { AuditService } from '../../audit/services/audit.service';
-import { AppSettingsService } from '../../../core/settings/app-settings.service';
 
 export interface AdminActor {
   userId: string;
@@ -16,7 +16,9 @@ export interface AdminActor {
 // name/slug or a test-style owner email. "Latest Foods" must not match.
 export function isTestWorkspace(name: string, slug: string, ownerEmails: string[]): boolean {
   const marker = /(^|[\s\-_])(test|demo|sample)([\s\-_]|$)/i;
-  if (marker.test(name) || marker.test(slug)) return true;
+  if (marker.test(name) || marker.test(slug)) {
+    return true;
+  }
   return ownerEmails.some((e) => /\+agentic-test@|(^|[+._-])test([+._-]|@)|@example\./i.test(e));
 }
 
@@ -116,7 +118,7 @@ export class AdminService {
         },
       },
     });
-    return tenants.map((t: any) => ({
+    return tenants.map((t) => ({
       id: t.id,
       name: t.legalName,
       slug: t.slug,
@@ -127,11 +129,11 @@ export class AdminService {
       statements: t._count.bankStatements,
       rows: t._count.bankTransactions,
       invoices: t._count.invoices,
-      ownerEmails: t.memberships.map((m: any) => m.user.email),
+      ownerEmails: t.memberships.map((m) => m.user.email),
       isTest: isTestWorkspace(
         t.legalName,
         t.slug,
-        t.memberships.map((m: any) => m.user.email),
+        t.memberships.map((m) => m.user.email),
       ),
     }));
   }
@@ -151,7 +153,7 @@ export class AdminService {
         _count: { select: { memberships: true } },
       },
     });
-    return users.map((u: any) => ({
+    return users.map((u) => ({
       ...u,
       companies: u._count.memberships,
       isAdmin: this.isAdminEmail(u.email),
@@ -169,7 +171,9 @@ export class AdminService {
       where: { id: userId },
       include: { memberships: { select: { tenantId: true } } },
     });
-    if (!user) throw new NotFoundError('User', userId);
+    if (!user) {
+      throw new NotFoundError('User', userId);
+    }
     if (user.id === actor.userId || this.isAdminEmail(user.email)) {
       throw new AuthorizationError('Admin accounts cannot be disabled here');
     }
@@ -214,8 +218,10 @@ export class AdminService {
       where: { id: tenantId },
       include: { memberships: { include: { user: { select: { email: true } } } } },
     });
-    if (!tenant) throw new NotFoundError('Company', tenantId);
-    const emails = tenant.memberships.map((m: any) => m.user.email);
+    if (!tenant) {
+      throw new NotFoundError('Company', tenantId);
+    }
+    const emails = tenant.memberships.map((m) => m.user.email);
     if (!isTestWorkspace(tenant.legalName, tenant.slug, emails)) {
       throw new AuthorizationError(
         'Only TEST workspaces can be emptied here. Real company data is protected. Nothing was deleted.',
@@ -234,13 +240,17 @@ export class AdminService {
       select: { metadata: true },
     });
     const fileKeys = statements
-      .map((s: any) => (s.metadata as { storedObjectKey?: string } | null)?.storedObjectKey)
+      .map((s) => (s.metadata as { storedObjectKey?: string } | null)?.storedObjectKey)
       .filter((k: string | undefined): k is string => !!k && k.includes(tenantId));
 
     const deleted: Record<string, number> = {};
-    await this.prisma.$transaction(async (tx: any) => {
+    await this.prisma.$transaction(async (tx) => {
+      const models = tx as unknown as Record<
+        string,
+        { deleteMany: (args: { where: { tenantId: string } }) => Promise<{ count: number }> }
+      >;
       for (const model of EMPTY_ORDER) {
-        const res = await tx[model].deleteMany({ where: { tenantId } });
+        const res = await models[model]!.deleteMany({ where: { tenantId } });
         deleted[model] = res.count;
       }
     });
@@ -293,7 +303,9 @@ export class AdminService {
   async addBonus(actor: AdminActor, tenantId: string, amount: number) {
     this.assertAdmin(actor);
     const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
-    if (!tenant) throw new NotFoundError('Company', tenantId);
+    if (!tenant) {
+      throw new NotFoundError('Company', tenantId);
+    }
     let bonusThisMonth: number;
     try {
       bonusThisMonth = await this.settings.addBonus(tenantId, amount);

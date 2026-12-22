@@ -13,13 +13,13 @@ import {
 } from './free-plan-limit';
 import { StatementValidationService } from './statement-validation.service';
 import { AppConfigService } from '../../../core/config/config.service';
-import { AppSettingsService } from '../../../core/settings/app-settings.service';
 import {
   ConflictError,
   NotFoundError,
   UnprocessableEntityError,
   ValidationError,
 } from '../../../core/errors/app-error';
+import { AppSettingsService } from '../../../core/settings/app-settings.service';
 import { validateStatementSize } from '../../../core/storage/statement-upload';
 import { OBJECT_STORAGE_TOKEN, type IObjectStorage } from '../../../core/storage/storage.service';
 import { AuditService } from '../../audit/services/audit.service';
@@ -2106,7 +2106,9 @@ export class BankProcessingService {
               this.logger.warn(
                 `Could not auto-post proposal ${proposal.id} during exception approval: ${gateErr}`,
               );
-              if (gateErr instanceof ValidationError) throw gateErr;
+              if (gateErr instanceof ValidationError) {
+                throw gateErr;
+              }
               throw new ValidationError(
                 'We could not record this row. Nothing was recorded — please pick a category and try again.',
               );
@@ -2288,9 +2290,13 @@ export class BankProcessingService {
   /** Find a picked category, creating standard pickable ones on demand. */
   private async ensurePickedCategory(tenantId: string, code: string) {
     const existing = await this.ledgerService.findAccountByCode(tenantId, code);
-    if (existing) return existing;
+    if (existing) {
+      return existing;
+    }
     const std = BankProcessingService.PICKABLE_CATEGORIES[code];
-    if (!std) return null;
+    if (!std) {
+      return null;
+    }
     return this.ledgerService.ensureAccount(
       tenantId,
       code,
@@ -2302,10 +2308,16 @@ export class BankProcessingService {
 
   /** Categories that must never be bulk-approved from a suggestion. */
   private isDangerBulkCategory(name?: string, code?: string): boolean {
-    if (code === '3020') return false; // Personal draw is an explicit safe choice
-    if (code === '3010' || code === '3999') return true;
+    if (code === '3020') {
+      return false;
+    } // Personal draw is an explicit safe choice
+    if (code === '3010' || code === '3999') {
+      return true;
+    }
     const n = (name || '').trim();
-    if (!n) return true;
+    if (!n) {
+      return true;
+    }
     return /retained earnings|owner'?s? equity|common stock|opening balance|suspense|uncategor|general expense|general operating expense/i.test(
       n,
     );
@@ -2334,7 +2346,9 @@ export class BankProcessingService {
     // instead of rejecting the pick forever (QA 22 Dec group bug).
     if (!target && opts.accountCode && opts.categoryChosenByUser) {
       target = (await this.ensurePickedCategory(tenantId, opts.accountCode)) ?? undefined;
-      if (target) byId.set(target.id, target);
+      if (target) {
+        byId.set(target.id, target);
+      }
     }
 
     if (opts.categoryChosenByUser) {
@@ -2362,13 +2376,17 @@ export class BankProcessingService {
     let currency: string | null = null;
     for (const id of exceptionIds) {
       const exc = await this.bankingRepo.findExceptionItemById(tenantId, id);
-      if (!exc || exc.status !== 'OPEN') continue;
+      if (!exc || exc.status !== 'OPEN') {
+        continue;
+      }
       if (unsafeTypes.has(exc.exceptionType)) {
         throw new ValidationError(
           'Some rows in this group must be checked one by one (possible duplicate or totals problem). Nothing was recorded.',
         );
       }
-      if (opts.categoryChosenByUser) continue;
+      if (opts.categoryChosenByUser) {
+        continue;
+      }
       const proposed = exc.proposedResolution as Record<string, unknown> | undefined;
       const signed = String(proposed?.signedAmountCents || '0');
       const dir = signed.startsWith('-') ? 'OUTFLOW' : 'INFLOW';
@@ -2525,7 +2543,9 @@ export class BankProcessingService {
       status: 'OPEN',
       limit: 3000,
     });
-    if (openExceptions.length === 0) return [];
+    if (openExceptions.length === 0) {
+      return [];
+    }
 
     const accounts = await this.ledgerService.listAccounts(tenantId);
     const accountMap = new Map(accounts.map((a) => [a.id, a]));
@@ -2556,7 +2576,9 @@ export class BankProcessingService {
     const clusterMap = new Map<string, ClusterAcc>();
 
     for (const exc of openExceptions) {
-      if (unsafeTypes.has(exc.exceptionType)) continue;
+      if (unsafeTypes.has(exc.exceptionType)) {
+        continue;
+      }
       let rawText = '';
       if (Array.isArray(exc.evidence)) {
         for (const ev of exc.evidence) {

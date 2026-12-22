@@ -14,9 +14,15 @@ describe('evaluateGroupSafety', () => {
 
   it('blocks owner equity and unsure categories', () => {
     expect(
-      evaluateGroupSafety({ category: "Owner's Equity / Common Stock", accountCode: '3010', minConfidence: 99 }).safe,
+      evaluateGroupSafety({
+        category: "Owner's Equity / Common Stock",
+        accountCode: '3010',
+        minConfidence: 99,
+      }).safe,
     ).toBe(false);
-    expect(evaluateGroupSafety({ category: 'General Expense', minConfidence: 99 }).safe).toBe(false);
+    expect(evaluateGroupSafety({ category: 'General Expense', minConfidence: 99 }).safe).toBe(
+      false,
+    );
     expect(evaluateGroupSafety({ category: '', minConfidence: 99 }).safe).toBe(false);
   });
 

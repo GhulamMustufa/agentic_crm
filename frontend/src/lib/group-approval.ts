@@ -40,10 +40,7 @@ export function evaluateGroupSafety(input: GroupSafetyInput): GroupSafety {
       reason: 'Suggested category is not safe for group approve. Pick a real category first.',
     };
   }
-  if (
-    typeof input.minConfidence !== 'number' ||
-    input.minConfidence < GROUP_SAFE_MIN_CONFIDENCE
-  ) {
+  if (typeof input.minConfidence !== 'number' || input.minConfidence < GROUP_SAFE_MIN_CONFIDENCE) {
     return {
       safe: false,
       reason: `Not sure enough for group approve (needs ${GROUP_SAFE_MIN_CONFIDENCE}%+ on every row). Pick a category first.`,
