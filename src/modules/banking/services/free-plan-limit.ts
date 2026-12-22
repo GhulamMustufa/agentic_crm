@@ -45,7 +45,9 @@ export function getFreePlanUsage(
   statements: BankStatementEntity[],
   tenantId: string,
   now: Date = new Date(),
+  opts: { limit?: number; maxPages?: number; bonus?: number } = {},
 ): FreePlanUsage {
+  const limit = (opts.limit ?? FREE_MONTHLY_STATEMENT_LIMIT) + Math.max(0, opts.bonus ?? 0);
   const { start, end } = klMonthWindow(now);
   const used = statements.filter(
     (s) =>
@@ -56,19 +58,22 @@ export function getFreePlanUsage(
       s.createdAt < end,
   ).length;
   return {
-    limit: FREE_MONTHLY_STATEMENT_LIMIT,
+    limit,
     used,
-    remaining: Math.max(0, FREE_MONTHLY_STATEMENT_LIMIT - used),
-    maxPagesPerStatement: FREE_MAX_PDF_PAGES,
+    remaining: Math.max(0, limit - used),
+    maxPagesPerStatement: opts.maxPages ?? FREE_MAX_PDF_PAGES,
     monthStart: start.toISOString(),
     monthEnd: end.toISOString(),
   };
 }
 
-export function freeLimitReachedMessage(): string {
-  return `You have used your ${FREE_MONTHLY_STATEMENT_LIMIT} free statements for this month. Early access is free now and your founding price is locked — Pro will open soon. Your limit resets next month.`;
+export function freeLimitReachedMessage(limit: number = FREE_MONTHLY_STATEMENT_LIMIT): string {
+  return `You have used your ${limit} free statements for this month. Early access is free now and your founding price is locked — Pro will open soon. Your limit resets next month.`;
 }
 
-export function freePageLimitMessage(pageCount: number): string {
-  return `This PDF has ${pageCount.toLocaleString()} pages. Free statements can be up to ${FREE_MAX_PDF_PAGES} pages each. Please upload one month at a time, or a CSV from your bank. Early access is free now and your founding price is locked — big files will be part of Pro.`;
+export function freePageLimitMessage(
+  pageCount: number,
+  maxPages: number = FREE_MAX_PDF_PAGES,
+): string {
+  return `This PDF has ${pageCount.toLocaleString()} pages. Free statements can be up to ${maxPages} pages each. Please upload one month at a time, or a CSV from your bank. Early access is free now and your founding price is locked — big files will be part of Pro.`;
 }

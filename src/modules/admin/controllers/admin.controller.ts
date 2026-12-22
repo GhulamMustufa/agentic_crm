@@ -26,15 +26,61 @@ export class AdminController {
     return { data: await this.admin.listUsers(this.actor(user)) };
   }
   @Post('users/:id/disable')
-  async disable(@CurrentUser() user: TenantSessionContext, @Param('id') id: string, @Body() body: { confirmEmail?: string }) {
+  async disable(
+    @CurrentUser() user: TenantSessionContext,
+    @Param('id') id: string,
+    @Body() body: { confirmEmail?: string },
+  ) {
     return { data: await this.admin.disableUser(this.actor(user), id, body?.confirmEmail || '') };
   }
   @Post('users/:id/enable')
-  async enable(@CurrentUser() user: TenantSessionContext, @Param('id') id: string, @Body() body: { confirmEmail?: string }) {
+  async enable(
+    @CurrentUser() user: TenantSessionContext,
+    @Param('id') id: string,
+    @Body() body: { confirmEmail?: string },
+  ) {
     return { data: await this.admin.enableUser(this.actor(user), id, body?.confirmEmail || '') };
   }
+  @Get('settings')
+  async settings(@CurrentUser() user: TenantSessionContext) {
+    return { data: await this.admin.getSettings(this.actor(user)) };
+  }
+  @Post('settings')
+  async updateSettings(@CurrentUser() user: TenantSessionContext, @Body() body: unknown) {
+    return { data: await this.admin.updateSettings(this.actor(user), body) };
+  }
+  @Post('companies/:id/bonus')
+  async bonus(
+    @CurrentUser() user: TenantSessionContext,
+    @Param('id') id: string,
+    @Body() body: { amount?: number },
+  ) {
+    return { data: await this.admin.addBonus(this.actor(user), id, Number(body?.amount)) };
+  }
+  @Get('health')
+  async health(@CurrentUser() user: TenantSessionContext) {
+    return { data: await this.admin.health(this.actor(user)) };
+  }
+  @Get('audit')
+  async audit(@CurrentUser() user: TenantSessionContext) {
+    return { data: await this.admin.recentAudit(this.actor(user)) };
+  }
   @Post('companies/:id/empty')
-  async empty(@CurrentUser() user: TenantSessionContext, @Param('id') id: string, @Body() body: { confirmName?: string }) {
+  async empty(
+    @CurrentUser() user: TenantSessionContext,
+    @Param('id') id: string,
+    @Body() body: { confirmName?: string },
+  ) {
     return { data: await this.admin.emptyWorkspace(this.actor(user), id, body?.confirmName || '') };
+  }
+}
+
+/** Public, no sign-in: announcement banner + pricing numbers + free limit. */
+@Controller('api/v1/public')
+export class PublicSettingsController {
+  constructor(private readonly admin: AdminService) {}
+  @Get('settings')
+  async settings() {
+    return { data: await this.admin.publicSettings() };
   }
 }

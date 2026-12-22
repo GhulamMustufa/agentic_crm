@@ -1,12 +1,16 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 
 import { AppConfigService } from '../../../core/config/config.service';
 import { AuthorizationError, NotFoundError, ValidationError } from '../../../core/errors/app-error';
 import { PrismaService } from '../../../core/prisma/prisma.service';
 import { OBJECT_STORAGE_TOKEN, type IObjectStorage } from '../../../core/storage/storage.service';
 import { AuditService } from '../../audit/services/audit.service';
+import { AppSettingsService } from '../../../core/settings/app-settings.service';
 
-export interface AdminActor { userId: string; email: string }
+export interface AdminActor {
+  userId: string;
+  email: string;
+}
 
 // A workspace counts as TEST only with a clear test/demo/sample marker in its
 // name/slug or a test-style owner email. "Latest Foods" must not match.
@@ -17,10 +21,30 @@ export function isTestWorkspace(name: string, slug: string, ownerEmails: string[
 }
 
 const EMPTY_ORDER = [
-  'paymentAllocation','payment','invoiceLine','invoice','reconciledTransaction','proposal',
-  'bankingExceptionItem','bankTransaction','bankStatement','bankAccount','journalEntryLine',
-  'journalEntry','accountMonthlyBalance','transaction','exception','counterparty','payrollItem',
-  'payrollRun','compensationConfig','employee','inventoryAlert','stockMovement','stockBatch','product',
+  'paymentAllocation',
+  'payment',
+  'invoiceLine',
+  'invoice',
+  'reconciledTransaction',
+  'proposal',
+  'bankingExceptionItem',
+  'bankTransaction',
+  'bankStatement',
+  'bankAccount',
+  'journalEntryLine',
+  'journalEntry',
+  'accountMonthlyBalance',
+  'transaction',
+  'exception',
+  'counterparty',
+  'payrollItem',
+  'payrollRun',
+  'compensationConfig',
+  'employee',
+  'inventoryAlert',
+  'stockMovement',
+  'stockBatch',
+  'product',
 ] as const;
 
 @Injectable()
@@ -31,11 +55,17 @@ export class AdminService {
     private readonly config: AppConfigService,
     private readonly audit: AuditService,
     @Inject(OBJECT_STORAGE_TOKEN) private readonly storage: IObjectStorage,
-  ) {}
+    @Optional() settings?: AppSettingsService,
+  ) {
+    this.settings = settings ?? new AppSettingsService(prisma);
+  }
+  private readonly settings: AppSettingsService;
 
   private adminEmails(): string[] {
     return (this.config.get('ADMIN_EMAILS') || '')
-      .split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean);
   }
   assertAdmin(actor: AdminActor): void {
     // Fail closed: no ADMIN_EMAILS set = nobody is admin.
@@ -49,50 +79,95 @@ export class AdminService {
 
   async overview(actor: AdminActor) {
     this.assertAdmin(actor);
-    const [companies, users, statements, rows, suspended] = await Promise.all([
-      this.prisma.tenant.count(), this.prisma.user.count(),
-      this.prisma.bankStatement.count(), this.prisma.bankTransaction.count(),
+    const [companies, users, statements, rows, suspended, invoices] = await Promise.all([
+      this.prisma.tenant.count(),
+      this.prisma.user.count(),
+      this.prisma.bankStatement.count(),
+      this.prisma.bankTransaction.count(),
       this.prisma.user.count({ where: { status: 'SUSPENDED' } }),
+      this.prisma.invoice.count(),
     ]);
-    return { companies, users, statements, rows, suspendedUsers: suspended };
+    // Rough estimate only (rules-first, AI on unsure rows): ~$0.02/statement.
+    return {
+      companies,
+      users,
+      statements,
+      rows,
+      suspendedUsers: suspended,
+      invoices,
+      aiCostEstimateUsd: Math.round(statements * 0.02 * 100) / 100,
+    };
   }
 
   async listCompanies(actor: AdminActor) {
     this.assertAdmin(actor);
     const tenants = await this.prisma.tenant.findMany({
-      orderBy: { createdAt: 'desc' }, take: 200,
+      orderBy: { createdAt: 'desc' },
+      take: 200,
       include: {
         memberships: { include: { user: { select: { email: true } } } },
-        _count: { select: { memberships: true, bankStatements: true, bankTransactions: true, invoices: true } },
+        _count: {
+          select: {
+            memberships: true,
+            bankStatements: true,
+            bankTransactions: true,
+            invoices: true,
+          },
+        },
       },
     });
     return tenants.map((t: any) => ({
-      id: t.id, name: t.legalName, slug: t.slug, status: t.status,
-      currency: t.baseCurrency, createdAt: t.createdAt,
-      members: t._count.memberships, statements: t._count.bankStatements,
-      rows: t._count.bankTransactions, invoices: t._count.invoices,
+      id: t.id,
+      name: t.legalName,
+      slug: t.slug,
+      status: t.status,
+      currency: t.baseCurrency,
+      createdAt: t.createdAt,
+      members: t._count.memberships,
+      statements: t._count.bankStatements,
+      rows: t._count.bankTransactions,
+      invoices: t._count.invoices,
       ownerEmails: t.memberships.map((m: any) => m.user.email),
-      isTest: isTestWorkspace(t.legalName, t.slug, t.memberships.map((m: any) => m.user.email)),
+      isTest: isTestWorkspace(
+        t.legalName,
+        t.slug,
+        t.memberships.map((m: any) => m.user.email),
+      ),
     }));
   }
 
   async listUsers(actor: AdminActor) {
     this.assertAdmin(actor);
     const users = await this.prisma.user.findMany({
-      orderBy: { createdAt: 'desc' }, take: 200,
+      orderBy: { createdAt: 'desc' },
+      take: 200,
       select: {
-        id: true, email: true, fullName: true, status: true,
-        isSuperadmin: true, createdAt: true,
+        id: true,
+        email: true,
+        fullName: true,
+        status: true,
+        isSuperadmin: true,
+        createdAt: true,
         _count: { select: { memberships: true } },
       },
     });
-    return users.map((u: any) => ({ ...u, companies: u._count.memberships, isAdmin: this.isAdminEmail(u.email) }));
+    return users.map((u: any) => ({
+      ...u,
+      companies: u._count.memberships,
+      isAdmin: this.isAdminEmail(u.email),
+    }));
   }
 
-  private async setUserStatus(actor: AdminActor, userId: string, confirmEmail: string, status: 'SUSPENDED' | 'ACTIVE') {
+  private async setUserStatus(
+    actor: AdminActor,
+    userId: string,
+    confirmEmail: string,
+    status: 'SUSPENDED' | 'ACTIVE',
+  ) {
     this.assertAdmin(actor);
     const user = await this.prisma.user.findUnique({
-      where: { id: userId }, include: { memberships: { select: { tenantId: true } } },
+      where: { id: userId },
+      include: { memberships: { select: { tenantId: true } } },
     });
     if (!user) throw new NotFoundError('User', userId);
     if (user.id === actor.userId || this.isAdminEmail(user.email)) {
@@ -104,16 +179,25 @@ export class AdminService {
     await this.prisma.user.update({ where: { id: userId }, data: { status } });
     if (status === 'SUSPENDED') {
       await this.prisma.userSession.updateMany({
-        where: { userId, isRevoked: false }, data: { isRevoked: true },
+        where: { userId, isRevoked: false },
+        data: { isRevoked: true },
       });
     }
-    this.logger.warn(`ADMIN ${status === 'SUSPENDED' ? 'DISABLE' : 'ENABLE'} user=${user.email} by=${actor.email}`);
+    this.logger.warn(
+      `ADMIN ${status === 'SUSPENDED' ? 'DISABLE' : 'ENABLE'} user=${user.email} by=${actor.email}`,
+    );
     for (const m of user.memberships ?? []) {
-      await this.audit.log({
-        tenantId: m.tenantId, action: status === 'SUSPENDED' ? 'ADMIN_USER_DISABLED' : 'ADMIN_USER_ENABLED',
-        entityType: 'User', entityId: user.id, actorType: 'USER', actorId: actor.userId,
-        newState: { email: user.email, status },
-      }).catch(() => undefined);
+      await this.audit
+        .log({
+          tenantId: m.tenantId,
+          action: status === 'SUSPENDED' ? 'ADMIN_USER_DISABLED' : 'ADMIN_USER_ENABLED',
+          entityType: 'User',
+          entityId: user.id,
+          actorType: 'USER',
+          actorId: actor.userId,
+          newState: { email: user.email, status },
+        })
+        .catch(() => undefined);
     }
     return { id: user.id, email: user.email, status };
   }
@@ -138,13 +222,16 @@ export class AdminService {
       );
     }
     if (emails.some((e: string) => this.isAdminEmail(e))) {
-      throw new AuthorizationError('This workspace belongs to an admin account. Emptying is blocked.');
+      throw new AuthorizationError(
+        'This workspace belongs to an admin account. Emptying is blocked.',
+      );
     }
     if ((confirmName || '').trim() !== tenant.legalName) {
       throw new ValidationError('Type the exact company name to confirm. Nothing was deleted.');
     }
     const statements = await this.prisma.bankStatement.findMany({
-      where: { tenantId }, select: { metadata: true },
+      where: { tenantId },
+      select: { metadata: true },
     });
     const fileKeys = statements
       .map((s: any) => (s.metadata as { storedObjectKey?: string } | null)?.storedObjectKey)
@@ -160,13 +247,102 @@ export class AdminService {
     // Files after DB commit, best effort; DB rows are the source of truth.
     let filesDeleted = 0;
     for (const key of fileKeys) {
-      await this.storage.deleteObject(key).then(() => filesDeleted++).catch(() => undefined);
+      await this.storage
+        .deleteObject(key)
+        .then(() => filesDeleted++)
+        .catch(() => undefined);
     }
     this.logger.warn(`ADMIN EMPTY workspace=${tenant.legalName} (${tenantId}) by=${actor.email}`);
-    await this.audit.log({
-      tenantId, action: 'ADMIN_WORKSPACE_EMPTIED', entityType: 'Tenant', entityId: tenantId,
-      actorType: 'USER', actorId: actor.userId, newState: { deleted, filesDeleted },
-    }).catch(() => undefined);
+    await this.audit
+      .log({
+        tenantId,
+        action: 'ADMIN_WORKSPACE_EMPTIED',
+        entityType: 'Tenant',
+        entityId: tenantId,
+        actorType: 'USER',
+        actorId: actor.userId,
+        newState: { deleted, filesDeleted },
+      })
+      .catch(() => undefined);
     return { id: tenantId, name: tenant.legalName, deleted, filesDeleted };
+  }
+
+  // --- Common operations (PR24): settings, bonus, health, audit ---
+  async getSettings(actor: AdminActor) {
+    this.assertAdmin(actor);
+    return this.settings.get(true);
+  }
+
+  async updateSettings(actor: AdminActor, patch: unknown) {
+    this.assertAdmin(actor);
+    let next;
+    try {
+      next = await this.settings.update(patch);
+    } catch (e) {
+      throw new ValidationError((e as Error).message);
+    }
+    await this.settings.appendAudit({
+      at: new Date().toISOString(),
+      by: actor.email,
+      action: 'SETTINGS_UPDATED',
+      detail: { patch: patch as Record<string, unknown> },
+    });
+    return next;
+  }
+
+  async addBonus(actor: AdminActor, tenantId: string, amount: number) {
+    this.assertAdmin(actor);
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
+    if (!tenant) throw new NotFoundError('Company', tenantId);
+    let bonusThisMonth: number;
+    try {
+      bonusThisMonth = await this.settings.addBonus(tenantId, amount);
+    } catch (e) {
+      throw new ValidationError((e as Error).message);
+    }
+    await this.settings.appendAudit({
+      at: new Date().toISOString(),
+      by: actor.email,
+      action: 'BONUS_STATEMENTS',
+      detail: { tenantId, company: tenant.legalName, amount, bonusThisMonth },
+    });
+    return { id: tenantId, name: tenant.legalName, bonusThisMonth };
+  }
+
+  /** Booleans only — never secret values. */
+  async health(actor: AdminActor) {
+    this.assertAdmin(actor);
+    const has = (k: string) => Boolean(this.config.get(k as never));
+    const settings = await this.settings.get();
+    return {
+      ai: {
+        gemini: has('GEMINI_API_KEY'),
+        groq: has('GROQ_API_KEY'),
+        cloudflare: has('CLOUDFLARE_API_TOKEN') && has('CLOUDFLARE_ACCOUNT_ID'),
+        deepseek: has('DEEPSEEK_API_KEY'),
+        openai: has('OPENAI_API_KEY'),
+      },
+      emailConfigured: has('RESEND_API_KEY'),
+      paymentsEnabled: settings.paymentsEnabled,
+      announcementOn: settings.announcementOn,
+    };
+  }
+
+  async recentAudit(actor: AdminActor) {
+    this.assertAdmin(actor);
+    return this.settings.recentAudit(20);
+  }
+
+  /** Safe public view: banner + pricing numbers + free limit. No secrets. */
+  async publicSettings() {
+    const s = await this.settings.get();
+    return {
+      freeMonthlyLimit: s.freeMonthlyLimit,
+      freeMaxPdfPages: s.freeMaxPdfPages,
+      proPriceUsd: s.proPriceUsd,
+      firmPriceUsd: s.firmPriceUsd,
+      paymentsEnabled: s.paymentsEnabled,
+      announcement: s.announcementOn ? s.announcement : '',
+    };
   }
 }
