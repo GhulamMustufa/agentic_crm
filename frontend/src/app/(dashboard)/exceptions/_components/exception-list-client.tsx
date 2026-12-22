@@ -518,14 +518,26 @@ export function ExceptionListClient({
 
       return { previousQueries };
     },
-    onSuccess: (_, variables) => {
-      const count = variables.ids.length;
-      if (variables.action === 'APPROVE') {
-        toast.success(
-          `Batch approved ${count} ${count === 1 ? 'exception' : 'exceptions'} & recorded in your books.`,
+    onSuccess: (result, variables) => {
+      // Never fake success (QA 22 Dec): server may resolve 0 of N.
+      const data = (result as { data?: { resolvedCount?: number; failedCount?: number } })?.data;
+      const resolved = data?.resolvedCount ?? 0;
+      const failed = data?.failedCount ?? variables.ids.length - resolved;
+      if (resolved === 0) {
+        toast.error(
+          'Nothing was recorded. These rows need a category pick first — please review them one by one or in groups.',
         );
+        return;
+      }
+      if (variables.action === 'APPROVE') {
+        toast.success(`Recorded ${resolved} ${resolved === 1 ? 'row' : 'rows'} in your books.`);
       } else {
-        toast.success(`Excluded ${count} ${count === 1 ? 'exception' : 'exceptions'} from books.`);
+        toast.success(`Excluded ${resolved} ${resolved === 1 ? 'row' : 'rows'} from books.`);
+      }
+      if (failed > 0) {
+        toast.error(
+          `${failed} ${failed === 1 ? 'row was' : 'rows were'} not recorded and ${failed === 1 ? 'is' : 'are'} back in your review list.`,
+        );
       }
     },
     onError: (err, _, context) => {
@@ -534,7 +546,11 @@ export function ExceptionListClient({
           queryClient.setQueryData(key, val);
         });
       }
-      toast.error('Failed to complete batch resolution.');
+      toast.error(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Failed to complete batch resolution. Nothing was recorded.',
+      );
       console.error('Batch resolution error:', err);
     },
     onSettled: () => {
@@ -980,7 +996,11 @@ export function ExceptionListClient({
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-primary shrink-0" />
             <span className="text-foreground">
-              <strong>{highConfidenceExceptions.length} {highConfidenceExceptions.length === 1 ? 'item looks' : 'items look'} clear</strong> — AI is fairly sure (90%+) about the category.
+              <strong>
+                {highConfidenceExceptions.length}{' '}
+                {highConfidenceExceptions.length === 1 ? 'item looks' : 'items look'} clear
+              </strong>{' '}
+              — AI is fairly sure (90%+) about the category.
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -1047,9 +1067,7 @@ export function ExceptionListClient({
           onSkip={handleSkip}
           busy={resolveMutation.isPending}
           lastApproved={lastApproved}
-          onUndo={
-            lastApproved ? () => undoMutation.mutate(lastApproved.exceptionId) : undefined
-          }
+          onUndo={lastApproved ? () => undoMutation.mutate(lastApproved.exceptionId) : undefined}
           undoBusy={undoMutation.isPending}
         />
       ) : viewMode === 'table' ? (
@@ -2042,8 +2060,8 @@ export function ExceptionListClient({
             </div>
 
             <p className="text-xs text-muted-foreground mb-4">
-              Allocate this bank transaction across multiple accounts in your your books. The
-              sum of all line items must equal the total transaction amount.
+              Allocate this bank transaction across multiple accounts in your your books. The sum of
+              all line items must equal the total transaction amount.
             </p>
 
             <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">

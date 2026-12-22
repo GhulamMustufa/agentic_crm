@@ -67,7 +67,11 @@ describe('PR4 undo + safe retry + chunking', () => {
     const exc = upload.exceptions.find((e) => e.entityType === 'PROPOSAL');
     expect(exc).toBeDefined();
 
-    await service.resolveException(tenantId, userId, exc!.id, { status: 'RESOLVED' });
+    // Unknown payee suggestion is unsure (Retained Earnings): user picks a category (PR23).
+    await service.resolveException(tenantId, userId, exc!.id, {
+      status: 'RESOLVED',
+      accountCode: '6010',
+    });
     const proposalAfterApprove = await bankingRepo.findProposalById(tenantId, exc!.entityId);
     expect(proposalAfterApprove?.status).toBe('APPROVED');
     expect(proposalAfterApprove?.postedJournalEntryId).toBeDefined();

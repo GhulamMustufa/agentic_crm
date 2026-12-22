@@ -85,7 +85,11 @@ describe('PR7 edge fixes', () => {
 
   it('double approve: second is explicit already-recorded, no double journal', async () => {
     const exc = await uploadOne();
-    await service.resolveException(tenantId, userId, exc.id, { status: 'RESOLVED' });
+    // Unknown payee: pick a real category (PR23 blocks unsure suggestion).
+    await service.resolveException(tenantId, userId, exc.id, {
+      status: 'RESOLVED',
+      accountCode: '6010',
+    });
     const entries = (await ledgerService.listEntries(tenantId)).length;
     await expect(
       service.resolveException(tenantId, userId, exc.id, { status: 'RESOLVED' }),
