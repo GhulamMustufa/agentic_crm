@@ -335,6 +335,22 @@ export class BankProcessingService {
       // because only successfully parsed statements are counted.
       await this.assertFreePlanAllowsUpload(tenantId, dto.fileName, fileSha256);
 
+      // P1 (QA 22 Dec): free 100-page check BEFORE expensive parsing,
+      // using the cheap page-tree count when present. Post-parse check
+      // below stays as backstop for compressed page trees.
+      if (dto.mimeType === 'application/pdf' && !isSampleStatement(dto.fileName, fileSha256)) {
+        const buf = Buffer.isBuffer(dto.content)
+          ? dto.content
+          : Buffer.from(dto.content as string, 'base64');
+        const counts = [...buf.toString('latin1').matchAll(/\/Count\s+(\d+)/g)].map((m) =>
+          Number(m[1]),
+        );
+        const cheapPages = counts.length ? Math.max(...counts) : 0;
+        if (cheapPages > FREE_MAX_PDF_PAGES) {
+          throw new ValidationError(freePageLimitMessage(cheapPages));
+        }
+      }
+
       // 3. Document Extraction (CSV, Image, or PDF)
       let parsedData;
       try {
@@ -408,7 +424,22 @@ export class BankProcessingService {
         );
 
         void exc;
+        if (dto.mimeType.startsWith('image/')) {
+          throw new ValidationError(
+            'We could not read this photo. Please take a clear, straight photo of the full statement, or upload a PDF or CSV from your bank instead.',
+          );
+        }
         throw new ValidationError(reason.replace(/^Malformed PDF statement:\s*/i, ''));
+      }
+
+      // P1 (QA 22 Dec): 0 rows is a plain failure, never a success that
+      // burns a free credit.
+      if (!parsedData.transactions || parsedData.transactions.length === 0) {
+        throw new ValidationError(
+          dto.mimeType.startsWith('image/')
+            ? 'We could not find any rows in this photo. Please take a clear, straight photo of the full statement, or upload a PDF or CSV from your bank instead. This did not count against your free statements.'
+            : 'We could not find any rows in this statement. Please check the file, or upload a CSV from your bank instead. This did not count against your free statements.',
+        );
       }
 
       // Free-plan page limit, checked once page count is known. Throwing
@@ -1764,10 +1795,7 @@ export class BankProcessingService {
     proposal: ProposalEntity,
     targetAccountId: string,
   ): Promise<void> {
-    const tx = await this.bankingRepo.findBankTransactionById(
-      tenantId,
-      proposal.bankTransactionId,
-    );
+    const tx = await this.bankingRepo.findBankTransactionById(tenantId, proposal.bankTransactionId);
     const isOutflow = tx ? tx.direction === 'DEBIT' || tx.signedAmountCents < 0n : true;
     await this.bankingRepo.updateProposalStatus(tenantId, proposal.id, 'PROPOSED', {
       modifications: {
@@ -1815,7 +1843,16 @@ export class BankProcessingService {
         if (code === '3020') {
           continue;
         }
-        const acc = await this.ledgerService.findAccountByCode(tenantId, code);
+        if (code === '3010' || code === '3999') {
+          throw new ValidationError(
+            'That category cannot be used here. Please pick a real income or expense category, or Personal. Nothing was recorded.',
+          );
+        }
+        const acc =
+          (await this.ledgerService.findAccountByCode(tenantId, code)) ||
+          (BankProcessingService.PICKABLE_CATEGORIES[code]
+            ? await this.ensurePickedCategory(tenantId, code)
+            : null);
         if (!acc) {
           throw new ValidationError(
             `That category was not found (code ${code}). Nothing was recorded — please pick a category from the list.`,
@@ -1831,15 +1868,43 @@ export class BankProcessingService {
             'That category was not found. Nothing was recorded — please pick a category from the list.',
           );
         }
+        if (this.isDangerBulkCategory(acc.name, acc.accountCode)) {
+          throw new ValidationError(
+            'That category cannot be used here. Please pick a real income or expense category, or Personal. Nothing was recorded.',
+          );
+        }
       }
     }
 
-    const updated = await this.bankingRepo.updateExceptionStatus(
-      tenantId,
-      exceptionId,
-      dto.status,
-      userId,
-    );
+    // P0 (QA 22 Dec): single approve must not silently post to Retained
+    // Earnings / owner equity when the suggestion is unsure. Same bar as
+    // group approve: force a real category pick (Personal 3020 is fine).
+    if (
+      dto.status === 'RESOLVED' &&
+      exc.entityType === 'PROPOSAL' &&
+      exc.entityId &&
+      !dto.accountCode &&
+      !dto.accountId &&
+      !(dto.splits && dto.splits.length >= 2)
+    ) {
+      const proposal = await this.bankingRepo.findProposalById(tenantId, exc.entityId);
+      if (proposal && proposal.status === 'PROPOSED') {
+        const tx = await this.bankingRepo.findBankTransactionById(
+          tenantId,
+          proposal.bankTransactionId,
+        );
+        const isOutflow = tx ? tx.direction === 'DEBIT' || tx.signedAmountCents < 0n : true;
+        const suggestedId = isOutflow ? proposal.debitAccountId : proposal.creditAccountId;
+        const suggested = suggestedId
+          ? await this.ledgerService.getAccountById(tenantId, suggestedId).catch(() => null)
+          : null;
+        if (!suggested || this.isDangerBulkCategory(suggested.name, suggested.accountCode)) {
+          throw new ValidationError(
+            'We are not sure about this one yet. Please pick a category first, or tap Personal. Nothing was recorded.',
+          );
+        }
+      }
+    }
 
     // If the exception was generated for an accounting proposal, resolve the proposal accordingly
     if (exc.entityType === 'PROPOSAL' && exc.entityId) {
@@ -1878,7 +1943,11 @@ export class BankProcessingService {
             for (const s of dto.splits) {
               let accId = s.accountId;
               if (!accId && s.accountCode) {
-                if (s.accountCode === '3020') {
+                if (s.accountCode === '3010' || s.accountCode === '3999') {
+                  throw new ValidationError(
+                    'That category cannot be used here. Please pick a real income or expense category, or Personal. Nothing was recorded.',
+                  );
+                } else if (s.accountCode === '3020') {
                   const acc = await this.ledgerService.ensureAccount(
                     tenantId,
                     '3020',
@@ -1888,7 +1957,7 @@ export class BankProcessingService {
                   );
                   accId = acc.id;
                 } else {
-                  const acc = await this.ledgerService.findAccountByCode(tenantId, s.accountCode);
+                  const acc = await this.ensurePickedCategory(tenantId, s.accountCode);
                   if (acc) {
                     accId = acc.id;
                   }
@@ -2002,7 +2071,7 @@ export class BankProcessingService {
                   );
                   targetAccountId = acc.id;
                 } else {
-                  const acc = await this.ledgerService.findAccountByCode(tenantId, dto.accountCode);
+                  const acc = await this.ensurePickedCategory(tenantId, dto.accountCode);
                   if (acc) {
                     targetAccountId = acc.id;
                   }
@@ -2015,8 +2084,14 @@ export class BankProcessingService {
 
               await this.approveProposal(tenantId, userId, proposal.id);
             } catch (gateErr) {
+              // Never fake success: if posting failed, the card stays open
+              // and the user sees a plain error (QA 22 Dec).
               this.logger.warn(
                 `Could not auto-post proposal ${proposal.id} during exception approval: ${gateErr}`,
+              );
+              if (gateErr instanceof ValidationError) throw gateErr;
+              throw new ValidationError(
+                'We could not record this row. Nothing was recorded — please pick a category and try again.',
               );
             }
           }
@@ -2033,6 +2108,13 @@ export class BankProcessingService {
         }
       }
     }
+
+    const updated = await this.bankingRepo.updateExceptionStatus(
+      tenantId,
+      exceptionId,
+      dto.status,
+      userId,
+    );
 
     await this.auditService.recordEvent({
       tenantId,
@@ -2162,8 +2244,48 @@ export class BankProcessingService {
    * balances (both zero, e.g. plain CSV) have no proof to check.
    */
 
+  /**
+   * Standard categories the review UI offers for picking. Some (5020,
+   * 6030-6050) are not in the seeded chart, so a user pick was rejected
+   * as "pick a category" forever (QA 22 Dec). Picking one creates it.
+   */
+  private static readonly PICKABLE_CATEGORIES: Record<
+    string,
+    { name: string; classification: 'ASSET' | 'EQUITY' | 'REVENUE' | 'EXPENSE' }
+  > = {
+    '1200': { name: 'Customer Accounts Receivable', classification: 'ASSET' },
+    '3020': {
+      name: "Owner's Equity Draw (Personal / Non-Business)",
+      classification: 'EQUITY',
+    },
+    '4010': { name: 'Sales Revenue', classification: 'REVENUE' },
+    '5010': { name: 'Cost of Goods Sold', classification: 'EXPENSE' },
+    '5020': { name: 'Subcontractor & Freelancer Fees', classification: 'EXPENSE' },
+    '6010': { name: 'General & Administrative Expense', classification: 'EXPENSE' },
+    '6020': { name: 'Payroll Expense', classification: 'EXPENSE' },
+    '6030': { name: 'Bank & Processing Fees', classification: 'EXPENSE' },
+    '6040': { name: 'Professional Services', classification: 'EXPENSE' },
+    '6050': { name: 'Travel, Meals & Entertainment', classification: 'EXPENSE' },
+  };
+
+  /** Find a picked category, creating standard pickable ones on demand. */
+  private async ensurePickedCategory(tenantId: string, code: string) {
+    const existing = await this.ledgerService.findAccountByCode(tenantId, code);
+    if (existing) return existing;
+    const std = BankProcessingService.PICKABLE_CATEGORIES[code];
+    if (!std) return null;
+    return this.ledgerService.ensureAccount(
+      tenantId,
+      code,
+      std.name,
+      std.classification,
+      std.classification,
+    );
+  }
+
   /** Categories that must never be bulk-approved from a suggestion. */
   private isDangerBulkCategory(name?: string, code?: string): boolean {
+    if (code === '3020') return false; // Personal draw is an explicit safe choice
     if (code === '3010' || code === '3999') return true;
     const n = (name || '').trim();
     if (!n) return true;
@@ -2186,17 +2308,21 @@ export class BankProcessingService {
   ): Promise<{ id: string; accountCode: string; name: string } | null> {
     const accounts = await this.ledgerService.listAccounts(tenantId);
     const byId = new Map(accounts.map((a) => [a.id, a]));
-    const target = opts.accountId
+    let target = opts.accountId
       ? byId.get(opts.accountId)
       : opts.accountCode
         ? accounts.find((a) => a.accountCode === opts.accountCode)
         : undefined;
+    // A picked standard category may not be in the chart yet — create it
+    // instead of rejecting the pick forever (QA 22 Dec group bug).
+    if (!target && opts.accountCode && opts.categoryChosenByUser) {
+      target = (await this.ensurePickedCategory(tenantId, opts.accountCode)) ?? undefined;
+      if (target) byId.set(target.id, target);
+    }
 
     if (opts.categoryChosenByUser) {
       if (!target) {
-        throw new ValidationError(
-          'Pick a category for this group first. Nothing was recorded.',
-        );
+        throw new ValidationError('Pick a category for this group first. Nothing was recorded.');
       }
       if (this.isDangerBulkCategory(target.name, target.accountCode)) {
         throw new ValidationError(
@@ -2243,9 +2369,7 @@ export class BankProcessingService {
       direction = dir;
       currency = cur || currency;
       const suggestedId =
-        dir === 'OUTFLOW'
-          ? proposed?.suggestedDebitAccountId
-          : proposed?.suggestedCreditAccountId;
+        dir === 'OUTFLOW' ? proposed?.suggestedDebitAccountId : proposed?.suggestedCreditAccountId;
       const suggested = suggestedId ? byId.get(String(suggestedId)) : undefined;
       if (!suggested || this.isDangerBulkCategory(suggested.name, suggested.accountCode)) {
         throw new ValidationError(
@@ -2265,9 +2389,7 @@ export class BankProcessingService {
         );
       }
     }
-    return target
-      ? { id: target.id, accountCode: target.accountCode, name: target.name }
-      : null;
+    return target ? { id: target.id, accountCode: target.accountCode, name: target.name } : null;
   }
 
   private async assertBalanceProofForBulkApprove(
@@ -2435,9 +2557,9 @@ export class BankProcessingService {
       const proposed = exc.proposedResolution as Record<string, unknown> | undefined;
       const amountCents = BigInt(String(proposed?.amountCents || '0').replace(/\D/g, '') || '0');
       const currency = String(proposed?.currency || 'USD');
-      const direction: 'INFLOW' | 'OUTFLOW' = String(
-        proposed?.signedAmountCents || '0',
-      ).startsWith('-')
+      const direction: 'INFLOW' | 'OUTFLOW' = String(proposed?.signedAmountCents || '0').startsWith(
+        '-',
+      )
         ? 'OUTFLOW'
         : 'INFLOW';
       const targetAccountId = (

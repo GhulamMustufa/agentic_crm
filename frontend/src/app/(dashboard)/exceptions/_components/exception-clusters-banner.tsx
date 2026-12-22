@@ -27,10 +27,7 @@ import {
   undoExceptionResolution,
 } from '@/lib/api/exceptions';
 import { groupExceptionsForApproval, type ExceptionGroup } from '@/lib/upload-progress';
-import {
-  evaluateGroupSafety,
-  GROUP_CATEGORY_OPTIONS,
-} from '@/lib/group-approval';
+import { evaluateGroupSafety, GROUP_CATEGORY_OPTIONS } from '@/lib/group-approval';
 import { formatCurrency } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 
@@ -108,6 +105,11 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
       return { resolved, resolvedIds };
     },
     onSuccess: ({ resolved, resolvedIds }, args) => {
+      if (resolved === 0) {
+        toast.error('Nothing was recorded. Please pick a category for this group first.');
+        invalidate();
+        return;
+      }
       toast.success(
         `Approved ${resolved.toLocaleString()} rows (${args.label}). Each row stays a separate entry in your books.`,
       );
@@ -147,7 +149,9 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
     .map((cluster) => {
       const minConfidence =
         typeof cluster.minConfidence === 'number'
-          ? Math.round(cluster.minConfidence <= 1 ? cluster.minConfidence * 100 : cluster.minConfidence)
+          ? Math.round(
+              cluster.minConfidence <= 1 ? cluster.minConfidence * 100 : cluster.minConfidence,
+            )
           : undefined;
       const safety =
         typeof cluster.bulkSafe === 'boolean'
@@ -259,8 +263,8 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
               )}
             </div>
             <p className="text-xs text-muted-foreground hidden sm:block">
-              Safe groups approve in 1 tap. Unsure groups need a category pick first — no
-              wrong books.
+              Safe groups approve in 1 tap. Unsure groups need a category pick first — no wrong
+              books.
               {serverCards.length === 0 && ' Groups below are from rows loaded on this page.'}
             </p>
           </div>
@@ -356,7 +360,10 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <Badge variant="secondary" className="text-xs font-medium px-2 py-0.5 break-words">
+                      <Badge
+                        variant="secondary"
+                        className="text-xs font-medium px-2 py-0.5 break-words"
+                      >
                         {card.category}
                       </Badge>
                       {typeof card.minConfidence === 'number' && (
@@ -405,7 +412,9 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
                           setPickedCategory((prev) => ({ ...prev, [card.key]: e.target.value }))
                         }
                       >
-                        <option value="">Pick category for all {card.count.toLocaleString()} rows…</option>
+                        <option value="">
+                          Pick category for all {card.count.toLocaleString()} rows…
+                        </option>
                         {GROUP_CATEGORY_OPTIONS.map((option) => (
                           <option key={option.code} value={option.code}>
                             {option.name}
@@ -467,8 +476,8 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
           )}
           <p className="mt-1.5 flex items-center gap-1 text-xs text-muted-foreground">
             <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            Possible duplicates and totals that do not add up are never grouped — check those
-            one by one below.
+            Possible duplicates and totals that do not add up are never grouped — check those one by
+            one below.
           </p>
         </CardContent>
       )}

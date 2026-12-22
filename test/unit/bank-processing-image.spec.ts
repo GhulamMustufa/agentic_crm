@@ -193,7 +193,7 @@ describe('BankProcessingService - Image Statement Ingestion & Safety Gates', () 
         mimeType: 'image/png',
         content: imageContent,
       }),
-    ).rejects.toThrow('Image appears to be a pet dog photo');
+    ).rejects.toThrow(/could not read this photo/i); // plain user message, no internal AI text (PR23)
 
     // Verify statement was marked FAILED and exception was registered
     const statements = await bankingRepo.listBankStatements(tenantId);
