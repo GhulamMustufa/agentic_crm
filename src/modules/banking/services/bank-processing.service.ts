@@ -1751,6 +1751,32 @@ export class BankProcessingService {
     return all.length;
   }
 
+  /**
+   * Put a user-picked category on the correct side of the entry.
+   * Money out: debit the category, credit the bank.
+   * Money in: debit the bank, credit the category (revenue is
+   * credit-normal, so crediting it makes revenue positive).
+   * Direction comes from the bank row itself, never from whether a
+   * debit account exists — every proposal has one.
+   */
+  private async applyPickedCategory(
+    tenantId: string,
+    proposal: ProposalEntity,
+    targetAccountId: string,
+  ): Promise<void> {
+    const tx = await this.bankingRepo.findBankTransactionById(
+      tenantId,
+      proposal.bankTransactionId,
+    );
+    const isOutflow = tx ? tx.direction === 'DEBIT' || tx.signedAmountCents < 0n : true;
+    await this.bankingRepo.updateProposalStatus(tenantId, proposal.id, 'PROPOSED', {
+      modifications: {
+        debitAccountId: isOutflow ? targetAccountId : proposal.debitAccountId,
+        creditAccountId: isOutflow ? proposal.creditAccountId : targetAccountId,
+      },
+    });
+  }
+
   async resolveException(
     tenantId: string,
     userId: string,
@@ -1984,15 +2010,7 @@ export class BankProcessingService {
               }
 
               if (targetAccountId) {
-                const direction = proposal.debitAccountId ? 'OUTFLOW' : 'INFLOW';
-                await this.bankingRepo.updateProposalStatus(tenantId, proposal.id, 'PROPOSED', {
-                  modifications: {
-                    debitAccountId:
-                      direction === 'OUTFLOW' ? targetAccountId : proposal.debitAccountId,
-                    creditAccountId:
-                      direction === 'INFLOW' ? targetAccountId : proposal.creditAccountId,
-                  },
-                });
+                await this.applyPickedCategory(tenantId, proposal, targetAccountId);
               }
 
               await this.approveProposal(tenantId, userId, proposal.id);
@@ -2536,44 +2554,34 @@ export class BankProcessingService {
     let failedCount = 0;
     const resolvedExceptionIds: string[] = [];
 
-    const CHUNK_SIZE = 25;
-    for (let i = 0; i < targetExceptionIds.length; i += CHUNK_SIZE) {
-      const chunk = targetExceptionIds.slice(i, i + CHUNK_SIZE);
-      await Promise.all(
-        chunk.map(async (excId) => {
-          try {
-            if (targetAccount && dto.action === 'APPROVE') {
-              const exc = await this.bankingRepo.findExceptionItemById(tenantId, excId);
-              if (exc && exc.entityType === 'PROPOSAL' && exc.entityId) {
-                const prop = await this.bankingRepo.findProposalById(tenantId, exc.entityId);
-                if (prop && prop.status === 'PROPOSED') {
-                  const direction = prop.debitAccountId ? 'OUTFLOW' : 'INFLOW';
-                  await this.bankingRepo.updateProposalStatus(tenantId, prop.id, 'PROPOSED', {
-                    modifications: {
-                      debitAccountId: direction === 'OUTFLOW' ? targetAccount.id : prop.debitAccountId,
-                      creditAccountId:
-                        direction === 'INFLOW' ? targetAccount.id : prop.creditAccountId,
-                    },
-                  });
-                }
-              }
+    // Sequential on purpose: posting updates monthly balance rollups
+    // read-modify-write, so parallel rows in one group can overwrite
+    // each other's totals (revenue showed only the last row).
+    for (const excId of targetExceptionIds) {
+      try {
+        if (targetAccount && dto.action === 'APPROVE') {
+          const exc = await this.bankingRepo.findExceptionItemById(tenantId, excId);
+          if (exc && exc.entityType === 'PROPOSAL' && exc.entityId) {
+            const prop = await this.bankingRepo.findProposalById(tenantId, exc.entityId);
+            if (prop && prop.status === 'PROPOSED') {
+              await this.applyPickedCategory(tenantId, prop, targetAccount.id);
             }
-
-            await this.resolveException(tenantId, userId, excId, {
-              status: dto.action === 'REJECT' ? 'DISMISSED' : 'RESOLVED',
-              resolutionNotes: `Cluster resolved for payee "${dto.payee}".`,
-              accountCode:
-                dto.action === 'APPROVE' && dto.categoryChosenByUser
-                  ? targetAccount?.accountCode
-                  : undefined,
-            });
-            resolvedCount++;
-            resolvedExceptionIds.push(excId);
-          } catch {
-            failedCount++;
           }
-        }),
-      );
+        }
+
+        await this.resolveException(tenantId, userId, excId, {
+          status: dto.action === 'REJECT' ? 'DISMISSED' : 'RESOLVED',
+          resolutionNotes: `Cluster resolved for payee "${dto.payee}".`,
+          accountCode:
+            dto.action === 'APPROVE' && dto.categoryChosenByUser
+              ? targetAccount?.accountCode
+              : undefined,
+        });
+        resolvedCount++;
+        resolvedExceptionIds.push(excId);
+      } catch {
+        failedCount++;
+      }
     }
 
     let ruleRemembered = false;
