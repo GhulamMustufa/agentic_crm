@@ -237,7 +237,14 @@ describe('balance proof gate on bulk approve', () => {
       entityId: proposal.id,
       exceptionType: 'EXTRACTION_UNCERTAIN',
       severity: 'MEDIUM',
-      reason: 'synthetic',
+      reason: 'synthetic (Confidence: 95%)',
+      proposedResolution: {
+        amountCents: '1000',
+        signedAmountCents: '-1000',
+        currency: 'MYR',
+        suggestedDebitAccountId: 'debit-1',
+        suggestedCreditAccountId: 'credit-1',
+      },
     });
     const service = new BankProcessingService(
       repo,
