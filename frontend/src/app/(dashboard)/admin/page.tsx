@@ -5,7 +5,10 @@ import { Button } from '@/components/ui/button';
 
 type Company = { id: string; name: string; status: string; currency: string; members: number; statements: number; rows: number; invoices: number; ownerEmails: string[]; isTest: boolean; createdAt: string };
 type User = { id: string; email: string; fullName: string; status: string; companies: number; isAdmin: boolean; createdAt: string };
-type Overview = { companies: number; users: number; statements: number; rows: number; suspendedUsers: number };
+type Overview = { companies: number; users: number; statements: number; rows: number; suspendedUsers: number; invoices?: number; aiCostEstimateUsd?: number };
+type Settings = { freeMonthlyLimit: number; freeMaxPdfPages: number; proPriceUsd: number; firmPriceUsd: number; paymentsEnabled: boolean; announcement: string; announcementOn: boolean };
+type Health = { ai: Record<string, boolean>; emailConfigured: boolean; paymentsEnabled: boolean; announcementOn: boolean };
+type Audit = { at: string; by: string; action: string; detail: Record<string, unknown> };
 
 export default function AdminPage() {
   const [overview, setOverview] = React.useState<Overview | null>(null);
@@ -14,15 +17,22 @@ export default function AdminPage() {
   const [error, setError] = React.useState('');
   const [confirm, setConfirm] = React.useState<Record<string, string>>({});
   const [busy, setBusy] = React.useState('');
+  const [settings, setSettings] = React.useState<Settings | null>(null);
+  const [health, setHealth] = React.useState<Health | null>(null);
+  const [audit, setAudit] = React.useState<Audit[]>([]);
 
   const load = React.useCallback(async () => {
     try {
-      const [o, c, u] = await Promise.all([
+      const [o, c, u, st, h, au] = await Promise.all([
         apiClient.get<{ data: Overview }>('/admin/overview', { silent: true }),
         apiClient.get<{ data: Company[] }>('/admin/companies', { silent: true }),
         apiClient.get<{ data: User[] }>('/admin/users', { silent: true }),
+        apiClient.get<{ data: Settings }>('/admin/settings', { silent: true }),
+        apiClient.get<{ data: Health }>('/admin/health', { silent: true }),
+        apiClient.get<{ data: Audit[] }>('/admin/audit', { silent: true }),
       ]);
-      setOverview(o.data); setCompanies(c.data); setUsers(u.data); setError('');
+      setOverview(o.data); setCompanies(c.data); setUsers(u.data);
+      setSettings(st.data); setHealth(h.data); setAudit(au.data); setError('');
     } catch {
       setError('Admin access only. If this is your account, add your email to ADMIN_EMAILS on the server, then sign in again.');
     }
@@ -45,7 +55,7 @@ export default function AdminPage() {
         <p className="text-sm text-muted-foreground">All companies and users. Real company data cannot be emptied here — only TEST workspaces.</p>
       </div>
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        {[['Companies', overview.companies], ['Users', overview.users], ['Statements', overview.statements], ['Rows', overview.rows], ['Disabled users', overview.suspendedUsers]].map(([label, value]) => (
+        {[['Companies', overview.companies], ['Users', overview.users], ['Statements', overview.statements], ['Rows', overview.rows], ['Invoices', overview.invoices ?? 0], ['AI cost est. $', overview.aiCostEstimateUsd ?? 0], ['Disabled users', overview.suspendedUsers]].map(([label, value]) => (
           <div key={label as string} className="rounded-lg border bg-background p-4">
             <div className="text-2xl font-semibold">{Number(value).toLocaleString()}</div>
             <div className="text-xs text-muted-foreground">{label}</div>
@@ -53,6 +63,39 @@ export default function AdminPage() {
         ))}
       </div>
 
+
+      {settings && (
+        <section className="space-y-3 rounded-lg border bg-background p-4">
+          <h2 className="text-lg font-semibold">Common settings</h2>
+          <p className="text-sm text-muted-foreground">Change here, no code or deploy needed. Saves with an audit record below.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {([['freeMonthlyLimit', 'Free statements / month'], ['freeMaxPdfPages', 'Free max pages each'], ['proPriceUsd', 'Pro price $/month (display)'], ['firmPriceUsd', 'Firm price $/month (display)']] as const).map(([key, label]) => (
+              <label key={key} className="text-sm space-y-1 block">{label}
+                <input type="number" min={0} className="border rounded-md px-3 py-2 w-full min-h-11" value={settings[key]}
+                  onChange={(e) => setSettings({ ...settings, [key]: Number(e.target.value) })} />
+              </label>
+            ))}
+          </div>
+          <label className="text-sm space-y-1 block">Announcement banner (shown in dashboard)
+            <input className="border rounded-md px-3 py-2 w-full min-h-11" maxLength={200} value={settings.announcement}
+              placeholder="e.g. Short maintenance Sunday 2 AM"
+              onChange={(e) => setSettings({ ...settings, announcement: e.target.value })} />
+          </label>
+          <div className="flex flex-wrap gap-4 text-sm">
+            <label className="flex items-center gap-2 min-h-11"><input type="checkbox" checked={settings.announcementOn}
+              onChange={(e) => setSettings({ ...settings, announcementOn: e.target.checked })} /> Banner on</label>
+            <label className="flex items-center gap-2 min-h-11"><input type="checkbox" checked={settings.paymentsEnabled}
+              onChange={(e) => setSettings({ ...settings, paymentsEnabled: e.target.checked })} /> Payments on (switch only, no gateway yet)</label>
+          </div>
+          <Button className="min-h-11" disabled={busy === 'settings'}
+            onClick={() => act('settings', '/admin/settings', settings)}>Save settings</Button>
+          {health && (
+            <p className="text-xs text-muted-foreground">
+              Health: AI {Object.entries(health.ai).map(([k, v]) => `${k} ${v ? 'on' : 'off'}`).join(' · ')} · Email {health.emailConfigured ? 'on' : 'off (add RESEND_API_KEY on Render)'}
+            </p>
+          )}
+        </section>
+      )}
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Companies</h2>
         {companies.map((c) => (
@@ -63,6 +106,10 @@ export default function AdminPage() {
               <span className="text-xs text-muted-foreground">{c.status} · {c.currency} · {c.members} members · {c.statements} statements · {c.rows.toLocaleString()} rows · {c.invoices} invoices</span>
             </div>
             <p className="text-xs text-muted-foreground break-all">{c.ownerEmails.join(', ')}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" className="min-h-11" disabled={busy === `bonus-${c.id}`}
+                onClick={() => act(`bonus-${c.id}`, `/admin/companies/${c.id}/bonus`, { amount: 5 })}>+5 bonus statements this month</Button>
+            </div>
             {c.isTest && (
               <div className="flex flex-col sm:flex-row gap-2">
                 <input aria-label={`Type ${c.name} to empty`} placeholder={`Type "${c.name}" to empty`}
@@ -103,6 +150,14 @@ export default function AdminPage() {
               </div>
             )}
           </div>
+        ))}
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="text-lg font-semibold">Recent admin actions</h2>
+        {audit.length === 0 && <p className="text-sm text-muted-foreground">No admin actions yet.</p>}
+        {audit.map((a, i) => (
+          <p key={i} className="text-xs text-muted-foreground break-all">{new Date(a.at).toLocaleString()} · {a.action} · {a.by} · {JSON.stringify(a.detail)}</p>
         ))}
       </section>
     </div>

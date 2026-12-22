@@ -784,3 +784,10 @@ model AuditEvent {
   @@index([tenantId, createdAt(sort: Desc)])
   @@index([tenantId, entityType, entityId])
 }
+
+// Common admin operations settings (PR24): key/value, edited from Admin page.
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @default(now()) @updatedAt
+}

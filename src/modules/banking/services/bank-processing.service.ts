@@ -13,6 +13,7 @@ import {
 } from './free-plan-limit';
 import { StatementValidationService } from './statement-validation.service';
 import { AppConfigService } from '../../../core/config/config.service';
+import { AppSettingsService } from '../../../core/settings/app-settings.service';
 import {
   ConflictError,
   NotFoundError,
@@ -120,6 +121,7 @@ export class BankProcessingService {
     @Inject(OBJECT_STORAGE_TOKEN)
     private readonly storage?: IObjectStorage,
     @Optional() private readonly config?: AppConfigService,
+    @Optional() private readonly appSettings?: AppSettingsService,
   ) {
     this.validationService = validationService ?? new StatementValidationService();
   }
@@ -194,7 +196,14 @@ export class BankProcessingService {
 
   async getFreePlanUsage(tenantId: string): Promise<FreePlanUsage> {
     const statements = await this.bankingRepo.listBankStatements(tenantId);
-    return getFreePlanUsage(statements, tenantId);
+    // Admin settings (DB) override code defaults; bonus adds this month.
+    const settings = this.appSettings ? await this.appSettings.get() : null;
+    const bonus = this.appSettings ? await this.appSettings.getBonus(tenantId) : 0;
+    return getFreePlanUsage(statements, tenantId, new Date(), {
+      limit: settings?.freeMonthlyLimit,
+      maxPages: settings?.freeMaxPdfPages,
+      bonus,
+    });
   }
 
   /** Throws a plain message when the free monthly limit is already used up. Sample never counts. */
@@ -208,7 +217,7 @@ export class BankProcessingService {
     }
     const usage = await this.getFreePlanUsage(tenantId);
     if (usage.remaining <= 0) {
-      throw new ValidationError(freeLimitReachedMessage());
+      throw new ValidationError(freeLimitReachedMessage(usage.limit));
     }
   }
 
@@ -346,8 +355,11 @@ export class BankProcessingService {
           Number(m[1]),
         );
         const cheapPages = counts.length ? Math.max(...counts) : 0;
-        if (cheapPages > FREE_MAX_PDF_PAGES) {
-          throw new ValidationError(freePageLimitMessage(cheapPages));
+        const maxPages = this.appSettings
+          ? (await this.appSettings.get()).freeMaxPdfPages
+          : FREE_MAX_PDF_PAGES;
+        if (cheapPages > maxPages) {
+          throw new ValidationError(freePageLimitMessage(cheapPages, maxPages));
         }
       }
 
@@ -444,11 +456,16 @@ export class BankProcessingService {
 
       // Free-plan page limit, checked once page count is known. Throwing
       // here creates no counted statement, so this upload stays free.
+      const maxPagesAfterParse = this.appSettings
+        ? (await this.appSettings.get()).freeMaxPdfPages
+        : FREE_MAX_PDF_PAGES;
       if (
         !isSampleStatement(dto.fileName, fileSha256) &&
-        (parsedData.pageCount || 1) > FREE_MAX_PDF_PAGES
+        (parsedData.pageCount || 1) > maxPagesAfterParse
       ) {
-        throw new ValidationError(freePageLimitMessage(parsedData.pageCount || 1));
+        throw new ValidationError(
+          freePageLimitMessage(parsedData.pageCount || 1, maxPagesAfterParse),
+        );
       }
 
       // 3.25 Deterministic Financial Validation Engine (Phase 6)

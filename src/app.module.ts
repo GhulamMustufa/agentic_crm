@@ -12,6 +12,7 @@ import { EmailModule } from './core/email/email.module';
 import { FeatureFlagModule } from './core/feature-flags/feature-flag.module';
 import { LoggingModule } from './core/logging/logging.module';
 import { PrismaModule } from './core/prisma/prisma.module';
+import { SettingsModule } from './core/settings/settings.module';
 import { QueueModule } from './core/queue/queue.module';
 import { SecurityModule } from './core/security/security.module';
 import { StorageModule } from './core/storage/storage.module';
@@ -48,6 +49,7 @@ import { PayrollModule } from './modules/payroll/payroll.module';
     }),
     ConfigModule,
     PrismaModule,
+    SettingsModule,
     LoggingModule,
     ContextModule,
     SecurityModule,

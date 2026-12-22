@@ -7,6 +7,12 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 
 export function LandingPricing() {
+  const [pub, setPub] = React.useState({ freeMonthlyLimit: 5, freeMaxPdfPages: 100, proPriceUsd: 19, firmPriceUsd: 49 });
+  React.useEffect(() => {
+    fetch(`${process.env.NEXT_PUBLIC_API_URL || ''}/public/settings`)
+      .then((r) => r.json()).then((j) => { if (j?.data) setPub((p) => ({ ...p, ...j.data })); })
+      .catch(() => {});
+  }, []);
 
   const tiers = [
     {
@@ -17,8 +23,8 @@ export function LandingPricing() {
       priceAnnual: 0,
       description: 'Try it with real monthly statements. No card needed.',
       features: [
-        '5 statements / month',
-        'Up to 100 pages each',
+        `${pub.freeMonthlyLimit} statements / month`,
+        `Up to ${pub.freeMaxPdfPages} pages each`,
         'Upload PDF, CSV or photo statements',
         'Sample statement does not count',
         'Failed uploads do not count',
@@ -31,8 +37,8 @@ export function LandingPricing() {
       id: 'pro',
       name: 'Pro',
       badge: 'MOST POPULAR',
-      priceMonthly: 19,
-      priceAnnual: 19,
+      priceMonthly: pub.proPriceUsd,
+      priceAnnual: pub.proPriceUsd,
       description: 'For owners who want every statement sorted, including big files.',
       features: [
         'Unlimited statements',
@@ -48,8 +54,8 @@ export function LandingPricing() {
       id: 'firm',
       name: 'Firm',
       badge: 'FOR FIRMS & PROS',
-      priceMonthly: 49,
-      priceAnnual: 49,
+      priceMonthly: pub.firmPriceUsd,
+      priceAnnual: pub.firmPriceUsd,
       description: 'For bookkeepers and accounting firms with many clients.',
       features: [
         'Many client businesses',

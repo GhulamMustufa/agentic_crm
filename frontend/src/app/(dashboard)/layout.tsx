@@ -40,6 +40,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [currentUser, setCurrentUser] = React.useState<AuthUser | null>(null);
   const [isCheckingAuth, setIsCheckingAuth] = React.useState(true);
   const [isAdmin, setIsAdmin] = React.useState(false);
+  const [announcement, setAnnouncement] = React.useState('');
+  React.useEffect(() => {
+    apiClient.get<{ data: { announcement?: string } }>('/public/settings', { silent: true })
+      .then((r) => setAnnouncement(r.data?.announcement || '')).catch(() => {});
+  }, []);
 
   React.useEffect(() => {
     if (!authStorage.isAuthenticated()) {
@@ -253,6 +258,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         {/* Page content */}
         <main className="flex-1 overflow-y-auto p-4 md:p-6">
+          {announcement && (
+            <div className="mx-auto max-w-6xl mb-4 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 text-sm" role="status">{announcement}</div>
+          )}
           <div className="mx-auto max-w-6xl">{children}</div>
         </main>
       </div>
