@@ -228,7 +228,8 @@ describe('Real-World End-to-End Master Scenarios (6 Variations & Object Storage)
       .set('x-tenant-id', tenantAId)
       .send({
         status: 'RESOLVED',
-        resolutionNotes: 'Approved as General Office Expense after reviewing receipt.',
+        accountCode: '6030',
+        resolutionNotes: 'Approved as Rent Expense after reviewing receipt.',
       })
       .expect(200);
 

@@ -243,7 +243,12 @@ describe('balance proof gate on bulk approve', () => {
       repo,
       {} as never,
       {} as never,
-      {} as never,
+      {
+        listAccounts: async () => [
+          { id: 'debit-1', accountCode: '6030', name: 'Rent Expense' },
+          { id: 'credit-1', accountCode: '1010', name: 'Main Bank Account' },
+        ],
+      } as never,
       { recordEvent: async () => undefined } as never,
       {} as never,
       {} as never,
