@@ -154,7 +154,7 @@ describe('admin ops', () => {
     const out = await s.updateSettings(admin, { freeMonthlyLimit: 8 });
     expect(out.freeMonthlyLimit).toBe(8);
     const audit = await s.recentAudit(admin);
-    expect(audit[0].action).toBe('SETTINGS_UPDATED');
+    expect(audit[0]?.action).toBe('SETTINGS_UPDATED');
     expect(JSON.stringify(audit)).not.toContain('GEMINI');
     const health = await s.health(admin);
     expect(health.ai.gemini).toBe(true);

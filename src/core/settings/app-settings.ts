@@ -32,8 +32,8 @@ const RANGES: Record<string, [number, number]> = {
 
 function cleanNumber(key: string, value: unknown): number | undefined {
   const n = typeof value === 'number' ? value : Number(value);
-  const [min, max] = RANGES[key];
-  if (!Number.isFinite(n) || n < min || n > max) {
+  const range = RANGES[key];
+  if (!range || !Number.isFinite(n) || n < range[0] || n > range[1]) {
     return undefined;
   }
   return Math.round(n);

@@ -250,7 +250,7 @@ export class AdminService {
         { deleteMany: (args: { where: { tenantId: string } }) => Promise<{ count: number }> }
       >;
       for (const model of EMPTY_ORDER) {
-        const res = await models[model].deleteMany({ where: { tenantId } });
+        const res = await models[model]!.deleteMany({ where: { tenantId } });
         deleted[model] = res.count;
       }
     });
