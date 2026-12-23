@@ -40,7 +40,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
             <Button
               variant="ghost"
               size="sm"
-              className="h-9 text-xs sm:text-sm text-muted-foreground hover:text-foreground gap-1.5 cursor-pointer"
+              className="text-xs sm:text-sm text-muted-foreground hover:text-foreground gap-1.5 cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Back to Home</span>

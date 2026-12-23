@@ -45,6 +45,8 @@ import type {
   ResolveExceptionClusterInput,
   ResolveExceptionGroupsInput,
   UndoExceptionResolutionsInput,
+  PatternBulkPreviewInput,
+  ResolvePatternBulkInput,
 } from '../dto/banking.dto';
 
 function serializeBigInt(obj: unknown): unknown {
@@ -545,6 +547,29 @@ export class BankingController {
       user.userId,
       dto,
     );
+    return { data: serializeBigInt(result) };
+  }
+
+  // Pattern bulk: client sends pattern + limit only; server selects rows.
+  @Post('exceptions/pattern-preview')
+  @HttpCode(HttpStatus.OK)
+  async getPatternBulkPreview(
+    @CurrentUser() user: TenantSessionContext,
+    @Body() dto: PatternBulkPreviewInput,
+  ) {
+    const tenantId = this.requireTenant(user);
+    const preview = await this.bankProcessingService.getPatternBulkPreview(tenantId, dto);
+    return { data: serializeBigInt(preview) };
+  }
+
+  @Post('exceptions/resolve-pattern')
+  @HttpCode(HttpStatus.OK)
+  async resolvePatternBulk(
+    @CurrentUser() user: TenantSessionContext,
+    @Body() dto: ResolvePatternBulkInput,
+  ) {
+    const tenantId = this.requireTenant(user);
+    const result = await this.bankProcessingService.resolvePatternBulk(tenantId, user.userId, dto);
     return { data: serializeBigInt(result) };
   }
 
