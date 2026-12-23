@@ -36,7 +36,12 @@ test.describe('Clean admin companies list', () => {
       localStorage.setItem('agentic_os_tenant_id', 'org-1');
       localStorage.setItem(
         'agentic_os_user',
-        JSON.stringify({ id: 'usr-1', email: 'admin@sample.my', fullName: 'Admin', tenantId: 'org-1' }),
+        JSON.stringify({
+          id: 'usr-1',
+          email: 'admin@sample.my',
+          fullName: 'Admin',
+          tenantId: 'org-1',
+        }),
       );
       document.cookie = 'token=<redacted>; path=/';
       document.cookie = 'tenantId=org-1; path=/';
@@ -44,31 +49,71 @@ test.describe('Clean admin companies list', () => {
     await page.route('**/api/v1/**', async (route) => {
       const url = route.request().url();
       const json = (data: unknown) =>
-        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ data }),
+        });
       if (url.includes('/admin/overview'))
-        return json({ companies: 16, users: 16, statements: 120, rows: 14400, suspendedUsers: 1, invoices: 30, aiCostEstimateUsd: 2.4 });
+        return json({
+          companies: 16,
+          users: 16,
+          statements: 120,
+          rows: 14400,
+          suspendedUsers: 1,
+          invoices: 30,
+          aiCostEstimateUsd: 2.4,
+        });
       if (url.includes('/admin/companies') && url.includes('clear-preview'))
-        return json({ name: 'Sample Company 0 Sdn Bhd', isTest: false, statements: 2, rows: 240, needOk: 10, invoices: 1, bookEntries: 5, files: 2 });
+        return json({
+          name: 'Sample Company 0 Sdn Bhd',
+          isTest: false,
+          statements: 2,
+          rows: 240,
+          needOk: 10,
+          invoices: 1,
+          bookEntries: 5,
+          files: 2,
+        });
       if (url.includes('/admin/companies')) return json(companies);
       if (url.includes('/admin/users')) return json(users);
       if (url.includes('/admin/settings'))
-        return json({ freeMonthlyLimit: 5, freeMaxPdfPages: 100, proPriceUsd: 19, firmPriceUsd: 49, paymentsEnabled: false, announcement: '', announcementOn: false });
+        return json({
+          freeMonthlyLimit: 5,
+          freeMaxPdfPages: 100,
+          proPriceUsd: 19,
+          firmPriceUsd: 49,
+          paymentsEnabled: false,
+          announcement: '',
+          announcementOn: false,
+        });
       if (url.includes('/admin/health'))
-        return json({ ai: { gemini: false, deepseek: true }, emailConfigured: false, paymentsEnabled: false, announcementOn: false });
+        return json({
+          ai: { gemini: false, deepseek: true },
+          emailConfigured: false,
+          paymentsEnabled: false,
+          announcementOn: false,
+        });
       if (url.includes('/admin/audit')) return json([]);
-      if (url.includes('/organizations')) return json({ id: 'org-1', name: 'Sample Co', baseCurrency: 'MYR' });
+      if (url.includes('/organizations'))
+        return json({ id: 'org-1', name: 'Sample Co', baseCurrency: 'MYR' });
       return json({});
     });
   });
 
-  test('stats, TEST hidden default, search, filter, see more, actions menu, clear panel', async ({ page }) => {
+  test('stats, TEST hidden default, search, filter, see more, actions menu, clear panel', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1440, height: 1100 });
     await page.goto('/admin');
     await expect(page.getByRole('heading', { name: 'Companies' })).toBeVisible();
     // Default Real: TEST hidden, 10 of 12 real shown.
     await expect(page.getByText('TEST Sample')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /See more \(2 more companies\)/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Real (12)' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Real (12)' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await page.screenshot({ path: `${SHOT_DIR}/admin-companies-desktop-1440.png`, fullPage: true });
 
     // Search by owner email.
@@ -103,7 +148,10 @@ test.describe('Clean admin companies list', () => {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
       expect(overflow).toBeLessThanOrEqual(0);
-      await page.screenshot({ path: `${SHOT_DIR}/admin-companies-mobile-${width}.png`, fullPage: true });
+      await page.screenshot({
+        path: `${SHOT_DIR}/admin-companies-mobile-${width}.png`,
+        fullPage: true,
+      });
     }
   });
 });

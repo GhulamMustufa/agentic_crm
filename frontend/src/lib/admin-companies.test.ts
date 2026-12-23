@@ -15,10 +15,42 @@ const base = {
   invoices: 0,
 };
 const companies: AdminCompany[] = [
-  { ...base, id: '1', name: 'Alpha Sdn Bhd', status: 'ACTIVE', ownerEmails: ['owner@alpha.my'], isTest: false, createdAt: '2026-12-20T00:00:00Z' },
-  { ...base, id: '2', name: 'TEST Audit', status: 'ACTIVE', ownerEmails: ['a+agentic-test@gmail.com'], isTest: true, createdAt: '2026-12-22T00:00:00Z' },
-  { ...base, id: '3', name: 'Beta Trading', status: 'SUSPENDED', ownerEmails: ['boss@beta.my'], isTest: false, createdAt: '2026-12-21T00:00:00Z' },
-  { ...base, id: '4', name: 'Gamma', status: 'ACTIVE', ownerEmails: ['hi@gamma.my'], isTest: false, createdAt: '2026-12-23T00:00:00Z' },
+  {
+    ...base,
+    id: '1',
+    name: 'Alpha Sdn Bhd',
+    status: 'ACTIVE',
+    ownerEmails: ['owner@alpha.my'],
+    isTest: false,
+    createdAt: '2026-12-20T00:00:00Z',
+  },
+  {
+    ...base,
+    id: '2',
+    name: 'TEST Audit',
+    status: 'ACTIVE',
+    ownerEmails: ['a+agentic-test@gmail.com'],
+    isTest: true,
+    createdAt: '2026-12-22T00:00:00Z',
+  },
+  {
+    ...base,
+    id: '3',
+    name: 'Beta Trading',
+    status: 'SUSPENDED',
+    ownerEmails: ['boss@beta.my'],
+    isTest: false,
+    createdAt: '2026-12-21T00:00:00Z',
+  },
+  {
+    ...base,
+    id: '4',
+    name: 'Gamma',
+    status: 'ACTIVE',
+    ownerEmails: ['hi@gamma.my'],
+    isTest: false,
+    createdAt: '2026-12-23T00:00:00Z',
+  },
 ];
 
 describe('filterCompanies', () => {
@@ -43,7 +75,13 @@ describe('filterCompanies', () => {
 
 describe('companyStats', () => {
   it('counts total real test disabled statements', () => {
-    expect(companyStats(companies)).toEqual({ total: 4, real: 3, test: 1, disabled: 1, statements: 4 });
+    expect(companyStats(companies)).toEqual({
+      total: 4,
+      real: 3,
+      test: 1,
+      disabled: 1,
+      statements: 4,
+    });
   });
   it('empty list is zeros', () => {
     expect(companyStats([])).toEqual({ total: 0, real: 0, test: 0, disabled: 0, statements: 0 });

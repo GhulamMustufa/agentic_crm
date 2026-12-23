@@ -33,8 +33,7 @@ export function filterCompanies(
       if (filter === 'DISABLED' && !isDisabledCompany(c)) return false;
       if (!q) return true;
       return (
-        c.name.toLowerCase().includes(q) ||
-        c.ownerEmails.some((e) => e.toLowerCase().includes(q))
+        c.name.toLowerCase().includes(q) || c.ownerEmails.some((e) => e.toLowerCase().includes(q))
       );
     })
     .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
