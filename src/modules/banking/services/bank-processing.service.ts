@@ -33,6 +33,10 @@ import {
 } from '../../invoices/domain/invoice.repository.interface';
 import { LedgerService } from '../../ledger/services/ledger.service';
 import {
+  TENANT_REPOSITORY_TOKEN,
+  type ITenantRepository,
+} from '../../organization/domain/tenant.repository.interface';
+import {
   BANKING_REPOSITORY_TOKEN,
   type IBankingRepository,
   type CreateBankTransactionInput,
@@ -49,6 +53,9 @@ import {
   resolveExceptionClusterSchema,
   resolveExceptionGroupsSchema,
   undoExceptionResolutionsSchema,
+  patternBulkPreviewSchema,
+  resolvePatternBulkSchema,
+  PATTERN_BULK_MAX_ROWS,
 } from '../dto/banking.dto';
 import { CsvStatementParser } from '../parsers/csv-statement.parser';
 import { ImageStatementParser } from '../parsers/image-statement.parser';
@@ -75,6 +82,9 @@ import type {
   ResolveExceptionClusterInput,
   ResolveExceptionGroupsInput,
   UndoExceptionResolutionsInput,
+  PatternBulkPreviewInput,
+  ResolvePatternBulkInput,
+  PatternBulkPattern,
 } from '../dto/banking.dto';
 
 export function computeSha256(data: string | Buffer): string {
@@ -92,6 +102,14 @@ export function computeTransactionHash(
   const seqPart = sourceSequence !== undefined ? `:${sourceSequence}` : '';
   const payload = `${tenantId}:${bankAccountId}:${date}:${amountCents.toString()}:${description.trim()}${seqPart}`;
   return crypto.createHash('sha256').update(payload).digest('hex');
+}
+
+interface PatternBulkRow {
+  exceptionId: string;
+  direction: 'INFLOW' | 'OUTFLOW';
+  currency: string;
+  amountCents: bigint;
+  ownName: boolean;
 }
 
 @Injectable()
@@ -126,6 +144,12 @@ export class BankProcessingService {
     private readonly storage?: IObjectStorage,
     @Optional() private readonly config?: AppConfigService,
     @Optional() private readonly appSettings?: AppSettingsService,
+    // Company + owner names for the own-name pattern. Optional so unit
+    // tests and older wiring keep working; without it the own-name
+    // pattern simply matches nothing and says so in the preview.
+    @Optional()
+    @Inject(TENANT_REPOSITORY_TOKEN)
+    private readonly tenantRepo?: ITenantRepository,
   ) {
     this.validationService = validationService ?? new StatementValidationService();
   }
@@ -3143,6 +3167,407 @@ export class BankProcessingService {
       resolvedCount,
       failedCount,
       results,
+    };
+  }
+
+  // --- Pattern bulk approve (23 Dec 2026) ---
+  // First statement: almost every payee name is new, so remembering
+  // names does not help. Approve by pattern instead:
+  //   money in under limit  -> Sales
+  //   money out under limit -> picked expense category
+  //   own name / own transfer -> Personal
+  // The client sends only pattern + limit + currency (+ expense
+  // category). The server re-selects matching OPEN rows for this
+  // tenant and runs the same guards as smart bulk. Big rows, danger
+  // types (duplicate / totals / unassigned), other currencies and
+  // other tenants are never included. A danger suggestion (e.g.
+  // Retained Earnings) is never posted to — the pattern category the
+  // user picked is what gets recorded. Own-name rows are kept out of
+  // Sales/Expense so patterns never overlap.
+
+  private static readonly PATTERN_UNSAFE_TYPES = new Set([
+    'DUPLICATE',
+    'DUPLICATE_TRANSACTION',
+    'DUPLICATE_STATEMENT',
+    'OUT_OF_BALANCE_TRANSACTION',
+    'INVOICE_TOTAL_MISMATCH',
+    'UNASSIGNED_STATEMENT',
+    'AI_FAILURE',
+    'AI_TIMEOUT',
+  ]);
+
+  /** Lowercase word tokens, company suffixes removed. */
+  private normalizeNameTokens(name: string): string[] {
+    const suffixes = new Set([
+      'sdn',
+      'bhd',
+      'berhad',
+      'llc',
+      'ltd',
+      'limited',
+      'inc',
+      'corp',
+      'company',
+      'co',
+    ]);
+    return name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .split(' ')
+      .filter((t) => t.length > 0 && !suffixes.has(t));
+  }
+
+  /**
+   * Own-name match: payee equals company/owner name, or every word of
+   * the shorter name appears in the longer (whole words only, so
+   * "Ali" never matches "Alice"). Short names need 5+ letters total.
+   */
+  private isOwnName(payee: string, ownNames: string[]): boolean {
+    const payeeTokens = this.normalizeNameTokens(payee);
+    if (payeeTokens.length === 0) {
+      return false;
+    }
+    const payeeSet = new Set(payeeTokens);
+    for (const own of ownNames) {
+      const ownTokens = this.normalizeNameTokens(own);
+      if (ownTokens.length === 0 || ownTokens.join('').length < 5) {
+        continue;
+      }
+      if (ownTokens.every((t) => payeeSet.has(t))) {
+        return true;
+      }
+      const ownSet = new Set(ownTokens);
+      if (payeeTokens.join('').length >= 5 && payeeTokens.every((t) => ownSet.has(t))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Company legal name + member names, when tenant data is available. */
+  private async ownNamesForTenant(tenantId: string): Promise<{ names: string[]; known: boolean }> {
+    if (!this.tenantRepo) {
+      return { names: [], known: false };
+    }
+    try {
+      const [tenant, members] = await Promise.all([
+        this.tenantRepo.findTenantById(tenantId),
+        this.tenantRepo.listTenantMembers(tenantId),
+      ]);
+      const names = [
+        ...(tenant?.legalName ? [tenant.legalName] : []),
+        ...members
+          .map((m) => m.user?.fullName)
+          .filter((n): n is string => !!n && n.trim().length > 0),
+      ];
+      return { names, known: names.length > 0 };
+    } catch (err) {
+      this.logger.warn(`Could not load own names for pattern bulk: ${err}`);
+      return { names: [], known: false };
+    }
+  }
+
+  /**
+   * Select every OPEN row under the limit that a pattern may take.
+   * Pages through all open rows (first statements can have 10k+),
+   * bulk-reading proposals/transactions per page. Amount, direction
+   * and currency come from the proposal/transaction/bank account on
+   * the server — never from the client.
+   */
+  private async selectPatternBulkRows(
+    tenantId: string,
+    maxAmountCents: number,
+  ): Promise<{ rows: PatternBulkRow[]; ownNameKnown: boolean }> {
+    const { names: ownNames, known: ownNameKnown } = await this.ownNamesForTenant(tenantId);
+    const bankAccounts = await this.bankingRepo.listBankAccounts(tenantId);
+    const currencyByAccountId = new Map(
+      bankAccounts.map((a) => [a.id, (a.currency || '').toUpperCase()]),
+    );
+    const maxCents = BigInt(maxAmountCents);
+    const rows: PatternBulkRow[] = [];
+    const pageSize = 1000;
+    // Safety stop far above real first statements (13,751 rows seen).
+    const maxScan = 30000;
+    let offset = 0;
+    while (offset < maxScan) {
+      const page = await this.bankingRepo.listExceptionItems(tenantId, {
+        status: 'OPEN',
+        limit: pageSize,
+        offset,
+      });
+      if (page.length === 0) {
+        break;
+      }
+      offset += page.length;
+      const candidates = page.filter(
+        (e) =>
+          e.entityType === 'PROPOSAL' &&
+          !!e.entityId &&
+          !BankProcessingService.PATTERN_UNSAFE_TYPES.has(e.exceptionType),
+      );
+      if (candidates.length > 0) {
+        const proposalIds = [...new Set(candidates.map((e) => e.entityId))];
+        const proposals = this.bankingRepo.findProposalsByIds
+          ? await this.bankingRepo.findProposalsByIds(tenantId, proposalIds)
+          : (
+              await Promise.all(
+                proposalIds.map((id) => this.bankingRepo.findProposalById(tenantId, id)),
+              )
+            ).filter((p): p is ProposalEntity => !!p);
+        const proposalById = new Map(proposals.map((p) => [p.id, p]));
+        const txIds = [
+          ...new Set(
+            proposals.filter((p) => p.status === 'PROPOSED').map((p) => p.bankTransactionId),
+          ),
+        ];
+        const transactions = this.bankingRepo.findBankTransactionsByIds
+          ? await this.bankingRepo.findBankTransactionsByIds(tenantId, txIds)
+          : (
+              await Promise.all(
+                txIds.map((id) => this.bankingRepo.findBankTransactionById(tenantId, id)),
+              )
+            ).filter((t): t is BankTransactionEntity => !!t);
+        const txById = new Map(transactions.map((t) => [t.id, t]));
+
+        for (const exc of candidates) {
+          const proposal = proposalById.get(exc.entityId);
+          if (!proposal || proposal.status !== 'PROPOSED') {
+            continue;
+          }
+          const tx = txById.get(proposal.bankTransactionId);
+          if (!tx) {
+            continue;
+          }
+          const amountCents = proposal.amountCents;
+          // Under the limit only. Big rows (>= limit) stay one by one.
+          if (amountCents <= 0n || amountCents >= maxCents) {
+            continue;
+          }
+          const proposed = exc.proposedResolution as Record<string, unknown> | undefined;
+          const currency =
+            currencyByAccountId.get(tx.bankAccountId) ||
+            String(proposed?.currency || '').toUpperCase();
+          if (!currency) {
+            continue; // Unknown currency: never mix, never guess.
+          }
+          const isOutflow = tx.direction === 'DEBIT' || tx.signedAmountCents < 0n;
+          rows.push({
+            exceptionId: exc.id,
+            direction: isOutflow ? 'OUTFLOW' : 'INFLOW',
+            currency,
+            amountCents,
+            ownName: this.isOwnName(cleanBankPayee(tx.rawDescription), ownNames),
+          });
+        }
+      }
+      if (page.length < pageSize) {
+        break;
+      }
+    }
+    return { rows, ownNameKnown };
+  }
+
+  private patternRowsFor(
+    rows: PatternBulkRow[],
+    pattern: PatternBulkPattern,
+    currency?: string,
+  ): PatternBulkRow[] {
+    return rows.filter((r) => {
+      if (currency && r.currency !== currency) {
+        return false;
+      }
+      if (pattern === 'MONEY_IN_SALES') {
+        return r.direction === 'INFLOW' && !r.ownName;
+      }
+      if (pattern === 'MONEY_OUT_EXPENSE') {
+        return r.direction === 'OUTFLOW' && !r.ownName;
+      }
+      return r.ownName; // OWN_NAME_PERSONAL: money in or out
+    });
+  }
+
+  /** Counts + totals per pattern and currency, before any confirm. */
+  async getPatternBulkPreview(
+    tenantId: string,
+    rawDto: PatternBulkPreviewInput,
+  ): Promise<{
+    maxAmountCents: number;
+    ownNameKnown: boolean;
+    maxRowsPerApprove: number;
+    patterns: Array<{
+      pattern: PatternBulkPattern;
+      currency: string;
+      count: number;
+      totalAmountCents: string;
+      profitEffectCents: string;
+      batchCount: number;
+      batchTotalAmountCents: string;
+    }>;
+  }> {
+    const parseResult = patternBulkPreviewSchema.safeParse(rawDto);
+    if (!parseResult.success) {
+      throw new ValidationError(
+        'Pattern preview validation failed',
+        parseResult.error.errors.map((e) => ({ field: e.path.join('.'), message: e.message })),
+      );
+    }
+    const { maxAmountCents } = parseResult.data;
+    const { rows, ownNameKnown } = await this.selectPatternBulkRows(tenantId, maxAmountCents);
+    const patterns: PatternBulkPattern[] = [
+      'MONEY_IN_SALES',
+      'MONEY_OUT_EXPENSE',
+      'OWN_NAME_PERSONAL',
+    ];
+    const result = [];
+    for (const pattern of patterns) {
+      const byCurrency = new Map<string, PatternBulkRow[]>();
+      for (const row of this.patternRowsFor(rows, pattern)) {
+        const list = byCurrency.get(row.currency) ?? [];
+        list.push(row);
+        byCurrency.set(row.currency, list);
+      }
+      for (const [currency, list] of [...byCurrency.entries()].sort()) {
+        const total = list.reduce((sum, r) => sum + r.amountCents, 0n);
+        const batch = list.slice(0, PATTERN_BULK_MAX_ROWS);
+        const batchTotal = batch.reduce((sum, r) => sum + r.amountCents, 0n);
+        result.push({
+          pattern,
+          currency,
+          count: list.length,
+          totalAmountCents: total.toString(),
+          profitEffectCents:
+            pattern === 'MONEY_IN_SALES'
+              ? batchTotal.toString()
+              : pattern === 'MONEY_OUT_EXPENSE'
+                ? (-batchTotal).toString()
+                : '0',
+          batchCount: batch.length,
+          batchTotalAmountCents: batchTotal.toString(),
+        });
+      }
+    }
+    return {
+      maxAmountCents,
+      ownNameKnown,
+      maxRowsPerApprove: PATTERN_BULK_MAX_ROWS,
+      patterns: result,
+    };
+  }
+
+  /**
+   * Approve one pattern in one call. Server re-selects the rows, then
+   * reuses the fast bulk journal writes with the same direction /
+   * category / danger guards. At most PATTERN_BULK_MAX_ROWS rows per
+   * approve; the rest stay open for the next round and are reported.
+   * Names are NOT learned as rules — every name is different, and a
+   * learned rule could mis-post a future big row from the same name.
+   */
+  async resolvePatternBulk(
+    tenantId: string,
+    userId: string,
+    rawDto: ResolvePatternBulkInput,
+  ): Promise<{
+    resolvedCount: number;
+    failedCount: number;
+    resolvedExceptionIds: string[];
+    totalAmountCents: string;
+    remainingCount: number;
+    message: string;
+  }> {
+    const parseResult = resolvePatternBulkSchema.safeParse(rawDto);
+    if (!parseResult.success) {
+      throw new ValidationError(
+        'Pattern approve validation failed',
+        parseResult.error.errors.map((e) => ({ field: e.path.join('.'), message: e.message })),
+      );
+    }
+    const dto = parseResult.data;
+    this.requirePostingEnabled();
+    const currency = dto.currency.toUpperCase();
+
+    // Category is fixed by pattern on the server. A client cannot
+    // turn Sales into an expense, or Expense into Personal/Sales.
+    let accountCode: string;
+    if (dto.pattern === 'MONEY_IN_SALES') {
+      if (dto.accountCode && dto.accountCode !== '4010') {
+        throw new ValidationError(
+          'Money in under the limit is approved as Sales only. Nothing was recorded.',
+        );
+      }
+      accountCode = '4010';
+    } else if (dto.pattern === 'OWN_NAME_PERSONAL') {
+      if (dto.accountCode && dto.accountCode !== '3020') {
+        throw new ValidationError(
+          'Own-name rows are approved as Personal only. Nothing was recorded.',
+        );
+      }
+      accountCode = '3020';
+    } else {
+      if (!dto.accountCode) {
+        throw new ValidationError('Pick an expense category first. Nothing was recorded.');
+      }
+      const picked =
+        (await this.ledgerService.findAccountByCode(tenantId, dto.accountCode)) ??
+        (await this.ensurePickedCategory(tenantId, dto.accountCode));
+      if (
+        !picked ||
+        picked.classification !== 'EXPENSE' ||
+        this.isDangerBulkCategory(picked.name, picked.accountCode)
+      ) {
+        throw new ValidationError(
+          'Pick a real expense category for money out. Nothing was recorded.',
+        );
+      }
+      accountCode = dto.accountCode;
+    }
+
+    const { rows } = await this.selectPatternBulkRows(tenantId, dto.maxAmountCents);
+    const matching = this.patternRowsFor(rows, dto.pattern, currency);
+    const batch = matching.slice(0, PATTERN_BULK_MAX_ROWS);
+    const remainingCount = matching.length - batch.length;
+    if (batch.length === 0) {
+      return {
+        resolvedCount: 0,
+        failedCount: 0,
+        resolvedExceptionIds: [],
+        totalAmountCents: '0',
+        remainingCount: 0,
+        message: 'No rows match this pattern now. Nothing was recorded.',
+      };
+    }
+
+    // One group per direction (Personal can hold money in + out);
+    // never mix directions or currencies inside a group.
+    const label =
+      dto.pattern === 'MONEY_IN_SALES'
+        ? 'Pattern: money in as Sales'
+        : dto.pattern === 'MONEY_OUT_EXPENSE'
+          ? 'Pattern: money out as Expense'
+          : 'Pattern: own name as Personal';
+    const groups = (['INFLOW', 'OUTFLOW'] as const)
+      .map((direction) => ({
+        payee: label,
+        accountCode,
+        exceptionIds: batch.filter((r) => r.direction === direction).map((r) => r.exceptionId),
+        categoryChosenByUser: true,
+      }))
+      .filter((g) => g.exceptionIds.length > 0);
+
+    const result = await this.resolveExceptionGroups(tenantId, userId, {
+      groups,
+      rememberRule: false,
+    });
+    const total = batch.reduce((sum, r) => sum + r.amountCents, 0n);
+    return {
+      resolvedCount: result.resolvedCount,
+      failedCount: result.failedCount,
+      resolvedExceptionIds: result.resolvedExceptionIds,
+      totalAmountCents: total.toString(),
+      remainingCount,
+      message:
+        remainingCount > 0
+          ? `Approved ${result.resolvedCount.toLocaleString()} rows. ${remainingCount.toLocaleString()} more match this pattern — approve again for the next round.`
+          : `Approved ${result.resolvedCount.toLocaleString()} rows.`,
     };
   }
 

@@ -50,6 +50,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { formatCurrency, formatIsoDate } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import { ExceptionClustersBanner } from './exception-clusters-banner';
+import { PatternBulkCard } from './pattern-bulk-card';
 import { ReviewCard, type LastApproved } from './review-card';
 import {
   exceptionKeys,
@@ -908,6 +909,9 @@ export function ExceptionListClient({
 
   return (
     <div className="flex flex-col flex-1 min-h-0 space-y-3">
+      {/* Approve by pattern first: many new names on a first statement */}
+      <PatternBulkCard />
+
       {/* Smart Payee Clusters Banner for bulk approvals */}
       <ExceptionClustersBanner items={exceptions} />
 
