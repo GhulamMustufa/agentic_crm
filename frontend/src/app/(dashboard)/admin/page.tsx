@@ -2,8 +2,15 @@
 import * as React from 'react';
 import { apiClient } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
+import {
+  companyStats,
+  filterCompanies,
+  visibleCompanies,
+  type AdminCompany,
+  type CompanyFilter,
+} from '@/lib/admin-companies';
 
-type Company = { id: string; name: string; status: string; currency: string; members: number; statements: number; rows: number; invoices: number; ownerEmails: string[]; isTest: boolean; createdAt: string };
+type Company = AdminCompany;
 type User = { id: string; email: string; fullName: string; status: string; companies: number; isAdmin: boolean; createdAt: string };
 type Overview = { companies: number; users: number; statements: number; rows: number; suspendedUsers: number; invoices?: number; aiCostEstimateUsd?: number };
 type Settings = { freeMonthlyLimit: number; freeMaxPdfPages: number; proPriceUsd: number; firmPriceUsd: number; paymentsEnabled: boolean; announcement: string; announcementOn: boolean };
@@ -23,6 +30,11 @@ export default function AdminPage() {
   const [audit, setAudit] = React.useState<Audit[]>([]);
   const [preview, setPreview] = React.useState<Record<string, ClearPreview>>({});
   const [phrase, setPhrase] = React.useState<Record<string, string>>({});
+  const [search, setSearch] = React.useState('');
+  const [filter, setFilter] = React.useState<CompanyFilter>('REAL');
+  const [showAll, setShowAll] = React.useState(false);
+  const [openMenu, setOpenMenu] = React.useState('');
+  const [openPanel, setOpenPanel] = React.useState<{ id: string; kind: 'clear' | 'disable' } | null>(null);
 
   const load = React.useCallback(async () => {
     try {
@@ -48,6 +60,10 @@ export default function AdminPage() {
     catch { /* toast shows plain reason */ } finally { setBusy(''); }
   }
 
+  const stats = companyStats(companies);
+  const filtered = filterCompanies(companies, search, filter);
+  const shown = visibleCompanies(filtered, showAll);
+
   if (error) return <div className="p-6 max-w-2xl"><h1 className="text-2xl font-semibold mb-2">Admin</h1><p className="text-muted-foreground">{error}</p></div>;
   if (!overview) return <div className="p-6">Loading admin…</div>;
 
@@ -57,14 +73,15 @@ export default function AdminPage() {
         <h1 className="text-2xl font-semibold">Admin</h1>
         <p className="text-sm text-muted-foreground">All companies and users. Clear test data needs typed confirm. Real companies need a second confirm phrase.</p>
       </div>
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        {[['Companies', overview.companies], ['Users', overview.users], ['Statements', overview.statements], ['Rows', overview.rows], ['Invoices', overview.invoices ?? 0], ['AI cost est. $', overview.aiCostEstimateUsd ?? 0], ['Disabled users', overview.suspendedUsers]].map(([label, value]) => (
-          <div key={label as string} className="rounded-lg border bg-background p-4">
-            <div className="text-2xl font-semibold">{Number(value).toLocaleString()}</div>
+      <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
+        {[['Companies', stats.total], ['Real', stats.real], ['TEST', stats.test], ['Disabled', stats.disabled], ['Statements', stats.statements], ['Users', overview.users]].map(([label, value]) => (
+          <div key={label as string} className="rounded-lg border bg-background p-3">
+            <div className="text-xl font-semibold">{Number(value).toLocaleString()}</div>
             <div className="text-xs text-muted-foreground">{label}</div>
           </div>
         ))}
       </div>
+      <p className="text-xs text-muted-foreground -mt-6">Rows {overview.rows.toLocaleString()} · Invoices {overview.invoices ?? 0} · AI cost est. ${overview.aiCostEstimateUsd ?? 0} · Disabled users {overview.suspendedUsers}</p>
 
 
       {settings && (
@@ -100,56 +117,125 @@ export default function AdminPage() {
         </section>
       )}
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Companies</h2>
-        {companies.map((c) => (
-          <div key={c.id} className="rounded-lg border bg-background p-4 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">{c.name}</span>
-              {c.isTest && <span className="text-xs rounded bg-amber-100 text-amber-800 px-2 py-0.5">TEST</span>}
-              <span className="text-xs text-muted-foreground">{c.status} · {c.currency} · {c.members} members · {c.statements} statements · {c.rows.toLocaleString()} rows · {c.invoices} invoices</span>
-            </div>
-            <p className="text-xs text-muted-foreground break-all">{c.ownerEmails.join(', ')}</p>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" className="min-h-11" disabled={busy === `bonus-${c.id}`}
-                onClick={() => act(`bonus-${c.id}`, `/admin/companies/${c.id}/bonus`, { amount: 5 })}>+5 bonus statements this month</Button>
-            </div>
-            <div className="rounded-md border border-dashed p-3 space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-medium">Clear test data</span>
-                <Button variant="outline" className="min-h-11" disabled={busy === `preview-${c.id}`}
-                  onClick={async () => {
-                    setBusy(`preview-${c.id}`);
-                    try {
-                      const r = await apiClient.get<{ data: ClearPreview }>(`/admin/companies/${c.id}/clear-preview`);
-                      setPreview({ ...preview, [c.id]: r.data });
-                    } catch { /* toast shows plain reason */ } finally { setBusy(''); }
-                  }}>Preview what will delete</Button>
-              </div>
-              {preview[c.id] && (
-                <p className="text-xs text-muted-foreground">
-                  Will delete: {preview[c.id].statements} statements · {preview[c.id].rows.toLocaleString()} rows · {preview[c.id].needOk.toLocaleString()} need-OK items · {preview[c.id].invoices} invoices · {preview[c.id].bookEntries} book entries · {preview[c.id].files} files.
-                  Company and users stay, so you can upload again. Cannot be undone.
-                </p>
-              )}
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input aria-label={`Type ${c.name} to clear`} placeholder={`Type "${c.name}" to clear`}
-                  className="border rounded-md px-3 py-2 text-sm flex-1 min-h-11"
-                  value={confirm[c.id] || ''} onChange={(e) => setConfirm({ ...confirm, [c.id]: e.target.value })} />
-                {!c.isTest && (
-                  <input aria-label="Type CLEAR ALL DATA to confirm" placeholder="Also type CLEAR ALL DATA"
-                    className="border rounded-md px-3 py-2 text-sm flex-1 min-h-11"
-                    value={phrase[c.id] || ''} onChange={(e) => setPhrase({ ...phrase, [c.id]: e.target.value })} />
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-lg font-semibold">Companies</h2>
+          <span className="text-xs text-muted-foreground">{filtered.length} shown · TEST hidden by default</span>
+        </div>
+        <input aria-label="Search companies" placeholder="Search company or owner email"
+          className="border rounded-md px-3 py-2 text-sm w-full min-h-11 bg-background"
+          value={search} onChange={(e) => { setSearch(e.target.value); setShowAll(false); }} />
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Company filter">
+          {([['REAL', `Real (${stats.real})`], ['TEST', `TEST (${stats.test})`], ['DISABLED', `Disabled (${stats.disabled})`], ['ALL', `All (${stats.total})`]] as [CompanyFilter, string][]).map(([key, label]) => (
+            <button key={key} type="button" aria-pressed={filter === key}
+              className={`min-h-11 rounded-full border px-4 text-sm ${filter === key ? 'bg-primary text-primary-foreground' : 'bg-background'}`}
+              onClick={() => { setFilter(key); setShowAll(false); }}>{label}</button>
+          ))}
+        </div>
+        {filtered.length === 0 && <p className="text-sm text-muted-foreground">No companies match. Try another search or filter.</p>}
+        <div className="rounded-lg border bg-background divide-y">
+          {shown.map((c) => {
+            const owners = users.filter((u) => c.ownerEmails.includes(u.email) && !u.isAdmin);
+            const panel = openPanel?.id === c.id ? openPanel.kind : null;
+            return (
+              <div key={c.id} className="p-3 space-y-2">
+                <div className="flex items-start gap-2">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium truncate">{c.name}</span>
+                      {c.isTest && <span className="text-xs rounded bg-amber-100 text-amber-800 px-2 py-0.5">TEST</span>}
+                      {c.status === 'SUSPENDED' && <span className="text-xs rounded bg-red-100 text-red-800 px-2 py-0.5">DISABLED</span>}
+                    </div>
+                    <p className="text-xs text-muted-foreground truncate">{c.ownerEmails.join(', ') || 'No owner email'}</p>
+                    <p className="text-xs text-muted-foreground">{c.currency} · {c.members} members · {c.statements} statements · {c.rows.toLocaleString()} rows · {new Date(c.createdAt).toLocaleDateString()}</p>
+                  </div>
+                  <div className="relative">
+                    <button type="button" aria-label={`Actions for ${c.name}`} aria-haspopup="menu" aria-expanded={openMenu === c.id}
+                      className="min-h-11 min-w-11 rounded-md border bg-background text-lg leading-none"
+                      onClick={() => setOpenMenu(openMenu === c.id ? '' : c.id)}>⋯</button>
+                    {openMenu === c.id && (
+                      <div role="menu" className="absolute right-0 z-20 mt-1 w-56 rounded-md border bg-background shadow-lg p-1">
+                        <button type="button" role="menuitem" className="block w-full text-left rounded px-3 py-2 text-sm min-h-11 hover:bg-muted"
+                          disabled={busy === `bonus-${c.id}`}
+                          onClick={() => { setOpenMenu(''); act(`bonus-${c.id}`, `/admin/companies/${c.id}/bonus`, { amount: 5 }); }}>
+                          +5 bonus statements
+                        </button>
+                        <button type="button" role="menuitem" className="block w-full text-left rounded px-3 py-2 text-sm min-h-11 hover:bg-muted"
+                          onClick={() => { setOpenMenu(''); setOpenPanel(panel === 'clear' ? null : { id: c.id, kind: 'clear' }); }}>
+                          Clear test data…
+                        </button>
+                        {owners.length > 0 && (
+                          <button type="button" role="menuitem" className="block w-full text-left rounded px-3 py-2 text-sm min-h-11 hover:bg-muted"
+                            onClick={() => { setOpenMenu(''); setOpenPanel(panel === 'disable' ? null : { id: c.id, kind: 'disable' }); }}>
+                            Disable / enable owner…
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {panel === 'disable' && owners.map((u) => (
+                  <div key={u.id} className="rounded-md border border-dashed p-3 space-y-2">
+                    <p className="text-sm font-medium">{u.status === 'ACTIVE' ? 'Disable owner' : 'Enable owner'}: {u.email}</p>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input aria-label={`Type ${u.email} to confirm`} placeholder="Type exact email to confirm"
+                        className="border rounded-md px-3 py-2 text-sm flex-1 min-h-11"
+                        value={confirm[u.id] || ''} onChange={(e) => setConfirm({ ...confirm, [u.id]: e.target.value })} />
+                      {u.status === 'ACTIVE' ? (
+                        <Button variant="destructive" className="min-h-11" disabled={busy === u.id || confirm[u.id] !== u.email}
+                          onClick={() => act(u.id, `/admin/users/${u.id}/disable`, { confirmEmail: confirm[u.id] })}>Disable user</Button>
+                      ) : (
+                        <Button className="min-h-11" disabled={busy === u.id || confirm[u.id] !== u.email}
+                          onClick={() => act(u.id, `/admin/users/${u.id}/enable`, { confirmEmail: confirm[u.id] })}>Enable user</Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                {panel === 'clear' && (
+                  <div className="rounded-md border border-dashed p-3 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium">Clear test data</span>
+                      <Button variant="outline" className="min-h-11" disabled={busy === `preview-${c.id}`}
+                        onClick={async () => {
+                          setBusy(`preview-${c.id}`);
+                          try {
+                            const r = await apiClient.get<{ data: ClearPreview }>(`/admin/companies/${c.id}/clear-preview`);
+                            setPreview({ ...preview, [c.id]: r.data });
+                          } catch { /* toast shows plain reason */ } finally { setBusy(''); }
+                        }}>Preview what will delete</Button>
+                    </div>
+                    {preview[c.id] && (
+                      <p className="text-xs text-muted-foreground">
+                        Will delete: {preview[c.id].statements} statements · {preview[c.id].rows.toLocaleString()} rows · {preview[c.id].needOk.toLocaleString()} need-OK items · {preview[c.id].invoices} invoices · {preview[c.id].bookEntries} book entries · {preview[c.id].files} files.
+                        Company and users stay, so you can upload again. Cannot be undone.
+                      </p>
+                    )}
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input aria-label={`Type ${c.name} to clear`} placeholder={`Type "${c.name}" to clear`}
+                        className="border rounded-md px-3 py-2 text-sm flex-1 min-h-11"
+                        value={confirm[c.id] || ''} onChange={(e) => setConfirm({ ...confirm, [c.id]: e.target.value })} />
+                      {!c.isTest && (
+                        <input aria-label="Type CLEAR ALL DATA to confirm" placeholder="Also type CLEAR ALL DATA"
+                          className="border rounded-md px-3 py-2 text-sm flex-1 min-h-11"
+                          value={phrase[c.id] || ''} onChange={(e) => setPhrase({ ...phrase, [c.id]: e.target.value })} />
+                      )}
+                      <Button variant="destructive" className="min-h-11"
+                        disabled={busy === c.id || confirm[c.id] !== c.name || (!c.isTest && phrase[c.id] !== 'CLEAR ALL DATA')}
+                        onClick={() => act(c.id, `/admin/companies/${c.id}/clear-test-data`, { confirmName: confirm[c.id], confirmPhrase: phrase[c.id] || '' })}>
+                        Clear test data
+                      </Button>
+                    </div>
+                    {!c.isTest && <p className="text-xs text-muted-foreground">Real company: two confirms needed — company name + CLEAR ALL DATA.</p>}
+                  </div>
                 )}
-                <Button variant="destructive" className="min-h-11"
-                  disabled={busy === c.id || confirm[c.id] !== c.name || (!c.isTest && phrase[c.id] !== 'CLEAR ALL DATA')}
-                  onClick={() => act(c.id, `/admin/companies/${c.id}/clear-test-data`, { confirmName: confirm[c.id], confirmPhrase: phrase[c.id] || '' })}>
-                  Clear test data
-                </Button>
               </div>
-              {!c.isTest && <p className="text-xs text-muted-foreground">Real company: two confirms needed — company name + CLEAR ALL DATA.</p>}
-            </div>
-          </div>
-        ))}
+            );
+          })}
+        </div>
+        {!showAll && filtered.length > shown.length && (
+          <Button variant="outline" className="min-h-11 w-full" onClick={() => setShowAll(true)}>
+            See more ({filtered.length - shown.length} more companies)
+          </Button>
+        )}
       </section>
 
       <section className="space-y-3">
