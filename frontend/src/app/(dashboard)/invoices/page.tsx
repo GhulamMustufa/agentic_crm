@@ -28,15 +28,13 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
-  ChevronLeft,
-  ChevronRight,
   ChevronDown,
   Check,
   Landmark,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -53,6 +51,15 @@ import { formatCurrency, formatIsoDate, getCurrencySymbol } from '@/lib/formatte
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import { apiClient } from '@/lib/api-client';
 import { authStorage } from '@/lib/auth-storage';
+import { Chip } from '@/components/shared/chip';
+import { PageHeader } from '@/components/shared/page-header';
+import { StatCard } from '@/components/shared/stat-card';
+import { FilterBar } from '@/components/shared/filter-bar';
+import { ListRow } from '@/components/shared/list-row';
+import { SkeletonList } from '@/components/shared/skeleton-list';
+import { SeeMore } from '@/components/shared/see-more';
+import { ConfirmModal } from '@/components/shared/confirm-modal';
+import { EmptyState } from '@/components/shared/empty-state';
 
 import {
   useInvoicesQuery,
@@ -495,8 +502,8 @@ export default function InvoicesPage() {
     direction: 'asc' | 'desc';
   }>({ column: null, direction: 'asc' });
 
-  const [currentPage, setCurrentPage] = React.useState(1);
-  const pageSize = 50;
+  const [visibleCount, setVisibleCount] = React.useState(10);
+  const [showMoreFields, setShowMoreFields] = React.useState(false);
 
   const toggleColumnSort = (col: InvoiceSortColumn) => {
     setColumnSort((prev) => {
@@ -524,7 +531,7 @@ export default function InvoicesPage() {
   };
 
   React.useEffect(() => {
-    setCurrentPage(1);
+    setVisibleCount(10);
   }, [searchTerm, activeTab, columnSort]);
 
   const sortedInvoices = React.useMemo(() => {
@@ -559,11 +566,10 @@ export default function InvoicesPage() {
     });
   }, [filteredInvoices, columnSort]);
 
-  const totalPages = Math.max(1, Math.ceil(sortedInvoices.length / pageSize));
-  const paginatedInvoices = React.useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return sortedInvoices.slice(start, start + pageSize);
-  }, [sortedInvoices, currentPage, pageSize]);
+  const paginatedInvoices = React.useMemo(
+    () => sortedInvoices.slice(0, visibleCount),
+    [sortedInvoices, visibleCount],
+  );
 
   // Line item manipulation
   const handleAddLine = () => {
@@ -594,6 +600,7 @@ export default function InvoicesPage() {
   // Open Create Modal - Instantly opens popup (0ms) without blocking network roundtrips
   const handleOpenCreateInvoice = React.useCallback(() => {
     setIsCreatingInvoice(true);
+    setShowMoreFields(false);
     setEditingInvoiceId(null);
     setFormType('INVOICE');
     setLineMode('simple');
@@ -625,6 +632,7 @@ export default function InvoicesPage() {
     ledgerAccounts,
     getNextInvoiceNumber,
     getSuggestedAccountForType,
+    setShowMoreFields,
   ]);
 
   // Submit Handler: Create or Update Invoice
@@ -893,7 +901,7 @@ export default function InvoicesPage() {
             className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 gap-1"
           >
             <CheckCircle2 className="w-3 h-3" />
-            Paid ($0 Due)
+            Paid
           </Badge>
         );
       case 'POSTED':
@@ -902,7 +910,7 @@ export default function InvoicesPage() {
             variant="outline"
             className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-400"
           >
-            In Books (Awaiting Payment)
+            Not paid
           </Badge>
         );
       case 'OVERDUE':
@@ -922,7 +930,7 @@ export default function InvoicesPage() {
             className="bg-zinc-100 text-zinc-600 border-zinc-300 dark:bg-zinc-800 dark:text-zinc-400 line-through gap-1"
           >
             <Ban className="w-3 h-3" />
-            Voided (Reversed)
+            Cancelled
           </Badge>
         );
       case 'DRAFT':
@@ -931,7 +939,7 @@ export default function InvoicesPage() {
             variant="outline"
             className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400"
           >
-            Draft (Not in Books)
+            Draft
           </Badge>
         );
       default:
@@ -941,258 +949,109 @@ export default function InvoicesPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Invoices & Vendor Bills</h1>
-          <p className="text-muted-foreground mt-1">
-            Track money owed by customers (Sales Invoices) and bills you owe suppliers (Vendor
-            Bills).
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2 w-full md:w-auto">
-          <Button
-            variant="outline"
-            onClick={() => fetchInvoices()}
-            disabled={loading || isRefetching}
-          >
-            <RotateCw className={`w-4 h-4 mr-2 ${loading || isRefetching ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-          <Button
-            onClick={handleOpenCreateInvoice}
-            className="cursor-pointer font-semibold shadow-md"
-          >
-            <Plus className="w-4 h-4 mr-2" />
-            Create Invoice or Bill
-          </Button>
-        </div>
+      <PageHeader
+        title="Invoices"
+        help="Money customers owe you, and bills you owe."
+        action={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => fetchInvoices()}
+              disabled={loading || isRefetching}
+              className="min-h-11"
+            >
+              <RotateCw
+                className={`w-4 h-4 mr-2 ${loading || isRefetching ? 'animate-spin' : ''}`}
+              />
+              Refresh
+            </Button>
+            {!loading && invoices.length > 0 ? (
+              <Button onClick={handleOpenCreateInvoice} className="min-h-11 font-semibold">
+                <Plus className="w-4 h-4 mr-2" />
+                Create invoice
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+        <StatCard
+          label="Customers owe you"
+          loading={loading}
+          value={formatCurrency(receivablesTotal, primaryCurrency)}
+          help="Not paid yet"
+          icon={<ArrowDownLeft className="h-4 w-4 text-emerald-500" />}
+          valueClassName="text-emerald-600 dark:text-emerald-400"
+        />
+        <StatCard
+          label="You owe suppliers"
+          loading={loading}
+          value={formatCurrency(payablesTotal, primaryCurrency)}
+          help="Bills to pay"
+          icon={<ArrowUpRight className="h-4 w-4 text-rose-500" />}
+        />
+        <StatCard
+          label="Overdue"
+          loading={loading}
+          value={`${overdueCount} ${overdueCount === 1 ? 'invoice' : 'invoices'}`}
+          help={overdueCount > 0 ? 'Please chase payment' : 'Nothing overdue'}
+          icon={<AlertTriangle className="h-4 w-4 text-rose-500" />}
+          valueClassName={overdueCount > 0 ? 'text-rose-500' : 'text-emerald-500'}
+        />
+        <StatCard
+          label="Books check"
+          loading={loading}
+          value="✓ OK"
+          help="Books balance"
+          icon={<ShieldCheck className="h-4 w-4 text-emerald-500" />}
+          valueClassName="text-emerald-600 dark:text-emerald-400"
+        />
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-        <Card className="border-border/70">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2 p-3.5 sm:p-5">
-            <CardTitle className="text-xs sm:text-sm font-medium">Customer Receivables</CardTitle>
-            <ArrowDownLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-500" />
-          </CardHeader>
-          <CardContent className="p-3.5 sm:p-5 pt-0 sm:pt-0">
-            {loading ? (
-              <div className="h-7 w-28 bg-muted animate-pulse rounded my-0.5" />
-            ) : (
-              <div className="text-lg sm:text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                {formatCurrency(receivablesTotal, primaryCurrency)}
-              </div>
-            )}
-            <p className="text-xs text-muted-foreground mt-0.5 sm:mt-1 truncate">
-              {loading ? 'Calculating customer receivables...' : 'Sales invoices in General Ledger'}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-border/70">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2 p-3.5 sm:p-5">
-            <CardTitle className="text-xs sm:text-sm font-medium">Supplier Payables</CardTitle>
-            <ArrowUpRight className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-rose-500" />
-          </CardHeader>
-          <CardContent className="p-3.5 sm:p-5 pt-0 sm:pt-0">
-            {loading ? (
-              <div className="h-7 w-28 bg-muted animate-pulse rounded my-0.5" />
-            ) : (
-              <div className="text-lg sm:text-2xl font-bold tabular-nums text-foreground">
-                {formatCurrency(payablesTotal, primaryCurrency)}
-              </div>
-            )}
-            <p className="text-xs text-muted-foreground mt-0.5 sm:mt-1 truncate">
-              {loading ? 'Calculating supplier payables...' : 'Vendor bills awaiting payout'}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-border/70">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2 p-3.5 sm:p-5">
-            <CardTitle className="text-xs sm:text-sm font-medium">Overdue Invoices</CardTitle>
-            <AlertTriangle className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-rose-500" />
-          </CardHeader>
-          <CardContent className="p-3.5 sm:p-5 pt-0 sm:pt-0">
-            {loading ? (
-              <div className="h-7 w-20 bg-muted animate-pulse rounded my-0.5" />
-            ) : (
-              <div
-                className={`text-lg sm:text-2xl font-bold tabular-nums ${
-                  overdueCount > 0 ? 'text-rose-500' : 'text-emerald-500'
-                }`}
-              >
-                {overdueCount} {overdueCount === 1 ? 'Invoice' : 'Invoices'}
-              </div>
-            )}
-            <p className="text-xs text-muted-foreground mt-0.5 sm:mt-1 truncate">
-              {loading
-                ? 'Auditing payment terms...'
-                : overdueCount > 0
-                  ? 'Action required for collection'
-                  : 'Zero overdue balances'}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="border-border/70">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2 p-3.5 sm:p-5">
-            <CardTitle className="text-xs sm:text-sm font-medium">Books protection</CardTitle>
-            <ShieldCheck className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-500" />
-          </CardHeader>
-          <CardContent className="p-3.5 sm:p-5 pt-0 sm:pt-0">
-            {loading ? (
-              <div className="h-7 w-28 bg-muted animate-pulse rounded my-0.5" />
-            ) : (
-              <div className="text-lg sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-                100% Audit Ready
-              </div>
-            )}
-            <p className="text-xs text-muted-foreground mt-0.5 sm:mt-1 truncate">
-              {loading ? 'Verifying reversal invariants...' : 'Automated reversal on voiding'}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Filter Tabs & Search */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 sm:pb-0 w-full sm:w-auto">
-          <Button
-            variant={activeTab === 'ALL' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setActiveTab('ALL')}
-          >
-            All Items {loading ? '' : `(${invoices.length})`}
-          </Button>
-          <Button
-            variant={activeTab === 'RECEIVABLE' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setActiveTab('RECEIVABLE')}
-          >
-            🏢 Customer Invoices
-          </Button>
-          <Button
-            variant={activeTab === 'PAYABLE' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setActiveTab('PAYABLE')}
-          >
-            📦 Vendor Bills
-          </Button>
-          <Button
-            variant={activeTab === 'OVERDUE' ? 'default' : 'outline'}
-            size="sm"
-            onClick={() => setActiveTab('OVERDUE')}
-          >
-            ⚠️ Overdue {loading ? '' : `(${overdueCount})`}
-          </Button>
-        </div>
-
-        <div className="relative w-full sm:w-72">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input
-            type="search"
-            placeholder="Search by invoice # or client..."
-            className="pl-8"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
-        </div>
-      </div>
+      <FilterBar
+        searchValue={searchTerm}
+        onSearchChange={setSearchTerm}
+        searchPlaceholder="Search name or number…"
+        searchLabel="Search invoices"
+        count={loading ? undefined : `${sortedInvoices.length} shown`}
+      >
+        <Chip selected={activeTab === 'ALL'} onClick={() => setActiveTab('ALL')}>
+          All{loading ? '' : ` (${invoices.length})`}
+        </Chip>
+        <Chip selected={activeTab === 'RECEIVABLE'} onClick={() => setActiveTab('RECEIVABLE')}>
+          Customers
+        </Chip>
+        <Chip selected={activeTab === 'PAYABLE'} onClick={() => setActiveTab('PAYABLE')}>
+          Supplier bills
+        </Chip>
+        <Chip selected={activeTab === 'OVERDUE'} onClick={() => setActiveTab('OVERDUE')}>
+          Overdue{loading ? '' : ` (${overdueCount})`}
+        </Chip>
+      </FilterBar>
 
       {/* Invoices Table Card */}
       <Card>
         <CardContent className="p-0">
           {loading ? (
-            <div>
-              {/* Desktop Skeleton */}
-              <div className="hidden md:block">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Type</TableHead>
-                      <TableHead>Document #</TableHead>
-                      <TableHead>Customer / Vendor</TableHead>
-                      <TableHead>Issue Date</TableHead>
-                      <TableHead>Due Date</TableHead>
-                      <TableHead className="text-right">Total Amount</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {Array.from({ length: 6 }).map((_, i) => (
-                      <TableRow key={i}>
-                        <TableCell>
-                          <div className="h-5 w-24 bg-muted animate-pulse rounded" />
-                        </TableCell>
-                        <TableCell>
-                          <div className="h-4 w-28 bg-muted animate-pulse rounded" />
-                        </TableCell>
-                        <TableCell>
-                          <div className="h-4 w-36 bg-muted animate-pulse rounded" />
-                        </TableCell>
-                        <TableCell>
-                          <div className="h-4 w-20 bg-muted animate-pulse rounded" />
-                        </TableCell>
-                        <TableCell>
-                          <div className="h-4 w-20 bg-muted animate-pulse rounded" />
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="h-4 w-20 bg-muted animate-pulse rounded ml-auto" />
-                        </TableCell>
-                        <TableCell>
-                          <div className="h-5 w-20 bg-muted animate-pulse rounded" />
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="h-7 w-20 bg-muted animate-pulse rounded ml-auto" />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-
-              {/* Mobile Skeleton */}
-              <div className="md:hidden divide-y divide-border">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-1.5 flex-1">
-                        <div className="h-4 w-24 bg-muted animate-pulse rounded" />
-                        <div className="h-4 w-36 bg-muted animate-pulse rounded" />
-                      </div>
-                      <div className="h-5 w-16 bg-muted animate-pulse rounded shrink-0" />
-                    </div>
-                    <div className="flex items-center justify-between pt-1">
-                      <div className="h-3 w-28 bg-muted animate-pulse rounded" />
-                      <div className="h-6 w-20 bg-muted animate-pulse rounded" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <SkeletonList rows={6} label="Loading invoices" />
           ) : invoices.length === 0 ? (
-            <div className="py-12 text-center text-muted-foreground space-y-3">
-              <FileText className="w-10 h-10 mx-auto text-muted-foreground/60" />
-              <div>
-                <h4 className="font-semibold text-sm">No Invoices Found</h4>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Create a sales invoice or vendor bill to record it in your General Ledger.
-                </p>
-              </div>
-              <Button size="sm" onClick={handleOpenCreateInvoice}>
-                <Plus className="w-4 h-4 mr-1" /> Create Invoice
-              </Button>
+            <div className="p-4">
+              <EmptyState
+                icon={FileText}
+                title="No invoices yet"
+                description="Create your first invoice in under a minute."
+                actionLabel="Create invoice"
+                onAction={handleOpenCreateInvoice}
+              />
             </div>
           ) : sortedInvoices.length === 0 ? (
             <div className="py-12 text-center text-muted-foreground space-y-3">
               <Search className="w-8 h-8 mx-auto text-muted-foreground/60" />
               <div>
-                <h4 className="font-semibold text-sm">No Matching Invoices Found</h4>
+                <h4 className="font-semibold text-sm">Nothing matches</h4>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Try adjusting your search criteria or switching to a different tab.
+                  Try a different search or tap All.
                 </p>
               </div>
               <Button
@@ -1203,7 +1062,7 @@ export default function InvoicesPage() {
                   setActiveTab('ALL');
                 }}
               >
-                Reset Filters
+                Show all
               </Button>
             </div>
           ) : (
@@ -1217,14 +1076,14 @@ export default function InvoicesPage() {
                         className="cursor-pointer hover:text-foreground select-none group"
                         onClick={() => toggleColumnSort('type')}
                       >
-                        <div className="flex items-center">Type {renderSortIcon('type')}</div>
+                        <div className="flex items-center">Kind {renderSortIcon('type')}</div>
                       </TableHead>
                       <TableHead
                         className="cursor-pointer hover:text-foreground select-none group"
                         onClick={() => toggleColumnSort('invoiceNumber')}
                       >
                         <div className="flex items-center">
-                          Document # {renderSortIcon('invoiceNumber')}
+                          Number {renderSortIcon('invoiceNumber')}
                         </div>
                       </TableHead>
                       <TableHead
@@ -1232,38 +1091,34 @@ export default function InvoicesPage() {
                         onClick={() => toggleColumnSort('counterpartyName')}
                       >
                         <div className="flex items-center">
-                          Customer / Vendor {renderSortIcon('counterpartyName')}
+                          Name {renderSortIcon('counterpartyName')}
                         </div>
                       </TableHead>
                       <TableHead
                         className="cursor-pointer hover:text-foreground select-none group"
                         onClick={() => toggleColumnSort('issueDate')}
                       >
-                        <div className="flex items-center">
-                          Issue Date {renderSortIcon('issueDate')}
-                        </div>
+                        <div className="flex items-center">Date {renderSortIcon('issueDate')}</div>
                       </TableHead>
                       <TableHead
                         className="cursor-pointer hover:text-foreground select-none group"
                         onClick={() => toggleColumnSort('dueDate')}
                       >
-                        <div className="flex items-center">
-                          Due Date {renderSortIcon('dueDate')}
-                        </div>
+                        <div className="flex items-center">Pay by {renderSortIcon('dueDate')}</div>
                       </TableHead>
                       <TableHead
                         className="text-right cursor-pointer hover:text-foreground select-none group"
                         onClick={() => toggleColumnSort('totalAmount')}
                       >
                         <div className="flex items-center justify-end">
-                          Total Amount {renderSortIcon('totalAmount')}
+                          Money {renderSortIcon('totalAmount')}
                         </div>
                       </TableHead>
                       <TableHead
                         className="cursor-pointer hover:text-foreground select-none group"
                         onClick={() => toggleColumnSort('status')}
                       >
-                        <div className="flex items-center">Status {renderSortIcon('status')}</div>
+                        <div className="flex items-center">Paid? {renderSortIcon('status')}</div>
                       </TableHead>
                       <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
@@ -1277,14 +1132,14 @@ export default function InvoicesPage() {
                               variant="outline"
                               className="text-xs font-semibold border-emerald-500/30 text-emerald-600 bg-emerald-500/10 px-2 py-0.5"
                             >
-                              Customer Invoice
+                              Customer
                             </Badge>
                           ) : (
                             <Badge
                               variant="outline"
                               className="text-xs font-semibold border-blue-500/30 text-blue-600 bg-blue-500/10 px-2 py-0.5"
                             >
-                              Vendor Bill
+                              Supplier bill
                             </Badge>
                           )}
                         </TableCell>
@@ -1329,13 +1184,13 @@ export default function InvoicesPage() {
                                 ) : (
                                   <Send className="w-3.5 h-3.5 mr-1" />
                                 )}
-                                Record to Books
+                                Save to books
                               </Button>
                             ) : inv.status === 'POSTED' || inv.status === 'OVERDUE' ? (
                               <div className="flex items-center gap-1.5">
                                 <span className="text-xs text-muted-foreground flex items-center gap-1">
                                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                                  In Books
+                                  Saved ✓
                                 </span>
                                 <Button
                                   variant="ghost"
@@ -1350,13 +1205,16 @@ export default function InvoicesPage() {
                                   ) : (
                                     <Ban className="w-3 h-3 mr-1" />
                                   )}
-                                  Void
+                                  Cancel
                                 </Button>
                               </div>
                             ) : (
-                              <span className="text-xs text-muted-foreground flex items-center justify-end gap-1">
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                                {inv.status}
+                              <span className="text-xs text-muted-foreground">
+                                {inv.status === 'PAID'
+                                  ? 'Paid ✓'
+                                  : inv.status === 'VOID'
+                                    ? 'Cancelled'
+                                    : 'Draft'}
                               </span>
                             )}
                           </div>
@@ -1367,151 +1225,98 @@ export default function InvoicesPage() {
                 </Table>
               </div>
 
-              {/* Mobile Card List View */}
+              {/* Mobile: simple list first — name, money, paid or not */}
               <div className="md:hidden divide-y divide-border">
                 {paginatedInvoices.map((inv) => (
-                  <div key={inv.id} className="p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {inv.type === 'ACCOUNTS_RECEIVABLE' ? (
-                            <Badge
-                              variant="outline"
-                              className="text-xs font-semibold border-emerald-500/30 text-emerald-600 bg-emerald-500/10 px-2 py-0.5"
-                            >
-                              Customer Invoice
-                            </Badge>
-                          ) : (
-                            <Badge
-                              variant="outline"
-                              className="text-xs font-semibold border-blue-500/30 text-blue-600 bg-blue-500/10 px-2 py-0.5"
-                            >
-                              Vendor Bill
-                            </Badge>
-                          )}
-                          <span className="font-mono text-xs font-semibold text-foreground">
-                            {inv.invoiceNumber}
-                          </span>
-                        </div>
-                        <div className="font-medium text-sm text-foreground mt-1 truncate">
-                          {inv.counterpartyName}
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <div className="font-mono font-bold text-base tabular-nums text-foreground">
+                  <ListRow
+                    key={inv.id}
+                    title={inv.counterpartyName}
+                    subtitle={`${inv.type === 'ACCOUNTS_RECEIVABLE' ? 'Customer' : 'Supplier bill'} · ${inv.invoiceNumber}`}
+                    right={
+                      <>
+                        <div className="font-mono text-base font-bold tabular-nums">
                           {formatCurrency(inv.totalAmount, inv.currency)}
                         </div>
                         <div className="mt-1 flex justify-end">{getStatusBadge(inv.status)}</div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs text-muted-foreground pt-1 border-t border-border/40">
-                      <div>
-                        <span>Due: </span>
-                        <span className="font-mono font-medium text-foreground">
-                          {formatIsoDate(inv.dueDate)}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                        {inv.type === 'ACCOUNTS_RECEIVABLE' && inv.status !== 'VOID' && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleOpenSendModal(inv)}
-                            className="h-7 text-xs text-primary hover:text-primary hover:bg-primary/10 cursor-pointer px-2"
-                            title="Email invoice to customer"
-                          >
-                            <Mail className="w-3.5 h-3.5 mr-1" />
-                            Email
-                          </Button>
-                        )}
-                        {inv.status === 'DRAFT' ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handlePostDraftInvoice(inv.id, inv.issueDate)}
-                            disabled={postingInvoiceId === inv.id}
-                            className="h-7 text-xs text-primary cursor-pointer px-2.5"
-                          >
-                            {postingInvoiceId === inv.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
-                            ) : (
-                              <Send className="w-3.5 h-3.5 mr-1" />
-                            )}
-                            Record to Books
-                          </Button>
-                        ) : inv.status === 'POSTED' || inv.status === 'OVERDUE' ? (
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs text-muted-foreground flex items-center gap-1 font-medium">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                              In Books
-                            </span>
+                      </>
+                    }
+                    footer={
+                      <div className="flex items-center justify-between text-xs text-muted-foreground pt-1 border-t border-border/40">
+                        <div>
+                          <span>Due: </span>
+                          <span className="font-mono font-medium text-foreground">
+                            {formatIsoDate(inv.dueDate)}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                          {inv.type === 'ACCOUNTS_RECEIVABLE' && inv.status !== 'VOID' && (
                             <Button
-                              variant="ghost"
+                              variant="outline"
                               size="sm"
-                              onClick={() => handleOpenVoidModal(inv.id, inv.invoiceNumber)}
-                              disabled={voidingInvoiceId === inv.id}
-                              className="h-7 px-2 text-xs text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                              onClick={() => handleOpenSendModal(inv)}
+                              className="h-7 text-xs text-primary hover:text-primary hover:bg-primary/10 cursor-pointer px-2"
+                              title="Email invoice to customer"
                             >
-                              {voidingInvoiceId === inv.id ? (
-                                <Loader2 className="w-3 h-3 animate-spin mr-1" />
-                              ) : (
-                                <Ban className="w-3 h-3 mr-1" />
-                              )}
-                              Void
+                              <Mail className="w-3.5 h-3.5 mr-1" />
+                              Email
                             </Button>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">{inv.status}</span>
-                        )}
+                          )}
+                          {inv.status === 'DRAFT' ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handlePostDraftInvoice(inv.id, inv.issueDate)}
+                              disabled={postingInvoiceId === inv.id}
+                              className="h-7 text-xs text-primary cursor-pointer px-2.5"
+                            >
+                              {postingInvoiceId === inv.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
+                              ) : (
+                                <Send className="w-3.5 h-3.5 mr-1" />
+                              )}
+                              Save to books
+                            </Button>
+                          ) : inv.status === 'POSTED' || inv.status === 'OVERDUE' ? (
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs text-muted-foreground flex items-center gap-1 font-medium">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                                Saved ✓
+                              </span>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleOpenVoidModal(inv.id, inv.invoiceNumber)}
+                                disabled={voidingInvoiceId === inv.id}
+                                className="h-7 px-2 text-xs text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                              >
+                                {voidingInvoiceId === inv.id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin mr-1" />
+                                ) : (
+                                  <Ban className="w-3 h-3 mr-1" />
+                                )}
+                                Cancel
+                              </Button>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">
+                              {inv.status === 'PAID'
+                                ? 'Paid ✓'
+                                : inv.status === 'VOID'
+                                  ? 'Cancelled'
+                                  : 'Draft'}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </div>
+                    }
+                  />
                 ))}
               </div>
 
-              {/* Pagination Controls */}
-              {sortedInvoices.length > pageSize && (
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t bg-muted/20">
-                  <div className="text-xs text-muted-foreground">
-                    Showing{' '}
-                    <span className="font-medium text-foreground">
-                      {(currentPage - 1) * pageSize + 1}
-                    </span>{' '}
-                    to{' '}
-                    <span className="font-medium text-foreground">
-                      {Math.min(currentPage * pageSize, sortedInvoices.length)}
-                    </span>{' '}
-                    of <span className="font-medium text-foreground">{sortedInvoices.length}</span>{' '}
-                    invoices
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                      disabled={currentPage === 1}
-                      className="h-8 px-2.5 text-xs"
-                    >
-                      <ChevronLeft className="w-3.5 h-3.5 mr-1" />
-                      Previous
-                    </Button>
-                    <span className="text-xs font-mono px-2 text-muted-foreground">
-                      Page {currentPage} of {totalPages}
-                    </span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                      disabled={currentPage >= totalPages}
-                      className="h-8 px-2.5 text-xs"
-                    >
-                      Next
-                      <ChevronRight className="w-3.5 h-3.5 ml-1" />
-                    </Button>
-                  </div>
-                </div>
-              )}
+              <SeeMore
+                remaining={sortedInvoices.length - paginatedInvoices.length}
+                onClick={() => setVisibleCount((c) => c + 10)}
+              />
             </>
           )}
         </CardContent>
@@ -1532,14 +1337,11 @@ export default function InvoicesPage() {
                 <div>
                   <h2 className="text-lg sm:text-xl font-bold flex items-center gap-2">
                     <Receipt className="w-5 h-5 text-primary" />
-                    {editingInvoiceId ? 'Edit Draft' : 'Record New'}{' '}
-                    {formType === 'INVOICE'
-                      ? 'Customer Invoice (Money In)'
-                      : 'Supplier Bill (Money Out)'}
+                    {editingInvoiceId ? 'Edit draft' : 'Create'}{' '}
+                    {formType === 'INVOICE' ? 'invoice' : 'supplier bill'}
                   </h2>
                   <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-                    Will record double-entry balance to Accounts{' '}
-                    {formType === 'INVOICE' ? 'Receivable (1200)' : 'Payable (2010)'}.
+                    Four things first. The rest is under More options.
                   </p>
                 </div>
                 <Button
@@ -1559,20 +1361,20 @@ export default function InvoicesPage() {
                   size="sm"
                   variant={formType === 'INVOICE' ? 'default' : 'outline'}
                   onClick={() => handleSwitchFormType('INVOICE')}
-                  className="rounded-full cursor-pointer text-xs h-8"
+                  className="min-h-11 rounded-full cursor-pointer text-xs"
                 >
                   <ArrowDownLeft className="w-3.5 h-3.5 mr-1 text-emerald-400" />
-                  Customer Invoice (Money In)
+                  Customer invoice — money in
                 </Button>
                 <Button
                   type="button"
                   size="sm"
                   variant={formType === 'BILL' ? 'default' : 'outline'}
                   onClick={() => handleSwitchFormType('BILL')}
-                  className="rounded-full cursor-pointer text-xs h-8"
+                  className="min-h-11 rounded-full cursor-pointer text-xs"
                 >
                   <ArrowUpRight className="w-3.5 h-3.5 mr-1 text-blue-400" />
-                  Vendor Bill (Money Out)
+                  Supplier bill — money out
                 </Button>
               </div>
             </div>
@@ -1592,9 +1394,7 @@ export default function InvoicesPage() {
                         htmlFor="counterpartyInput"
                         className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5"
                       >
-                        {formType === 'INVOICE'
-                          ? 'Customer / Client Name'
-                          : 'Vendor / Supplier Name'}
+                        {formType === 'INVOICE' ? 'Who pays?' : 'Who do you pay?'}
                         {selectedCounterpartyId ? (
                           <Badge
                             variant="outline"
@@ -1839,12 +1639,12 @@ export default function InvoicesPage() {
                     )}
                   </div>
 
-                  <div className="space-y-1.5">
+                  <div className={showMoreFields ? 'space-y-1.5' : 'hidden'}>
                     <Label
                       htmlFor="invoiceNumber"
                       className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
                     >
-                      Invoice Number
+                      Invoice number
                     </Label>
                     <Input
                       id="invoiceNumber"
@@ -1859,12 +1659,12 @@ export default function InvoicesPage() {
 
                 {/* Row 2: Dates & Currency */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="space-y-1.5">
+                  <div className={showMoreFields ? 'space-y-1.5' : 'hidden'}>
                     <Label
                       htmlFor="issueDate"
                       className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
                     >
-                      Issue Date
+                      Date
                     </Label>
                     <Input
                       id="issueDate"
@@ -1881,7 +1681,7 @@ export default function InvoicesPage() {
                       htmlFor="dueDate"
                       className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
                     >
-                      Payment Due Date
+                      Pay by
                     </Label>
                     <Input
                       id="dueDate"
@@ -1893,12 +1693,12 @@ export default function InvoicesPage() {
                     />
                   </div>
 
-                  <div className="space-y-1.5">
+                  <div className={showMoreFields ? 'space-y-1.5' : 'hidden'}>
                     <Label
                       htmlFor="formCurrency"
                       className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
                     >
-                      Billing Currency
+                      Money type
                     </Label>
                     <select
                       id="formCurrency"
@@ -1919,7 +1719,7 @@ export default function InvoicesPage() {
                 <div className="space-y-3 pt-2">
                   <div className="flex justify-between items-center border-b border-border/50 pb-2">
                     <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      Line Item Breakdown
+                      What is it for?
                     </Label>
                     <Button
                       type="button"
@@ -1940,7 +1740,7 @@ export default function InvoicesPage() {
                       >
                         <div className="md:col-span-5 space-y-1">
                           <Label className="text-xs text-muted-foreground font-medium">
-                            Description
+                            What for?
                           </Label>
                           <Input
                             placeholder="e.g. Consulting services"
@@ -1953,9 +1753,9 @@ export default function InvoicesPage() {
                           />
                         </div>
 
-                        <div className="md:col-span-3 space-y-1">
+                        <div className={showMoreFields ? 'md:col-span-3 space-y-1' : 'hidden'}>
                           <Label className="text-xs text-muted-foreground font-medium">
-                            General Ledger Category
+                            Category (for accountant)
                           </Label>
                           <select
                             value={line.accountId}
@@ -1971,7 +1771,7 @@ export default function InvoicesPage() {
                         </div>
 
                         <div className="grid grid-cols-2 md:grid-cols-3 md:col-span-4 gap-2 items-end">
-                          <div className="space-y-1">
+                          <div className={showMoreFields ? 'space-y-1' : 'hidden'}>
                             <Label className="text-xs text-muted-foreground font-medium">Qty</Label>
                             <Input
                               type="number"
@@ -1986,7 +1786,7 @@ export default function InvoicesPage() {
 
                           <div className="space-y-1">
                             <Label className="text-xs text-muted-foreground font-medium truncate">
-                              Price ({getCurrencySymbol(formCurrency)})
+                              Amount ({getCurrencySymbol(formCurrency)})
                             </Label>
                             <Input
                               type="number"
@@ -2019,17 +1819,27 @@ export default function InvoicesPage() {
                   </div>
                 </div>
 
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-expanded={showMoreFields}
+                  onClick={() => setShowMoreFields((v) => !v)}
+                  className="min-h-11 w-full sm:w-auto"
+                >
+                  {showMoreFields ? 'Show less' : 'More options'}
+                </Button>
+
                 {/* Totals & Summary */}
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4 pt-2 border-t border-border/50">
                   <div className="space-y-1 max-w-sm text-xs text-muted-foreground">
                     <span className="font-semibold text-foreground flex items-center gap-1.5">
                       <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                      Double-Entry General Ledger Guarantee
+                      Books stay balanced
                     </span>
                     <p className="text-xs leading-relaxed">
                       {formType === 'INVOICE'
-                        ? 'Recording automatically posts Debit AR (1200) and Credit Revenue (4010).'
-                        : 'Recording automatically posts Debit Expense (5010/6010) and Credit AP (2010).'}
+                        ? 'We record it in your books for you.'
+                        : 'We record it in your books for you.'}
                     </p>
                   </div>
 
@@ -2040,8 +1850,14 @@ export default function InvoicesPage() {
                         {formatCurrency(linesSubtotal, formCurrency)}
                       </span>
                     </div>
-                    <div className="flex justify-between items-center text-sm text-muted-foreground">
-                      <span>Sales Tax ({getCurrencySymbol(formCurrency)}):</span>
+                    <div
+                      className={
+                        showMoreFields
+                          ? 'flex justify-between items-center text-sm text-muted-foreground'
+                          : 'hidden'
+                      }
+                    >
+                      <span>Tax ({getCurrencySymbol(formCurrency)}):</span>
                       <Input
                         type="number"
                         step="0.01"
@@ -2087,7 +1903,7 @@ export default function InvoicesPage() {
                   ) : (
                     <FileText className="w-4 h-4 mr-1.5 text-muted-foreground" />
                   )}
-                  Save as Draft (Not in Books)
+                  Save draft
                 </Button>
 
                 <Button
@@ -2104,7 +1920,7 @@ export default function InvoicesPage() {
                   ) : (
                     <>
                       <Send className="w-4 h-4 mr-2" />
-                      Confirm & Record to Books
+                      Save invoice
                     </>
                   )}
                 </Button>
@@ -2114,89 +1930,36 @@ export default function InvoicesPage() {
         </div>
       )}
 
-      {/* In-App Void Confirmation Modal */}
-      {voidModal.isOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setVoidModal((prev) => ({ ...prev, isOpen: false }));
-          }}
-        >
-          <div className="relative w-full max-w-md bg-card border border-border rounded-xl shadow-2xl p-6 animate-in fade-in-0 zoom-in-95 duration-200">
-            <div className="flex items-center gap-3 text-rose-600 mb-3">
-              <div className="p-2.5 rounded-full bg-rose-500/10">
-                <Ban className="w-6 h-6 text-rose-500" />
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-foreground">
-                  Void Invoice {voidModal.invoiceNumber}
-                </h3>
-                <p className="text-xs text-muted-foreground">General Ledger Reversal</p>
-              </div>
-            </div>
-
-            <p className="text-sm text-muted-foreground mb-4 leading-relaxed">
-              Voiding this invoice will immediately post an automated reversing entry (
-              <span className="font-mono text-xs font-semibold text-foreground">
-                REV-{voidModal.invoiceNumber}
-              </span>
-              ) in your General Ledger to cancel out Accounts Receivable and Revenue with zero
-              balance drift.
-            </p>
-
-            <div className="space-y-2 mb-5">
-              <Label htmlFor="voidReason" className="text-xs font-semibold">
-                Reason for Voiding:
-              </Label>
-              <select
-                id="voidReason"
-                value={voidModal.reason}
-                onChange={(e) => setVoidModal((prev) => ({ ...prev, reason: e.target.value }))}
-                className="w-full h-10 px-3 text-sm bg-background border border-border rounded-md focus:outline-none focus:ring-2 focus:ring-primary"
-              >
-                <option value="Billed in error / cancelled by client">
-                  Billed in error / cancelled by client
-                </option>
-                <option value="Duplicate invoice issued">Duplicate invoice issued</option>
-                <option value="Client requested scope change">Client requested scope change</option>
-                <option value="Pricing or tax code adjustment">
-                  Pricing or tax code adjustment
-                </option>
-              </select>
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setVoidModal((prev) => ({ ...prev, isOpen: false }))}
-                disabled={voidingInvoiceId !== null}
-              >
-                Keep Invoice
-              </Button>
-              <Button
-                variant="destructive"
-                size="sm"
-                onClick={handleConfirmVoid}
-                disabled={voidingInvoiceId !== null}
-                className="font-semibold shadow-sm"
-              >
-                {voidingInvoiceId ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                    Recording Reversal...
-                  </>
-                ) : (
-                  <>
-                    <Ban className="w-3.5 h-3.5 mr-1.5" />
-                    Confirm Void & Reverse
-                  </>
-                )}
-              </Button>
-            </div>
-          </div>
+      <ConfirmModal
+        open={voidModal.isOpen}
+        title={`Cancel invoice ${voidModal.invoiceNumber}?`}
+        description="We will undo it in your books. You cannot undo this."
+        confirmLabel="Yes, cancel invoice"
+        cancelLabel="Keep invoice"
+        danger
+        busy={voidingInvoiceId !== null}
+        onConfirm={handleConfirmVoid}
+        onCancel={() => setVoidModal((prev) => ({ ...prev, isOpen: false }))}
+      >
+        <div className="space-y-2">
+          <Label htmlFor="voidReason" className="text-xs font-semibold">
+            Why?
+          </Label>
+          <select
+            id="voidReason"
+            value={voidModal.reason}
+            onChange={(e) => setVoidModal((prev) => ({ ...prev, reason: e.target.value }))}
+            className="min-h-11 w-full rounded-md border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+          >
+            <option value="Billed in error / cancelled by client">
+              Billed in error / cancelled by client
+            </option>
+            <option value="Duplicate invoice issued">Duplicate invoice issued</option>
+            <option value="Client requested scope change">Client requested scope change</option>
+            <option value="Pricing or tax code adjustment">Pricing or tax code adjustment</option>
+          </select>
         </div>
-      )}
+      </ConfirmModal>
 
       {/* Send Invoice via Email Modal (Resend Integration) */}
       {sendModal.isOpen && (
