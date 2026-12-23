@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from '@/components/brand/brand-logo';
 import { ThemeToggle } from '@/components/shared/theme-toggle';
+import { AuthGate } from '@/components/shared/auth-gate';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 
@@ -56,7 +57,9 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         {/* Left Pane: Interactive Auth Form */}
         <div className="flex-1 flex flex-col justify-between p-4 sm:p-6 lg:p-10 xl:p-12 overflow-y-auto">
           <div className="flex-1 flex items-center justify-center py-6 sm:py-8">
-            <div className="w-full max-w-md animate-in fade-in duration-200">{children}</div>
+            <div className="w-full max-w-md animate-in fade-in duration-200">
+              <AuthGate>{children}</AuthGate>
+            </div>
           </div>
 
           {/* Left Pane Footer */}
