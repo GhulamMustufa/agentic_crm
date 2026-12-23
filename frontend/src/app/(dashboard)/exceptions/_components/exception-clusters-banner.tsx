@@ -10,7 +10,9 @@ import {
   Loader2,
   AlertTriangle,
   Undo2,
-  User,
+  Search,
+  ArrowDownLeft,
+  ArrowUpRight,
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -28,10 +30,15 @@ import {
 } from '@/lib/api/exceptions';
 import { groupExceptionsForApproval, type ExceptionGroup } from '@/lib/upload-progress';
 import { evaluateGroupSafety, GROUP_CATEGORY_OPTIONS } from '@/lib/group-approval';
+import {
+  filterGroups,
+  quickChipsFor,
+  visibleGroups,
+  GROUP_PAGE_SIZE,
+  type GroupDirectionFilter,
+} from '@/lib/group-list';
 import { formatCurrency } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
-
-const SHOW_FIRST = 6;
 
 interface GroupCard {
   key: string;
@@ -70,7 +77,9 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
   const tenantCurrency = useTenantCurrency();
   const [isExpanded, setIsExpanded] = React.useState(true);
   const [showAll, setShowAll] = React.useState(false);
-  const [pickedCategory, setPickedCategory] = React.useState<Record<string, string>>({});
+  const [search, setSearch] = React.useState('');
+  const [direction, setDirection] = React.useState<GroupDirectionFilter>('ALL');
+  const [pickerOpen, setPickerOpen] = React.useState<Record<string, boolean>>({});
   const [lastBulk, setLastBulk] = React.useState<{ ids: string[]; label: string } | null>(null);
 
   const { data: clusters = [], isLoading } = useQuery<ExceptionCluster[]>({
@@ -207,7 +216,9 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
   const safeCards = cards.filter((c) => c.safe);
   const safeRows = safeCards.reduce((sum, c) => sum + c.count, 0);
   const totalRows = cards.reduce((sum, c) => sum + c.count, 0);
-  const visibleCards = showAll ? cards : cards.slice(0, SHOW_FIRST);
+  const filteredCards = filterGroups(cards, search, direction);
+  const visibleCards = visibleGroups(filteredCards, showAll);
+  const unsureCount = cards.filter((c) => !c.safe).length;
   const busy = approveMutation.isPending || undoMutation.isPending;
 
   if (isLoading || cards.length === 0) return null;
@@ -331,142 +342,214 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
       )}
 
       {isExpanded && (
-        <CardContent className="p-3 sm:p-4 pt-2.5 border-t border-primary/10 bg-background/50">
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5">
-            {visibleCards.map((card) => {
-              const picked = pickedCategory[card.key] || '';
-              return (
-                <div
-                  key={card.key}
-                  className={`min-w-0 p-3 rounded-xl border bg-background flex flex-col justify-between gap-2.5 shadow-xs ${
-                    card.safe ? 'border-border/80' : 'border-red-500/40'
+        <CardContent className="p-3 sm:p-4 pt-2.5 border-t border-primary/10 bg-background/50 space-y-2.5">
+          {unsureCount > 0 && (
+            <p className="flex items-center gap-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-xs font-medium text-foreground">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              {unsureCount} {unsureCount === 1 ? 'group is' : 'groups are'} not sure yet — pick a
+              category first. Safe groups approve in 1 tap.
+            </p>
+          )}
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <label className="relative flex-1 min-w-0">
+              <span className="sr-only">Search groups by name</span>
+              <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setShowAll(false);
+                }}
+                placeholder="Search name…"
+                className="h-10 w-full rounded-lg border border-input bg-background pl-8 pr-3 text-sm outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </label>
+            <div
+              className="flex rounded-lg border border-input overflow-hidden shrink-0"
+              role="group"
+              aria-label="Filter by money direction"
+            >
+              {(
+                [
+                  ['ALL', 'All'],
+                  ['INFLOW', 'Money in'],
+                  ['OUTFLOW', 'Money out'],
+                ] as [GroupDirectionFilter, string][]
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={direction === value}
+                  onClick={() => {
+                    setDirection(value);
+                    setShowAll(false);
+                  }}
+                  className={`h-10 px-3 text-xs font-semibold whitespace-nowrap ${
+                    direction === value
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-background text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  <div className="space-y-1.5 min-w-0">
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="font-bold text-sm text-foreground break-words min-w-0">
-                        {card.payee}
-                      </span>
-                      <Badge variant="outline" className="text-xs font-mono shrink-0 px-2 py-0.5">
-                        {card.count.toLocaleString()} rows
-                      </Badge>
-                    </div>
-                    <div className="flex items-baseline gap-1.5 flex-wrap">
-                      <span className="text-sm sm:text-base font-bold text-foreground font-mono">
-                        {formatCurrency(card.totalAmount, card.currency)}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        total · money {card.direction === 'INFLOW' ? 'in' : 'out'}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <Badge
-                        variant="secondary"
-                        className="text-xs font-medium px-2 py-0.5 break-words"
-                      >
-                        {card.category}
-                      </Badge>
-                      {typeof card.minConfidence === 'number' && (
-                        <Badge
-                          variant="outline"
-                          className={`text-xs font-semibold px-2 py-0.5 ${
-                            card.safe
-                              ? 'border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/5'
-                              : 'border-red-500/40 text-red-600 dark:text-red-400 bg-red-500/10'
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredCards.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              No groups match. Clear search or filter.
+            </p>
+          ) : (
+            <ul className="divide-y divide-border/70 rounded-xl border border-border/80 bg-background overflow-hidden">
+              {visibleCards.map((card) => {
+                const moneyIn = card.direction === 'INFLOW';
+                const picker = !!pickerOpen[card.key];
+                return (
+                  <li key={card.key} className="px-3 py-2.5">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                      <div className="min-w-0 flex-1 basis-44">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-semibold text-sm text-foreground truncate">
+                            {card.payee}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground shrink-0">
+                            {card.count.toLocaleString()} rows
+                          </span>
+                        </div>
+                        <div className="text-xs text-muted-foreground truncate">
+                          {card.safe ? card.category : 'Not sure yet'}
+                          {typeof card.minConfidence === 'number' &&
+                            ` · ${card.minConfidence}% sure`}
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <div className="font-mono font-bold text-sm text-foreground whitespace-nowrap">
+                          {formatCurrency(card.totalAmount, card.currency)}
+                        </div>
+                        <div
+                          className={`flex items-center justify-end gap-0.5 text-[11px] font-medium ${
+                            moneyIn
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-muted-foreground'
                           }`}
                         >
-                          {card.minConfidence}% sure
-                        </Badge>
-                      )}
-                    </div>
-                    {!card.safe && (
-                      <p className="flex items-start gap-1 text-xs font-medium text-red-600 dark:text-red-400">
-                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                        {card.blockReason ||
-                          'Not safe for group approve. Pick a real category first.'}
-                      </p>
-                    )}
-                  </div>
+                          {moneyIn ? (
+                            <ArrowDownLeft className="w-3 h-3" />
+                          ) : (
+                            <ArrowUpRight className="w-3 h-3" />
+                          )}
+                          money {moneyIn ? 'in' : 'out'}
+                        </div>
+                      </div>
 
-                  {card.safe ? (
-                    <Button
-                      size="sm"
-                      className="w-full text-xs h-9 font-semibold"
-                      disabled={busy}
-                      onClick={() => approveSafeGroup(card)}
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
-                      Approve group ({card.count.toLocaleString()})
-                    </Button>
-                  ) : (
-                    <div className="space-y-1.5">
-                      <label className="sr-only" htmlFor={`group-category-${card.key}`}>
-                        Pick category for {card.payee}
-                      </label>
-                      <select
-                        id={`group-category-${card.key}`}
-                        className="h-9 w-full rounded-md border border-input bg-background px-2 text-xs"
-                        value={picked}
-                        disabled={busy}
-                        onChange={(e) =>
-                          setPickedCategory((prev) => ({ ...prev, [card.key]: e.target.value }))
-                        }
-                      >
-                        <option value="">
-                          Pick category for all {card.count.toLocaleString()} rows…
-                        </option>
-                        {GROUP_CATEGORY_OPTIONS.map((option) => (
-                          <option key={option.code} value={option.code}>
-                            {option.name}
-                          </option>
-                        ))}
-                      </select>
-                      <div className="flex gap-1.5">
-                        <Button
-                          size="sm"
-                          className="flex-1 text-xs h-9 font-semibold"
-                          disabled={busy || !picked}
-                          onClick={() =>
-                            approveWithCategory(
-                              card,
-                              picked,
-                              `${card.payee} as ${
-                                GROUP_CATEGORY_OPTIONS.find((o) => o.code === picked)?.name ||
-                                'picked category'
-                              }`,
-                            )
-                          }
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
-                          Use category for all
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="text-xs h-9 font-semibold"
-                          disabled={busy}
-                          onClick={() =>
-                            approveWithCategory(card, '3020', `${card.payee} as Personal`)
-                          }
-                        >
-                          <User className="w-3.5 h-3.5 mr-1" />
-                          Personal
-                        </Button>
+                      <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                        {card.safe ? (
+                          <Button
+                            size="sm"
+                            className="h-10 px-3 text-xs font-semibold"
+                            disabled={busy}
+                            onClick={() => approveSafeGroup(card)}
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
+                            Approve
+                          </Button>
+                        ) : (
+                          <>
+                            {quickChipsFor(card.direction).map((chip) => (
+                              <button
+                                key={chip.label}
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  chip.code
+                                    ? approveWithCategory(
+                                        card,
+                                        chip.code,
+                                        `${card.payee} as ${chip.label}`,
+                                      )
+                                    : setPickerOpen((prev) => ({
+                                        ...prev,
+                                        [card.key]: !prev[card.key],
+                                      }))
+                                }
+                                className="h-10 px-3 rounded-full border border-primary/40 text-primary text-xs font-semibold hover:bg-primary/10 disabled:opacity-50 whitespace-nowrap"
+                              >
+                                {chip.label}
+                              </button>
+                            ))}
+                            <button
+                              type="button"
+                              disabled={busy}
+                              aria-expanded={picker}
+                              onClick={() =>
+                                setPickerOpen((prev) => ({
+                                  ...prev,
+                                  [card.key]: !prev[card.key],
+                                }))
+                              }
+                              className="h-10 px-2.5 rounded-full text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-50 whitespace-nowrap"
+                            >
+                              Other…
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          {cards.length > SHOW_FIRST && (
+
+                    {!card.safe && picker && (
+                      <label className="mt-2 block">
+                        <span className="sr-only">Pick category for {card.payee}</span>
+                        <select
+                          autoFocus
+                          className="h-10 w-full sm:w-80 rounded-lg border border-input bg-background px-2 text-sm"
+                          value=""
+                          disabled={busy}
+                          onChange={(e) => {
+                            const code = e.target.value;
+                            if (!code) return;
+                            approveWithCategory(
+                              card,
+                              code,
+                              `${card.payee} as ${
+                                GROUP_CATEGORY_OPTIONS.find((o) => o.code === code)?.name ||
+                                'picked category'
+                              }`,
+                            );
+                          }}
+                        >
+                          <option value="">
+                            Pick category for all {card.count.toLocaleString()} rows…
+                          </option>
+                          {GROUP_CATEGORY_OPTIONS.filter((option) =>
+                            moneyIn ? option.code === '4010' : option.code !== '4010',
+                          ).map((option) => (
+                            <option key={option.code} value={option.code}>
+                              {option.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {filteredCards.length > GROUP_PAGE_SIZE && (
             <Button
               variant="ghost"
               size="sm"
-              className="mt-2 h-7 text-xs text-primary"
+              className="h-9 text-xs text-primary"
               onClick={() => setShowAll((prev) => !prev)}
             >
-              {showAll ? 'Show fewer groups' : `See all ${cards.length} groups`}
+              {showAll
+                ? 'Show fewer'
+                : `See more (${filteredCards.length - GROUP_PAGE_SIZE} more groups)`}
               {showAll ? (
                 <ChevronUp className="w-3.5 h-3.5 ml-1" />
               ) : (
@@ -474,10 +557,10 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
               )}
             </Button>
           )}
-          <p className="mt-1.5 flex items-center gap-1 text-xs text-muted-foreground">
+          <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
             <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            Possible duplicates and totals that do not add up are never grouped — check those one by
-            one below.
+            Duplicates and totals that do not add up are never grouped — check those one by one
+            below.
           </p>
         </CardContent>
       )}
