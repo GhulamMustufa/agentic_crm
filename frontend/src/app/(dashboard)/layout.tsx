@@ -102,6 +102,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             variant="ghost"
             size="icon"
             className="ml-auto"
+            aria-label="Close menu"
             onClick={() => setMobileMenuOpen(false)}
           >
             <X className="w-5 h-5" />
@@ -157,9 +158,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <Button
               variant="ghost"
               size="icon"
-              className="text-muted-foreground hover:text-foreground shrink-0 h-8 w-8"
+              className="text-muted-foreground hover:text-foreground shrink-0"
               onClick={handleLogout}
               title="Sign out"
+              aria-label="Sign out"
             >
               <LogOut className="w-4 h-4" />
             </Button>
@@ -221,9 +223,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <Button
               variant="ghost"
               size="icon"
-              className="text-muted-foreground hover:text-foreground shrink-0 h-8 w-8"
+              className="text-muted-foreground hover:text-foreground shrink-0"
               onClick={handleLogout}
               title="Sign out"
+              aria-label="Sign out"
             >
               <LogOut className="w-4 h-4" />
             </Button>
@@ -239,6 +242,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             variant="ghost"
             size="icon"
             className="md:hidden"
+            aria-label="Open menu"
             onClick={() => setMobileMenuOpen(true)}
           >
             <Menu className="w-5 h-5" />
@@ -248,9 +252,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <Button
             variant="ghost"
             size="icon"
-            className="md:hidden text-muted-foreground hover:text-foreground h-9 w-9"
+            className="md:hidden text-muted-foreground hover:text-foreground"
             onClick={handleLogout}
             title="Sign out"
+              aria-label="Sign out"
           >
             <LogOut className="w-4 h-4" />
           </Button>

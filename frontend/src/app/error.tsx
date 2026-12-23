@@ -5,6 +5,7 @@ import { AlertTriangle, RefreshCcw } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
+import { InlineAlert } from "@/components/shared/inline-alert"
 
 export default function Error({
   error,
@@ -14,7 +15,7 @@ export default function Error({
   reset: () => void
 }) {
   useEffect(() => {
-    // Log the error to an error reporting service
+    // Raw error text goes to the console only, never on screen.
     console.error("Global Error Boundary caught:", error)
   }, [error])
 
@@ -23,23 +24,19 @@ export default function Error({
       <Card className="w-full max-w-md shadow-lg border-destructive/20">
         <CardHeader className="text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10 mb-4">
-            <AlertTriangle className="h-6 w-6 text-destructive" />
+            <AlertTriangle className="h-6 w-6 text-destructive" aria-hidden="true" />
           </div>
           <CardTitle className="text-xl">Something went wrong</CardTitle>
         </CardHeader>
-        <CardContent className="text-center text-sm text-muted-foreground">
-          <p>
-            An unexpected error occurred while rendering this page. The system administrator has been notified.
-          </p>
-          {error.message && (
-            <div className="mt-4 p-3 bg-muted rounded-md text-left font-mono text-xs overflow-auto max-h-32 text-foreground/80">
-              {error.message}
-            </div>
-          )}
+        <CardContent>
+          <InlineAlert
+            variant="error"
+            message="Something went wrong. Tap Try again. Your data is safe."
+          />
         </CardContent>
         <CardFooter className="flex justify-center pt-4 border-t">
-          <Button onClick={() => reset()} variant="default">
-            <RefreshCcw className="mr-2 h-4 w-4" />
+          <Button onClick={() => reset()} variant="default" size="lg">
+            <RefreshCcw className="mr-2 h-4 w-4" aria-hidden="true" />
             Try again
           </Button>
         </CardFooter>

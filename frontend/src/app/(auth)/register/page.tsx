@@ -14,6 +14,8 @@ import { Card, CardContent, CardFooter } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
+import { InlineAlert } from '@/components/shared/inline-alert';
+import { plainErrorMessage } from '@/lib/plain-error';
 import { apiClient } from '@/lib/api-client';
 import { authStorage } from '@/lib/auth-storage';
 
@@ -35,6 +37,8 @@ const PLAN_LABELS: Record<string, string> = {
 export default function RegisterPage() {
   const router = useRouter();
   const [isLoading, setIsLoading] = React.useState(false);
+  // Error that stays on screen (a toast alone disappears too fast).
+  const [formError, setFormError] = React.useState<string | null>(null);
   const [selectedPlan, setSelectedPlan] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -58,6 +62,7 @@ export default function RegisterPage() {
 
   async function onSubmit(data: RegisterFormValues) {
     setIsLoading(true);
+    setFormError(null);
 
     try {
       const res = await apiClient.post<{
@@ -74,7 +79,8 @@ export default function RegisterPage() {
       authStorage.setAuthSession(res.data.tokens, res.data.user);
       router.push('/setup');
     } catch (err: unknown) {
-      // API client will automatically show the error toast
+      // Toast is extra only. The inline error below stays on screen.
+      setFormError(plainErrorMessage(err, 'register'));
       console.error(err);
     } finally {
       setIsLoading(false);
@@ -103,7 +109,11 @@ export default function RegisterPage() {
 
       <Card>
         <CardContent className="pt-6">
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          <form
+            onSubmit={handleSubmit(onSubmit)}
+            onChange={() => formError && setFormError(null)}
+            className="space-y-4"
+          >
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="firstName">First name</Label>
@@ -143,7 +153,9 @@ export default function RegisterPage() {
               )}
             </div>
 
-            <Button type="submit" className="w-full" disabled={isLoading}>
+            {formError && <InlineAlert variant="error" message={formError} />}
+
+            <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
               {isLoading ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
