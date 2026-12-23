@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import * as z from 'zod';
-import { Loader2 } from 'lucide-react';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { BrandLogo } from '@/components/brand/brand-logo';
 
 import { Button } from '@/components/ui/button';
@@ -19,9 +19,14 @@ import { plainErrorMessage } from '@/lib/plain-error';
 import { apiClient } from '@/lib/api-client';
 import { authStorage } from '@/lib/auth-storage';
 
+// One name field. The server takes one fullName (2-150 letters),
+// so no split is needed and one-word names are fine.
 const registerSchema = z.object({
-  firstName: z.string().min(2, { message: 'First name must be at least 2 characters' }),
-  lastName: z.string().min(2, { message: 'Last name must be at least 2 characters' }),
+  fullName: z
+    .string()
+    .trim()
+    .min(2, { message: 'Please enter your name' })
+    .max(150, { message: 'Name is too long' }),
   email: z.string().email({ message: 'Please enter a valid email address' }),
   password: z.string().min(8, { message: 'Password must be at least 8 characters' }),
 });
@@ -40,6 +45,7 @@ export default function RegisterPage() {
   // Error that stays on screen (a toast alone disappears too fast).
   const [formError, setFormError] = React.useState<string | null>(null);
   const [selectedPlan, setSelectedPlan] = React.useState<string | null>(null);
+  const [showPassword, setShowPassword] = React.useState(false);
 
   React.useEffect(() => {
     const plan = new URLSearchParams(window.location.search).get('plan');
@@ -53,8 +59,7 @@ export default function RegisterPage() {
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
     defaultValues: {
-      firstName: '',
-      lastName: '',
+      fullName: '',
       email: '',
       password: '',
     },
@@ -73,7 +78,7 @@ export default function RegisterPage() {
       }>('/auth/register', {
         email: data.email,
         password: data.password,
-        fullName: `${data.firstName} ${data.lastName}`,
+        fullName: data.fullName.trim().replace(/\s+/g, ' '),
       });
 
       authStorage.setAuthSession(res.data.tokens, res.data.user);
@@ -92,6 +97,7 @@ export default function RegisterPage() {
       <div className="flex flex-col items-center gap-2 text-center">
         <Link
           href="/"
+          aria-label="Go to home"
           title="Go to Home"
           className="transition-transform hover:scale-105 cursor-pointer"
         >
@@ -114,21 +120,18 @@ export default function RegisterPage() {
             onChange={() => formError && setFormError(null)}
             className="space-y-4"
           >
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="firstName">First name</Label>
-                <Input id="firstName" disabled={isLoading} {...register('firstName')} />
-                {errors.firstName && (
-                  <p className="text-sm text-destructive font-medium">{errors.firstName.message}</p>
-                )}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="lastName">Last name</Label>
-                <Input id="lastName" disabled={isLoading} {...register('lastName')} />
-                {errors.lastName && (
-                  <p className="text-sm text-destructive font-medium">{errors.lastName.message}</p>
-                )}
-              </div>
+            <div className="space-y-2">
+              <Label htmlFor="fullName">Your name</Label>
+              <Input
+                id="fullName"
+                autoComplete="name"
+                placeholder="Your full name"
+                disabled={isLoading}
+                {...register('fullName')}
+              />
+              {errors.fullName && (
+                <p className="text-sm text-destructive font-medium">{errors.fullName.message}</p>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -147,7 +150,29 @@ export default function RegisterPage() {
 
             <div className="space-y-2">
               <Label htmlFor="password">Password</Label>
-              <Input id="password" type="password" disabled={isLoading} {...register('password')} />
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  className="pr-12"
+                  disabled={isLoading}
+                  {...register('password')}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  className="absolute right-0 top-0 flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-5 w-5" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-5 w-5" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
               {errors.password && (
                 <p className="text-sm text-destructive font-medium">{errors.password.message}</p>
               )}

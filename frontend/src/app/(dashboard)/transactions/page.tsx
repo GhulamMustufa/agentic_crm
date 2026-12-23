@@ -166,7 +166,7 @@ export default function TransactionsPage() {
             className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 gap-1.5 text-xs font-semibold px-2 py-0.5"
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
-            Verified in Books
+            Done
           </Badge>
         );
       case 'AI_MATCHED':
@@ -176,7 +176,7 @@ export default function TransactionsPage() {
             className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-400 gap-1.5 text-xs font-semibold px-2 py-0.5"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            AI Matched
+            Sorted for you
           </Badge>
         );
       case 'PENDING_REVIEW':
@@ -186,7 +186,7 @@ export default function TransactionsPage() {
             className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 gap-1.5 text-xs font-semibold px-2 py-0.5"
           >
             <Clock className="w-3.5 h-3.5" />
-            Needs Category
+            Needs your OK
           </Badge>
         );
       default:
@@ -200,7 +200,7 @@ export default function TransactionsPage() {
 
   const exportCsv = () => {
     if (transactions.length === 0) return;
-    const headers = ['Date', 'Payee', 'Raw Memo', 'Account', 'Inflow', 'Outflow', 'Status'];
+    const headers = ['Date', 'Name', 'Bank note', 'Category', 'Money in', 'Money out', 'Status'];
     const rows = filtered.map((t) => [
       `"${t.date}"`,
       `"${t.cleanPayee}"`,
@@ -218,7 +218,7 @@ export default function TransactionsPage() {
     link.setAttribute('href', encodedUri);
     link.setAttribute(
       'download',
-      `transactions_export_${new Date().toISOString().slice(0, 10)}.csv`,
+      `all_rows_${new Date().toISOString().slice(0, 10)}.csv`,
     );
     document.body.appendChild(link);
     link.click();
@@ -232,9 +232,9 @@ export default function TransactionsPage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Transactions & Ledger</h1>
+          <h1 className="text-3xl font-bold tracking-tight">All rows</h1>
           <p className="text-muted-foreground mt-1">
-            Bank statement transactions matched and verified against your your books.
+            Every row from your bank statements, in one place.
           </p>
         </div>
         <div className="flex flex-wrap gap-2 w-full md:w-auto">
@@ -249,7 +249,7 @@ export default function TransactionsPage() {
               {sortOrder === 'STATEMENT_ASC' ? 'Oldest First' : 'Newest First'}
             </span>
             <span className="hidden sm:inline">
-              {sortOrder === 'STATEMENT_ASC' ? 'Statement Order (Chronological)' : 'Newest First'}
+              {sortOrder === 'STATEMENT_ASC' ? 'Oldest first' : 'Newest First'}
             </span>
           </Button>
           <Button variant="outline" onClick={() => refetch()} disabled={isLoading || isRefetching}>
@@ -260,7 +260,7 @@ export default function TransactionsPage() {
           </Button>
           <Button variant="outline" onClick={exportCsv} disabled={transactions.length === 0}>
             <Download className="w-4 h-4 mr-2" />
-            Export CSV
+            Download CSV
           </Button>
         </div>
       </div>
@@ -283,7 +283,7 @@ export default function TransactionsPage() {
               </div>
             )}
             <p className="text-xs text-muted-foreground mt-1 sm:mt-1.5 truncate">
-              {isLoading ? 'Calculating inflows...' : 'Customer payments & credits'}
+              {isLoading ? 'Adding money in…' : 'Payments you got'}
             </p>
           </CardContent>
         </Card>
@@ -291,7 +291,7 @@ export default function TransactionsPage() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2 p-3.5 sm:p-5">
             <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
-              Expenses (Outflows)
+              Money out
             </CardTitle>
             <ArrowUpRight className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-rose-500 shrink-0" />
           </CardHeader>
@@ -304,7 +304,7 @@ export default function TransactionsPage() {
               </div>
             )}
             <p className="text-xs text-muted-foreground mt-1 sm:mt-1.5 truncate">
-              {isLoading ? 'Calculating outflows...' : 'Vendor payments & costs'}
+              {isLoading ? 'Adding money out…' : 'Bills and costs'}
             </p>
           </CardContent>
         </Card>
@@ -312,7 +312,7 @@ export default function TransactionsPage() {
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2 p-3.5 sm:p-5">
             <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
-              Automatic matching
+              Sorted
             </CardTitle>
             <Sparkles className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-primary shrink-0" />
           </CardHeader>
@@ -326,10 +326,10 @@ export default function TransactionsPage() {
             )}
             <p className="text-xs text-muted-foreground mt-1 sm:mt-1.5 truncate">
               {isLoading
-                ? 'Checking ledger...'
+                ? 'Checking rows…'
                 : serverTotalCount > transactions.length
-                  ? `${reconciledCount} of ${serverTotalCount.toLocaleString()} verified in books`
-                  : `${reconciledCount} of ${transactions.length} verified in books`}
+                  ? `${reconciledCount} of ${serverTotalCount.toLocaleString()} done`
+                  : `${reconciledCount} of ${transactions.length} done`}
             </p>
           </CardContent>
         </Card>
@@ -346,11 +346,11 @@ export default function TransactionsPage() {
               <div className="h-7 w-28 bg-muted animate-pulse rounded my-0.5" />
             ) : (
               <div className="text-lg sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 truncate">
-                100% Balanced
+                Balanced ✓
               </div>
             )}
             <p className="text-xs text-muted-foreground mt-1 sm:mt-1.5 truncate">
-              {isLoading ? 'Verifying double-entry...' : 'Debits strictly match credits'}
+              {isLoading ? 'Checking your books…' : 'Money in and out match'}
             </p>
           </CardContent>
         </Card>
@@ -364,7 +364,7 @@ export default function TransactionsPage() {
             size="sm"
             onClick={() => setStatusFilter('ALL')}
           >
-            All Transactions {isLoading ? '' : `(${transactions.length})`}
+            All rows {isLoading ? '' : `(${transactions.length})`}
           </Button>
           <Button
             variant={statusFilter === 'RECONCILED' ? 'default' : 'outline'}
@@ -372,7 +372,7 @@ export default function TransactionsPage() {
             onClick={() => setStatusFilter('RECONCILED')}
           >
             <CheckCircle2 className="w-3.5 h-3.5 mr-1 text-emerald-500" />
-            Verified in Books
+            Done
           </Button>
           <Button
             variant={statusFilter === 'AI_MATCHED' ? 'default' : 'outline'}
@@ -380,7 +380,7 @@ export default function TransactionsPage() {
             onClick={() => setStatusFilter('AI_MATCHED')}
           >
             <Sparkles className="w-3.5 h-3.5 mr-1 text-blue-500" />
-            AI Matched
+            Sorted for you
           </Button>
           <Button
             variant={statusFilter === 'PENDING_REVIEW' ? 'default' : 'outline'}
@@ -388,14 +388,14 @@ export default function TransactionsPage() {
             onClick={() => setStatusFilter('PENDING_REVIEW')}
           >
             <Clock className="w-3.5 h-3.5 mr-1 text-amber-500" />
-            Needs Category
+            Needs your OK
           </Button>
         </div>
 
         <div className="relative w-full sm:w-72">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Search payee, amount, account..."
+            placeholder="Search name or category…" aria-label="Search rows"
             className="pl-9"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -413,13 +413,13 @@ export default function TransactionsPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-[120px]">Date</TableHead>
-                    <TableHead>Payee & Bank Memo</TableHead>
+                    <TableHead>Name</TableHead>
                     <TableHead>Category</TableHead>
                     <TableHead className="text-right text-emerald-600 dark:text-emerald-400 font-semibold">
-                      Deposit (Inflow)
+                      Money in
                     </TableHead>
                     <TableHead className="text-right text-foreground font-semibold">
-                      Expense (Outflow)
+                      Money out
                     </TableHead>
                     <TableHead className="w-[160px]">Status</TableHead>
                   </TableRow>
@@ -479,17 +479,16 @@ export default function TransactionsPage() {
               <FileSpreadsheet className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="text-lg font-semibold">No Transactions Recorded Yet</h3>
+              <h3 className="text-lg font-semibold">No rows yet</h3>
               <p className="text-sm text-muted-foreground mt-1">
-                Upload a bank statement in the Banking center to extract transactions, run AI
-                categorization, and populate the your books.
+                Upload a bank statement and your rows will show here.
               </p>
             </div>
             <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">
               <Button asChild>
                 <Link href="/banking">
                   <UploadCloud className="w-4 h-4 mr-2" />
-                  Go to Banking Upload
+                  Upload statement
                 </Link>
               </Button>
             </div>
@@ -499,9 +498,9 @@ export default function TransactionsPage() {
         <Card className="py-12 text-center">
           <CardContent className="space-y-3 max-w-sm mx-auto">
             <Search className="w-8 h-8 text-muted-foreground mx-auto" />
-            <h3 className="text-base font-semibold">No matching transactions found</h3>
+            <h3 className="text-base font-semibold">No matching rows</h3>
             <p className="text-xs text-muted-foreground">
-              Try adjusting your search terms or clearing the status filter.
+              Try a different search, or clear the filter.
             </p>
             <Button
               variant="outline"
@@ -511,7 +510,7 @@ export default function TransactionsPage() {
                 setStatusFilter('ALL');
               }}
             >
-              Reset Filters
+              Clear search
             </Button>
           </CardContent>
         </Card>
@@ -530,48 +529,70 @@ export default function TransactionsPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead
-                      className="w-[125px] cursor-pointer hover:text-foreground select-none group"
-                      onClick={() => toggleColumnSort('date')}
+                      className="w-[125px] hover:text-foreground select-none group"
                     >
-                      <div className="flex items-center">Date {renderSortIcon('date')}</div>
+                      <button
+                        type="button"
+                        onClick={() => toggleColumnSort('date')}
+                        className="flex min-h-11 items-center gap-1 cursor-pointer hover:text-foreground"
+                      >
+                        Date <span className="sr-only">(tap to sort)</span> {renderSortIcon('date')}
+                      </button>
                     </TableHead>
                     <TableHead
-                      className="cursor-pointer hover:text-foreground select-none group"
-                      onClick={() => toggleColumnSort('payee')}
+                      className="hover:text-foreground select-none group"
                     >
-                      <div className="flex items-center">
-                        Payee & Bank Memo {renderSortIcon('payee')}
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleColumnSort('payee')}
+                        className="flex min-h-11 items-center gap-1 cursor-pointer hover:text-foreground"
+                      >
+                        Name <span className="sr-only">(tap to sort)</span> {renderSortIcon('payee')}
+                      </button>
                     </TableHead>
                     <TableHead
-                      className="cursor-pointer hover:text-foreground select-none group"
-                      onClick={() => toggleColumnSort('account')}
+                      className="hover:text-foreground select-none group"
                     >
-                      <div className="flex items-center">
-                        Category {renderSortIcon('account')}
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleColumnSort('account')}
+                        className="flex min-h-11 items-center gap-1 cursor-pointer hover:text-foreground"
+                      >
+                        Category <span className="sr-only">(tap to sort)</span> {renderSortIcon('account')}
+                      </button>
                     </TableHead>
                     <TableHead
-                      className="text-right text-emerald-600 dark:text-emerald-400 font-semibold cursor-pointer hover:text-emerald-700 select-none group"
-                      onClick={() => toggleColumnSort('inflow')}
+                      className="text-right text-emerald-600 dark:text-emerald-400 font-semibold hover:text-emerald-700 select-none group"
                     >
-                      <div className="flex items-center justify-end">
-                        Deposit (Inflow) {renderSortIcon('inflow')}
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleColumnSort('inflow')}
+                        className="flex min-h-11 w-full items-center justify-end gap-1 cursor-pointer hover:text-foreground"
+                      >
+                        Money in <span className="sr-only">(tap to sort)</span> {renderSortIcon('inflow')}
+                      </button>
                     </TableHead>
                     <TableHead
-                      className="text-right text-foreground font-semibold cursor-pointer select-none group"
-                      onClick={() => toggleColumnSort('outflow')}
+                      className="text-right text-foreground font-semibold select-none group"
                     >
-                      <div className="flex items-center justify-end">
-                        Expense (Outflow) {renderSortIcon('outflow')}
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleColumnSort('outflow')}
+                        className="flex min-h-11 w-full items-center justify-end gap-1 cursor-pointer hover:text-foreground"
+                      >
+                        Money out <span className="sr-only">(tap to sort)</span> {renderSortIcon('outflow')}
+                      </button>
                     </TableHead>
                     <TableHead
-                      className="w-[160px] cursor-pointer hover:text-foreground select-none group"
-                      onClick={() => toggleColumnSort('status')}
+                      className="w-[160px] hover:text-foreground select-none group"
                     >
-                      <div className="flex items-center">Status {renderSortIcon('status')}</div>
+                      <button
+                        type="button"
+                        onClick={() => toggleColumnSort('status')}
+                        className="flex min-h-11 items-center gap-1 cursor-pointer hover:text-foreground"
+                      >
+                        Status <span className="sr-only">(tap to sort)</span> {renderSortIcon('status')}
+                      </button>
                     </TableHead>
                   </TableRow>
                 </TableHeader>
@@ -598,7 +619,7 @@ export default function TransactionsPage() {
                           >
                             {tx.accountCode}
                           </Badge>
-                          <span>{tx.accountName}</span>
+                          <span>{tx.inflow > 0 ? 'Money in account' : 'Money out account'}</span>
                         </div>
                       </TableCell>
                       <TableCell className="text-right tabular-nums font-mono">
@@ -607,7 +628,7 @@ export default function TransactionsPage() {
                             +{formatCurrency(tx.inflow, tx.currency)}
                           </span>
                         ) : (
-                          <span className="text-muted-foreground/40">—</span>
+                          <span className="text-muted-foreground">—</span>
                         )}
                       </TableCell>
                       <TableCell className="text-right tabular-nums font-mono">
@@ -616,7 +637,7 @@ export default function TransactionsPage() {
                             -{formatCurrency(tx.outflow, tx.currency)}
                           </span>
                         ) : (
-                          <span className="text-muted-foreground/40">—</span>
+                          <span className="text-muted-foreground">—</span>
                         )}
                       </TableCell>
                       <TableCell>{getStatusBadge(tx.status)}</TableCell>
@@ -652,7 +673,7 @@ export default function TransactionsPage() {
                           -{formatCurrency(tx.outflow, tx.currency)}
                         </span>
                       ) : (
-                        <span className="text-xs text-muted-foreground/40">—</span>
+                        <span className="text-xs text-muted-foreground">—</span>
                       )}
                     </div>
                   </div>
@@ -662,7 +683,7 @@ export default function TransactionsPage() {
                       <span className="font-mono">{formatIsoDate(tx.date)}</span>
                       <span>•</span>
                       <span className="font-mono text-xs bg-muted px-2 py-0.5 rounded font-medium">
-                        Acc {tx.accountCode}
+                        Category {tx.accountCode}
                       </span>
                     </div>
                     <div>{getStatusBadge(tx.status)}</div>
@@ -687,7 +708,7 @@ export default function TransactionsPage() {
                   <span className="font-medium text-foreground">
                     {serverTotalCount.toLocaleString()}
                   </span>{' '}
-                  transactions
+                  rows
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Button
@@ -695,7 +716,7 @@ export default function TransactionsPage() {
                     size="sm"
                     onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                     disabled={currentPage === 1}
-                    className="h-8 px-2.5 text-xs"
+                    className="px-2.5 text-xs"
                   >
                     <ChevronLeft className="w-3.5 h-3.5 mr-1" />
                     Previous
@@ -708,7 +729,7 @@ export default function TransactionsPage() {
                     size="sm"
                     onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                     disabled={currentPage >= totalPages}
-                    className="h-8 px-2.5 text-xs"
+                    className="px-2.5 text-xs"
                   >
                     Next
                     <ChevronRight className="w-3.5 h-3.5 ml-1" />

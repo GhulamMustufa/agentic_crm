@@ -11,7 +11,7 @@ export function LandingFooter() {
   return (
     <footer className="bg-background border-t border-border/70">
       {/* High-Impact Closing CTA Banner */}
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-10">
         <div className="relative rounded-3xl bg-gradient-to-b from-primary/10 via-primary/5 to-transparent border border-primary/25 p-8 sm:p-12 text-center overflow-hidden">
           <div className="relative z-10 max-w-2xl mx-auto flex flex-col items-center">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/10 px-3 py-1 rounded-full mb-4">
@@ -52,7 +52,7 @@ export function LandingFooter() {
         </div>
 
         {/* Links & Brand Bar */}
-        <div className="mt-14 pt-8 border-t border-border/60 flex flex-col sm:flex-row items-center justify-between gap-6 text-xs text-muted-foreground">
+        <div className="mt-8 pt-6 border-t border-border/60 flex flex-col sm:flex-row items-center justify-between gap-6 text-xs text-muted-foreground">
           <div className="flex items-center gap-3">
             <BrandLogo size={24} />
             <span className="font-bold text-sm text-foreground">Agentic Business OS</span>

@@ -1369,9 +1369,10 @@ export default function BankingPage() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-6 w-6 text-muted-foreground hover:text-foreground rounded-md"
+                            className="min-h-11 min-w-11 text-muted-foreground hover:text-foreground rounded-md"
                             onClick={() => handleRemoveQueueItem(item.id)}
-                            title="Dismiss from queue"
+                            title="Remove from list"
+                            aria-label={`Remove ${item.fileName || 'this file'} from list`}
                           >
                             <X className="w-3.5 h-3.5" />
                           </Button>
@@ -1642,7 +1643,7 @@ export default function BankingPage() {
             </div>
           ) : statements.length === 0 ? (
             <div className="py-12 text-center text-muted-foreground space-y-2">
-              <FileText className="w-8 h-8 mx-auto text-muted-foreground/50" />
+              <FileText className="w-8 h-8 mx-auto text-muted-foreground" aria-hidden="true" />
               <p className="text-sm font-medium text-foreground">No statements uploaded yet</p>
               <p className="text-xs max-w-sm mx-auto">
                 Upload your first bank statement above to see automated extraction and
@@ -1814,7 +1815,7 @@ export default function BankingPage() {
                           ) : stmt.bankDetected ? (
                             <span className="capitalize">{stmt.bankDetected}</span>
                           ) : (
-                            <span className="text-muted-foreground/60 italic">Auto-Detected</span>
+                            <span className="text-muted-foreground italic">Found for you</span>
                           )}
                         </TableCell>
                         <TableCell className="text-xs font-mono text-muted-foreground whitespace-nowrap">

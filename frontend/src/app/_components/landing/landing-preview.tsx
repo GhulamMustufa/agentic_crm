@@ -24,9 +24,9 @@ export function LandingPreview() {
   );
 
   return (
-    <section id="preview" className="py-16 bg-muted/20 border-y border-border/60 scroll-mt-20">
+    <section id="preview" className="py-10 sm:py-12 bg-muted/20 border-y border-border/60 scroll-mt-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="text-center max-w-3xl mx-auto mb-10">
+        <div className="text-center max-w-3xl mx-auto mb-6">
           <Badge
             variant="outline"
             className="text-xs font-semibold border-primary/30 text-primary bg-primary/5 mb-3"
@@ -38,13 +38,15 @@ export function LandingPreview() {
             From statement to sorted books
           </h2>
           <p className="mt-3 text-sm sm:text-base text-muted-foreground">
-            Experience how our coordinated AI agents turn messy raw statements into clean, audited
-            your books entries in seconds.
+See a sample: upload, check the rows that need your OK, then see profit.
           </p>
 
           {/* Interactive Feature Tabs */}
-          <div className="mt-8 inline-flex items-center p-1.5 rounded-xl bg-background border border-border shadow-xs">
+          <div role="tablist" aria-label="Sample steps" className="mt-6 inline-flex max-w-full items-center p-1.5 rounded-xl bg-background border border-border shadow-xs">
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'ingestion'}
               onClick={() => setActiveTab('ingestion')}
               className={`min-h-11 px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer ${
                 activeTab === 'ingestion'
@@ -55,6 +57,9 @@ export function LandingPreview() {
               1. Upload
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'clustering'}
               onClick={() => setActiveTab('clustering')}
               className={`min-h-11 px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer ${
                 activeTab === 'clustering'
@@ -65,6 +70,9 @@ export function LandingPreview() {
               2. Sort rows
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'ledger'}
               onClick={() => setActiveTab('ledger')}
               className={`min-h-11 px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer ${
                 activeTab === 'ledger'
@@ -86,7 +94,7 @@ export function LandingPreview() {
               <div className="w-3 h-3 rounded-full bg-amber-500/80" />
               <div className="w-3 h-3 rounded-full bg-emerald-500/80" />
             </div>
-            <div className="text-xs font-mono text-muted-foreground/80 font-medium">
+            <div className="text-xs font-mono text-muted-foreground font-medium truncate">
               Sample preview (example data) / {activeTab}
             </div>
             <div className="w-12" />
@@ -162,7 +170,7 @@ export function LandingPreview() {
                     </div>
                     <div>
                       <div className="font-semibold text-sm text-foreground">
-                        AI Payee Clusters (Smart Bulk Review)
+                        Rows grouped for fast OK
                       </div>
                       <div className="text-xs text-muted-foreground">
                         Instead of reviewing 54 transactions row-by-row, group them into 3 merchant

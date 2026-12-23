@@ -27,9 +27,9 @@ export function LandingFaq() {
   };
 
   return (
-    <section id="faq" className="py-20 scroll-mt-20">
+    <section id="faq" className="py-10 sm:py-12 scroll-mt-20">
       <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-        <div className="text-center max-w-2xl mx-auto mb-12">
+        <div className="text-center max-w-2xl mx-auto mb-8">
           <Badge
             variant="outline"
             className="text-xs font-semibold border-primary/30 text-primary bg-primary/5 mb-3"
@@ -38,7 +38,7 @@ export function LandingFaq() {
             Got Questions?
           </Badge>
           <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-foreground">
-            Frequently Asked Questions
+            Common questions
           </h2>
           <p className="mt-3 text-sm sm:text-base text-muted-foreground">
             Simple answers, in plain words.
@@ -57,7 +57,7 @@ export function LandingFaq() {
                 <button
                   type="button"
                   onClick={() => toggle(idx)}
-                  className="w-full p-4 sm:p-5 text-left flex items-center justify-between gap-4 font-semibold text-sm sm:text-base text-foreground hover:text-primary transition-colors cursor-pointer"
+                  className="w-full min-h-11 p-4 sm:p-5 text-left flex items-center justify-between gap-4 font-semibold text-sm sm:text-base text-foreground hover:text-primary transition-colors cursor-pointer"
                   aria-expanded={isOpen}
                 >
                   <span>{faq.question}</span>

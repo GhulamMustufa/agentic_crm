@@ -45,15 +45,15 @@ const STEPS = [
 
 export function LandingHowItWorks() {
   return (
-    <section id="how-it-works" className="py-20 bg-muted/20 border-y border-border/60 scroll-mt-20">
+    <section id="how-it-works" className="py-10 sm:py-12 bg-muted/20 border-y border-border/60 scroll-mt-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="text-center max-w-3xl mx-auto mb-14">
+        <div className="text-center max-w-3xl mx-auto mb-8">
           <Badge
             variant="outline"
             className="text-xs font-semibold border-primary/30 text-primary bg-primary/5 mb-3"
           >
             <Sparkles className="w-3 h-3 mr-1" />
-            Simple 3-Step Process
+            3 simple steps
           </Badge>
           <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-foreground">
             How it works
@@ -76,7 +76,7 @@ export function LandingHowItWorks() {
                     <div className="p-3 rounded-xl bg-primary/10 text-primary">
                       <Icon className="w-6 h-6" />
                     </div>
-                    <span className="text-3xl font-extrabold font-mono text-muted-foreground/30">
+                    <span aria-hidden="true" className="text-3xl font-extrabold font-mono text-muted-foreground/60">
                       {s.step}
                     </span>
                   </div>
@@ -89,7 +89,7 @@ export function LandingHowItWorks() {
 
                 <div className="pt-4 border-t border-border/60 space-y-2">
                   {s.details.map((item) => (
-                    <div key={item} className="flex items-center gap-2 text-xs text-foreground/80">
+                    <div key={item} className="flex items-center gap-2 text-xs text-foreground">
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                       <span>{item}</span>
                     </div>

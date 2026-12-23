@@ -70,9 +70,9 @@ export function LandingPricing() {
   ];
 
   return (
-    <section id="pricing" className="py-20 bg-muted/20 border-y border-border/60 scroll-mt-20">
+    <section id="pricing" className="py-10 sm:py-12 bg-muted/20 border-y border-border/60 scroll-mt-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="text-center max-w-3xl mx-auto mb-10">
+        <div className="text-center max-w-3xl mx-auto mb-8">
           <Badge
             variant="outline"
             className="text-xs font-semibold border-primary/30 text-primary bg-primary/5 mb-3"
@@ -84,7 +84,7 @@ export function LandingPricing() {
             Simple planned pricing.
           </h2>
           <p className="mt-3 text-sm sm:text-base text-muted-foreground">
-            Early access free now — founding price locked. No card is charged today; billing opens later.
+            Free now. No card. Founding price stays locked when billing opens.
           </p>
 
         </div>
