@@ -212,8 +212,7 @@ export class AdminService {
     return this.setUserStatus(actor, userId, confirmEmail, 'ACTIVE');
   }
 
-  async emptyWorkspace(actor: AdminActor, tenantId: string, confirmName: string) {
-    this.assertAdmin(actor);
+  private async loadTenant(tenantId: string) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
       include: { memberships: { include: { user: { select: { email: true } } } } },
@@ -221,28 +220,49 @@ export class AdminService {
     if (!tenant) {
       throw new NotFoundError('Company', tenantId);
     }
+    return tenant;
+  }
+
+  /** Counts only, deletes nothing. Admin sees the size before confirming. */
+  async clearPreview(actor: AdminActor, tenantId: string) {
+    this.assertAdmin(actor);
+    const tenant = await this.loadTenant(tenantId);
     const emails = tenant.memberships.map((m) => m.user.email);
-    if (!isTestWorkspace(tenant.legalName, tenant.slug, emails)) {
-      throw new AuthorizationError(
-        'Only TEST workspaces can be emptied here. Real company data is protected. Nothing was deleted.',
-      );
-    }
-    if (emails.some((e: string) => this.isAdminEmail(e))) {
-      throw new AuthorizationError(
-        'This workspace belongs to an admin account. Emptying is blocked.',
-      );
-    }
-    if ((confirmName || '').trim() !== tenant.legalName) {
-      throw new ValidationError('Type the exact company name to confirm. Nothing was deleted.');
-    }
+    const where = { where: { tenantId } };
+    const [statements, rows, needOk, invoices, bookEntries, files] = await Promise.all([
+      this.prisma.bankStatement.count(where),
+      this.prisma.bankTransaction.count(where),
+      this.prisma.bankingExceptionItem.count(where),
+      this.prisma.invoice.count(where),
+      this.prisma.journalEntry.count(where),
+      this.statementFileKeys(tenantId).then((k) => k.length),
+    ]);
+    return {
+      id: tenantId,
+      name: tenant.legalName,
+      isTest: isTestWorkspace(tenant.legalName, tenant.slug, emails),
+      statements,
+      rows,
+      needOk,
+      invoices,
+      bookEntries,
+      files,
+    };
+  }
+
+  private async statementFileKeys(tenantId: string): Promise<string[]> {
     const statements = await this.prisma.bankStatement.findMany({
       where: { tenantId },
       select: { metadata: true },
     });
-    const fileKeys = statements
+    return statements
       .map((s) => (s.metadata as { storedObjectKey?: string } | null)?.storedObjectKey)
       .filter((k: string | undefined): k is string => !!k && k.includes(tenantId));
+  }
 
+  /** Deletes this tenant's data only. Company, users, chart stay. */
+  private async deleteTenantData(tenantId: string) {
+    const fileKeys = await this.statementFileKeys(tenantId);
     const deleted: Record<string, number> = {};
     await this.prisma.$transaction(async (tx) => {
       const models = tx as unknown as Record<
@@ -262,6 +282,76 @@ export class AdminService {
         .then(() => filesDeleted++)
         .catch(() => undefined);
     }
+    return { deleted, filesDeleted };
+  }
+
+  /**
+   * Clear test data for re-testing with different statements.
+   * TEST company: type company name. Real company: name + CLEAR ALL DATA.
+   * Admin only. User and company stay, so the same login can upload again.
+   */
+  async clearTestData(
+    actor: AdminActor,
+    tenantId: string,
+    confirmName: string,
+    confirmPhrase: string,
+  ) {
+    this.assertAdmin(actor);
+    const tenant = await this.loadTenant(tenantId);
+    const emails = tenant.memberships.map((m) => m.user.email);
+    const isTest = isTestWorkspace(tenant.legalName, tenant.slug, emails);
+    if ((confirmName || '').trim() !== tenant.legalName) {
+      throw new ValidationError('Type the exact company name to confirm. Nothing was deleted.');
+    }
+    if (!isTest && (confirmPhrase || '').trim() !== 'CLEAR ALL DATA') {
+      throw new ValidationError(
+        'This is a real company. Also type CLEAR ALL DATA to confirm. Nothing was deleted.',
+      );
+    }
+    const { deleted, filesDeleted } = await this.deleteTenantData(tenantId);
+    this.logger.warn(
+      `ADMIN CLEAR test data workspace=${tenant.legalName} (${tenantId}) by=${actor.email}`,
+    );
+    await this.audit
+      .log({
+        tenantId,
+        action: 'ADMIN_TEST_DATA_CLEARED',
+        entityType: 'Tenant',
+        entityId: tenantId,
+        actorType: 'USER',
+        actorId: actor.userId,
+        newState: { deleted, filesDeleted, isTest },
+      })
+      .catch(() => undefined);
+    await this.settings
+      .appendAudit({
+        at: new Date().toISOString(),
+        by: actor.email,
+        action: 'TEST_DATA_CLEARED',
+        detail: { tenantId, company: tenant.legalName, isTest, filesDeleted },
+      })
+      .catch(() => undefined);
+    return { id: tenantId, name: tenant.legalName, isTest, deleted, filesDeleted };
+  }
+
+  async emptyWorkspace(actor: AdminActor, tenantId: string, confirmName: string) {
+    this.assertAdmin(actor);
+    const tenant = await this.loadTenant(tenantId);
+    const emails = tenant.memberships.map((m) => m.user.email);
+    if (!isTestWorkspace(tenant.legalName, tenant.slug, emails)) {
+      throw new AuthorizationError(
+        'Only TEST workspaces can be emptied here. Real company data is protected. Nothing was deleted.',
+      );
+    }
+    if (emails.some((e: string) => this.isAdminEmail(e))) {
+      throw new AuthorizationError(
+        'This workspace belongs to an admin account. Emptying is blocked.',
+      );
+    }
+    if ((confirmName || '').trim() !== tenant.legalName) {
+      throw new ValidationError('Type the exact company name to confirm. Nothing was deleted.');
+    }
+    const { deleted, filesDeleted } = await this.deleteTenantData(tenantId);
     this.logger.warn(`ADMIN EMPTY workspace=${tenant.legalName} (${tenantId}) by=${actor.email}`);
     await this.audit
       .log({

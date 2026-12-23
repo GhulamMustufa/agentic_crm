@@ -65,6 +65,25 @@ export class AdminController {
   async audit(@CurrentUser() user: TenantSessionContext) {
     return { data: await this.admin.recentAudit(this.actor(user)) };
   }
+  @Get('companies/:id/clear-preview')
+  async clearPreview(@CurrentUser() user: TenantSessionContext, @Param('id') id: string) {
+    return { data: await this.admin.clearPreview(this.actor(user), id) };
+  }
+  @Post('companies/:id/clear-test-data')
+  async clearTestData(
+    @CurrentUser() user: TenantSessionContext,
+    @Param('id') id: string,
+    @Body() body: { confirmName?: string; confirmPhrase?: string },
+  ) {
+    return {
+      data: await this.admin.clearTestData(
+        this.actor(user),
+        id,
+        body?.confirmName || '',
+        body?.confirmPhrase || '',
+      ),
+    };
+  }
   @Post('companies/:id/empty')
   async empty(
     @CurrentUser() user: TenantSessionContext,
