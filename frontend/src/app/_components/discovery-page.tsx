@@ -55,7 +55,12 @@ export function DiscoveryPage({
     '@type': 'BreadcrumbList',
     itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://crm.ghulam-mustafa.com/' },
-      { '@type': 'ListItem', position: 2, name: title, item: `https://crm.ghulam-mustafa.com${currentPath}` },
+      {
+        '@type': 'ListItem',
+        position: 2,
+        name: title,
+        item: `https://crm.ghulam-mustafa.com${currentPath}`,
+      },
     ],
   };
 
@@ -79,7 +84,7 @@ export function DiscoveryPage({
             </span>
           </Link>
           <Link href="/register" className="shrink-0">
-            <Button size="sm" className="h-9 font-semibold gap-1.5">
+            <Button size="sm" className="min-h-11 font-semibold gap-1.5">
               Start early access
               <ArrowRight className="w-3.5 h-3.5" />
             </Button>
@@ -88,13 +93,15 @@ export function DiscoveryPage({
       </header>
 
       <main className="flex-1 w-full">
-        <div className="mx-auto max-w-3xl px-4 sm:px-6 py-10 sm:py-14">
+        <div className="mx-auto max-w-3xl px-4 sm:px-6 py-8 sm:py-10">
           <p className="text-xs font-semibold uppercase tracking-wide text-primary">{eyebrow}</p>
           <h1 className="mt-2 text-3xl sm:text-4xl font-bold tracking-tight">{title}</h1>
           <p className="mt-3 text-sm sm:text-base text-muted-foreground leading-relaxed">{intro}</p>
           {directAnswer ? (
             <div className="mt-5 rounded-2xl border border-primary/30 bg-primary/5 p-4 sm:p-5">
-              <p className="text-sm sm:text-base leading-relaxed"><strong>Short answer:</strong> {directAnswer}</p>
+              <p className="text-sm sm:text-base leading-relaxed">
+                <strong>Short answer:</strong> {directAnswer}
+              </p>
             </div>
           ) : null}
 
@@ -115,7 +122,7 @@ export function DiscoveryPage({
             Early access. No card charged today. The sample uses fake SAMPLE rows, not your money.
           </p>
 
-          <section className="mt-10">
+          <section className="mt-8">
             <h2 className="text-xl font-semibold tracking-tight">How it works</h2>
             <ol className="mt-4 grid gap-3 sm:grid-cols-3">
               {[
@@ -126,7 +133,7 @@ export function DiscoveryPage({
                 ],
                 [
                   '3. See reports',
-                  'Recorded rows build your ledger and profit report. Made a mistake? Undo it.',
+                  'Approved rows build your profit report. Made a mistake? Undo it.',
                 ],
               ].map(([heading, body]) => (
                 <li key={heading} className="rounded-xl border border-border/70 p-4">
@@ -137,7 +144,7 @@ export function DiscoveryPage({
             </ol>
           </section>
 
-          <div className="mt-10 space-y-8">
+          <div className="mt-8 space-y-6">
             {sections.map((section) => (
               <section key={section.heading} className="space-y-2">
                 <h2 className="text-xl font-semibold tracking-tight">{section.heading}</h2>
@@ -161,12 +168,12 @@ export function DiscoveryPage({
             ))}
           </div>
 
-          <section className="mt-10">
+          <section className="mt-8">
             <h2 className="text-xl font-semibold tracking-tight">Common questions</h2>
             <div className="mt-4 divide-y divide-border/70 rounded-xl border border-border/70">
               {faqs.map((faq) => (
                 <details key={faq.question} name="discovery-faq" className="group px-4">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-3.5 text-sm sm:text-base font-medium [&::-webkit-details-marker]:hidden">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-3.5 text-sm sm:text-base font-medium [&::-webkit-details-marker]:hidden">
                     {faq.question}
                     <ChevronDown className="w-4 h-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
                   </summary>
@@ -178,7 +185,7 @@ export function DiscoveryPage({
             </div>
           </section>
 
-          <nav aria-label="Related guides" className="mt-10">
+          <nav aria-label="Related guides" className="mt-8">
             <h2 className="text-xl font-semibold tracking-tight">Keep reading</h2>
             <ul className="mt-3 space-y-2 text-sm sm:text-base">
               {DISCOVERY_LINKS.filter((link) => link.href !== currentPath).map((link) => (

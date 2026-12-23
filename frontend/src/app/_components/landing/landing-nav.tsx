@@ -43,7 +43,11 @@ export function LandingNav() {
         {/* Desktop Navigation Links */}
         <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-muted-foreground">
           {navLinks.map((link) => (
-            <a key={link.name} href={link.href} className="flex min-h-11 items-center hover:text-foreground transition-colors">
+            <a
+              key={link.name}
+              href={link.href}
+              className="flex min-h-11 items-center hover:text-foreground transition-colors"
+            >
               {link.name}
             </a>
           ))}
@@ -69,10 +73,7 @@ export function LandingNav() {
                 </Button>
               </Link>
               <Link href="/register">
-                <Button
-                  size="sm"
-                  className="text-xs sm:text-sm font-semibold shadow-xs gap-1.5"
-                >
+                <Button size="sm" className="text-xs sm:text-sm font-semibold shadow-xs gap-1.5">
                   <span>Start early access</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Button>
@@ -86,7 +87,8 @@ export function LandingNav() {
             size="icon"
             className="md:hidden text-muted-foreground hover:text-foreground"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            aria-label="Toggle navigation menu"
+            aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={mobileMenuOpen}
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </Button>

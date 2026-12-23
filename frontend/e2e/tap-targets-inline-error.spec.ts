@@ -54,8 +54,7 @@ test.describe('Tap size 44px + inline errors that stay', () => {
     const signUp = page.getByRole('button', { name: /^sign up$/i });
     await expectTapSize(signUp, 48);
 
-    await page.locator('#firstName').fill('Demo');
-    await page.locator('#lastName').fill('User');
+    await page.locator('#fullName').fill('Demo User');
     await page.locator('#email').fill('demo@example.com');
     await page.locator('#password').fill('Password123!');
     await signUp.click();
@@ -79,12 +78,12 @@ test.describe('Tap size 44px + inline errors that stay', () => {
     await expectTapSize(page.getByRole('button', { name: /start early access/i }).first(), 48);
     await expectTapSize(page.getByRole('button', { name: /try a sample statement/i }).first(), 48);
     // Icon-only menu button: 44x44 and labelled for screen readers.
-    await expectTapSize(page.getByRole('button', { name: /toggle navigation menu/i }));
+    await expectTapSize(page.getByRole('button', { name: /open menu/i }));
     await expectTapSize(page.getByRole('button', { name: /toggle theme/i }).first());
 
     // Preview tab chips.
     for (const name of [/1\. upload/i, /2\. sort rows/i, /3\. profit report/i]) {
-      await expectTapSize(page.getByRole('button', { name }).first());
+      await expectTapSize(page.getByRole('tab', { name }).first());
     }
   });
 });
