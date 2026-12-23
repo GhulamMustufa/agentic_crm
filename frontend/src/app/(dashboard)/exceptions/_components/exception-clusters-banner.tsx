@@ -37,6 +37,7 @@ import {
   GROUP_PAGE_SIZE,
   type GroupDirectionFilter,
 } from '@/lib/group-list';
+import { bulkActionsFor, selectionSummary } from '@/lib/smart-bulk';
 import { formatCurrency } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 
@@ -81,6 +82,10 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
   const [direction, setDirection] = React.useState<GroupDirectionFilter>('ALL');
   const [pickerOpen, setPickerOpen] = React.useState<Record<string, boolean>>({});
   const [lastBulk, setLastBulk] = React.useState<{ ids: string[]; label: string } | null>(null);
+  // Smart bulk: tick many groups, approve once. Confirm shows totals first.
+  const [selected, setSelected] = React.useState<Record<string, boolean>>({});
+  const [confirm, setConfirm] = React.useState<{ code: string | null; label: string } | null>(null);
+  const [expenseCode, setExpenseCode] = React.useState('');
 
   const { data: clusters = [], isLoading } = useQuery<ExceptionCluster[]>({
     queryKey: exceptionKeys.clusters(),
@@ -123,6 +128,9 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
         `Approved ${resolved.toLocaleString()} rows (${args.label}). Each row stays a separate entry in your books.`,
       );
       setLastBulk({ ids: resolvedIds, label: args.label });
+      setSelected({});
+      setConfirm(null);
+      setExpenseCode('');
       invalidate();
     },
     onError: (err: unknown) => {
@@ -220,6 +228,10 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
   const visibleCards = visibleGroups(filteredCards, showAll);
   const unsureCount = cards.filter((c) => !c.safe).length;
   const busy = approveMutation.isPending || undoMutation.isPending;
+  const selectedCards = cards.filter((c) => selected[c.key]);
+  const summary = selectionSummary(selectedCards);
+  const bulkActions = bulkActionsFor(summary);
+  const allVisibleSelected = visibleCards.length > 0 && visibleCards.every((c) => selected[c.key]);
 
   if (isLoading || cards.length === 0) return null;
 
@@ -244,6 +256,35 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
       categoryChosenByUser: true,
       label,
     });
+
+  const toggleSelected = (key: string) => setSelected((prev) => ({ ...prev, [key]: !prev[key] }));
+
+  const toggleSelectVisible = () =>
+    setSelected((prev) => {
+      const next = { ...prev };
+      for (const card of visibleCards) next[card.key] = !allVisibleSelected;
+      return next;
+    });
+
+  // One server call per group: direction never mixes in a single call,
+  // and the server re-checks Sales=money in / Expense=money out.
+  const approveSelected = () => {
+    if (!confirm) return;
+    const code = confirm.code ?? expenseCode;
+    if (!code || selectedCards.length === 0) return;
+    approveMutation.mutate({
+      cards: selectedCards,
+      accountCode: code,
+      categoryChosenByUser: true,
+      label: `${summary.groups} groups as ${
+        code === '4010'
+          ? 'Sales'
+          : code === '3020'
+            ? 'Personal'
+            : GROUP_CATEGORY_OPTIONS.find((o) => o.code === code)?.name || 'Expense'
+      }`,
+    });
+  };
 
   return (
     <Card className="border-primary/20 bg-primary/5 dark:bg-primary/10 shadow-xs overflow-hidden shrink-0">
@@ -398,6 +439,68 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer min-h-10">
+              <input
+                type="checkbox"
+                className="h-5 w-5 accent-primary"
+                checked={allVisibleSelected}
+                disabled={busy || visibleCards.length === 0}
+                onChange={toggleSelectVisible}
+              />
+              Select shown groups
+            </label>
+            <span className="text-[11px] text-muted-foreground">
+              Tick many groups, approve once as Sales, Personal or Expense.
+            </span>
+          </div>
+
+          {summary.groups > 0 && (
+            <div className="sticky bottom-2 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-background px-3 py-2 shadow-md">
+              <span className="text-xs font-semibold text-foreground">
+                {summary.groups} {summary.groups === 1 ? 'group' : 'groups'} ·{' '}
+                {summary.rows.toLocaleString()} rows ·{' '}
+                {summary.mixedCurrency
+                  ? 'mixed currencies'
+                  : formatCurrency(summary.totalAmount, summary.currency || tenantCurrency)}
+                {summary.direction === 'MIXED'
+                  ? ' · money in + out'
+                  : summary.direction === 'INFLOW'
+                    ? ' · money in'
+                    : ' · money out'}
+              </span>
+              {summary.mixedCurrency ? (
+                <span className="text-xs text-muted-foreground">Pick one currency at a time.</span>
+              ) : (
+                bulkActions.map((action) => (
+                  <Button
+                    key={action.label}
+                    size="sm"
+                    className="h-10 px-3 text-xs font-semibold"
+                    disabled={busy}
+                    onClick={() => setConfirm(action)}
+                  >
+                    {action.label}
+                  </Button>
+                ))
+              )}
+              {summary.direction === 'MIXED' && !summary.mixedCurrency && (
+                <span className="text-[11px] text-muted-foreground">
+                  Sales/Expense need one direction — Personal works for both.
+                </span>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-10 px-2 text-xs"
+                disabled={busy}
+                onClick={() => setSelected({})}
+              >
+                Clear
+              </Button>
+            </div>
+          )}
+
           {filteredCards.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
               No groups match. Clear search or filter.
@@ -408,9 +511,22 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
                 const moneyIn = card.direction === 'INFLOW';
                 const picker = !!pickerOpen[card.key];
                 return (
-                  <li key={card.key} className="px-3 py-2.5">
+                  <li
+                    key={card.key}
+                    className={`px-3 py-2.5 ${selected[card.key] ? 'bg-primary/5' : ''}`}
+                  >
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                      <div className="min-w-0 flex-1 basis-44">
+                      <label className="flex items-center min-h-10 cursor-pointer shrink-0">
+                        <span className="sr-only">Select group {card.payee}</span>
+                        <input
+                          type="checkbox"
+                          className="h-5 w-5 accent-primary"
+                          checked={!!selected[card.key]}
+                          disabled={busy}
+                          onChange={() => toggleSelected(card.key)}
+                        />
+                      </label>
+                      <div className="min-w-0 flex-1 basis-40">
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="font-semibold text-sm text-foreground truncate">
                             {card.payee}
@@ -563,6 +679,82 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
             below.
           </p>
         </CardContent>
+      )}
+
+      {confirm && summary.groups > 0 && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-3"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm bulk approve"
+          onClick={() => !busy && setConfirm(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-background p-4 shadow-xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h4 className="text-base font-semibold text-foreground">{confirm.label}?</h4>
+            <p className="text-sm text-muted-foreground">
+              {summary.groups} {summary.groups === 1 ? 'group' : 'groups'} ·{' '}
+              {summary.rows.toLocaleString()} rows ·{' '}
+              <span className="font-semibold text-foreground">
+                {formatCurrency(summary.totalAmount, summary.currency || tenantCurrency)}
+              </span>{' '}
+              {summary.direction === 'MIXED'
+                ? 'money in + out'
+                : summary.direction === 'INFLOW'
+                  ? 'money in'
+                  : 'money out'}
+              .
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {confirm.code === '4010' &&
+                'Each row is recorded as Sales income. Profit goes up. The system remembers these names as Sales next time.'}
+              {confirm.code === '3020' &&
+                'Each row is recorded as Personal. Profit does not change. The system remembers these names as Personal next time.'}
+              {confirm.code === null &&
+                'Each row is recorded as this expense. Profit goes down. The system remembers these names next time.'}{' '}
+              Undo is available after.
+            </p>
+            {confirm.code === null && (
+              <label className="block">
+                <span className="text-xs font-medium text-foreground">Expense category</span>
+                <select
+                  autoFocus
+                  className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-2 text-sm"
+                  value={expenseCode}
+                  disabled={busy}
+                  onChange={(e) => setExpenseCode(e.target.value)}
+                >
+                  <option value="">Pick expense category…</option>
+                  {GROUP_CATEGORY_OPTIONS.filter((o) => o.code !== '4010').map((option) => (
+                    <option key={option.code} value={option.code}>
+                      {option.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <div className="flex gap-2 justify-end">
+              <Button
+                variant="outline"
+                className="h-11 px-4 text-sm"
+                disabled={busy}
+                onClick={() => setConfirm(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                className="h-11 px-4 text-sm font-semibold"
+                disabled={busy || (confirm.code === null && !expenseCode)}
+                onClick={approveSelected}
+              >
+                {approveMutation.isPending && <Loader2 className="w-4 h-4 animate-spin mr-1" />}
+                Confirm — approve {summary.rows.toLocaleString()} rows
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
     </Card>
   );

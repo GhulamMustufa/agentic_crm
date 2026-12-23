@@ -1003,10 +1003,13 @@ describe('BankProcessingService - AI Accountant Workflow', () => {
     expect(awsCluster?.exceptionIds).toContain(exc1.id);
     expect(awsCluster?.exceptionIds).toContain(exc2.id);
 
-    // 3. Resolve AWS cluster with rule memory
+    // 3. Resolve AWS cluster with rule memory. Money-out rows need an
+    // expense category (smart bulk direction guard, 23 Dec) — the bank
+    // account itself is not a category.
+    const expenseAcc = await ledgerService.findAccountByCode(tenantId, '6010');
     const resolveResult = await bankProcessingService.resolveExceptionCluster(tenantId, userId, {
       payee: awsCluster!.payee,
-      accountId: checkingLedgerAccId,
+      accountId: expenseAcc!.id,
       // 85% is below the 90% safe-bulk bar, so the user must pick category.
       categoryChosenByUser: true,
       action: 'APPROVE',
@@ -1030,7 +1033,7 @@ describe('BankProcessingService - AI Accountant Workflow', () => {
       awsCluster!.payee.toUpperCase().trim(),
     );
     expect(createdCp).toBeDefined();
-    expect(createdCp?.defaultAccountId).toBe(checkingLedgerAccId);
+    expect(createdCp?.defaultAccountId).toBe(expenseAcc!.id);
   });
 
   it('blocks bulk approve for Retained Earnings / low confidence, allows user-picked category', async () => {
