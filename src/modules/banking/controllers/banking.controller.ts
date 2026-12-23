@@ -43,6 +43,8 @@ import type {
   ResolveExceptionInput,
   BatchResolveExceptionsInput,
   ResolveExceptionClusterInput,
+  ResolveExceptionGroupsInput,
+  UndoExceptionResolutionsInput,
 } from '../dto/banking.dto';
 
 function serializeBigInt(obj: unknown): unknown {
@@ -524,6 +526,36 @@ export class BankingController {
   ) {
     const tenantId = this.requireTenant(user);
     const result = await this.bankProcessingService.resolveExceptionCluster(
+      tenantId,
+      user.userId,
+      dto,
+    );
+    return { data: serializeBigInt(result) };
+  }
+
+  @Post('exceptions/resolve-groups')
+  @HttpCode(HttpStatus.OK)
+  async resolveExceptionGroups(
+    @CurrentUser() user: TenantSessionContext,
+    @Body() dto: ResolveExceptionGroupsInput,
+  ) {
+    const tenantId = this.requireTenant(user);
+    const result = await this.bankProcessingService.resolveExceptionGroups(
+      tenantId,
+      user.userId,
+      dto,
+    );
+    return { data: serializeBigInt(result) };
+  }
+
+  @Post('exceptions/undo-batch')
+  @HttpCode(HttpStatus.OK)
+  async undoExceptionResolutions(
+    @CurrentUser() user: TenantSessionContext,
+    @Body() dto: UndoExceptionResolutionsInput,
+  ) {
+    const tenantId = this.requireTenant(user);
+    const result = await this.bankProcessingService.undoExceptionResolutions(
       tenantId,
       user.userId,
       dto,

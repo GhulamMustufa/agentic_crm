@@ -200,11 +200,31 @@ export interface IBankingRepository {
     ids: string[],
     status: BankTransactionStatus,
   ): Promise<void>;
+  // Fast bulk approve reads (one query per table, not per row)
+  findBankTransactionsByIds?(tenantId: string, ids: string[]): Promise<BankTransactionEntity[]>;
+  findBankStatementsByIds?(tenantId: string, ids: string[]): Promise<BankStatementEntity[]>;
 
   // Proposals
   createProposal(input: CreateProposalInput): Promise<ProposalEntity>;
   createProposals?(inputs: CreateProposalInput[]): Promise<ProposalEntity[]>;
   findProposalById(tenantId: string, id: string): Promise<ProposalEntity | null>;
+  findProposalsByIds?(tenantId: string, ids: string[]): Promise<ProposalEntity[]>;
+  updateProposalsApproved?(
+    tenantId: string,
+    userId: string,
+    updates: Array<{
+      id: string;
+      postedJournalEntryId: string;
+      debitAccountId: string;
+      creditAccountId: string;
+    }>,
+  ): Promise<void>;
+  updateProposalsStatusBulk?(
+    tenantId: string,
+    ids: string[],
+    status: ProposalStatus,
+    options?: { clearPostedJournalEntry?: boolean },
+  ): Promise<void>;
   findProposalByTransactionId(
     tenantId: string,
     transactionId: string,
@@ -226,6 +246,13 @@ export interface IBankingRepository {
   createExceptionItem(input: CreateExceptionInput): Promise<ExceptionItemEntity>;
   createExceptionItems?(inputs: CreateExceptionInput[]): Promise<ExceptionItemEntity[]>;
   findExceptionItemById(tenantId: string, id: string): Promise<ExceptionItemEntity | null>;
+  findExceptionItemsByIds?(tenantId: string, ids: string[]): Promise<ExceptionItemEntity[]>;
+  updateExceptionStatuses?(
+    tenantId: string,
+    ids: string[],
+    status: ExceptionStatus,
+    resolvedByUserId?: string,
+  ): Promise<void>;
   listExceptionItems(
     tenantId: string,
     options?: {
@@ -257,6 +284,24 @@ export interface IBankingRepository {
     confidenceScore?: number;
     reconciledByUserId?: string;
   }): Promise<ReconciledTransactionEntity>;
+  createReconciledTransactions?(
+    inputs: Array<{
+      tenantId: string;
+      bankTransactionId: string;
+      journalEntryId: string;
+      reconciliationMethod: ReconciliationMethod;
+      confidenceScore?: number;
+      reconciledByUserId?: string;
+    }>,
+  ): Promise<void>;
+  findReconciliationsByTransactionIds?(
+    tenantId: string,
+    bankTransactionIds: string[],
+  ): Promise<ReconciledTransactionEntity[]>;
+  deleteReconciliationsByTransactionIds?(
+    tenantId: string,
+    bankTransactionIds: string[],
+  ): Promise<void>;
   findReconciliationByTransactionId(
     tenantId: string,
     bankTransactionId: string,

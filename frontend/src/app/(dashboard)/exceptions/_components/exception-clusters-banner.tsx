@@ -25,8 +25,8 @@ import {
   ExceptionCluster,
   ExceptionItem,
   getExceptionClusters,
-  resolveExceptionCluster,
-  undoExceptionResolution,
+  resolveExceptionGroups,
+  undoExceptionResolutions,
 } from '@/lib/api/exceptions';
 import { groupExceptionsForApproval, type ExceptionGroup } from '@/lib/upload-progress';
 import { evaluateGroupSafety, GROUP_CATEGORY_OPTIONS } from '@/lib/group-approval';
@@ -86,6 +86,7 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
   const [selected, setSelected] = React.useState<Record<string, boolean>>({});
   const [confirm, setConfirm] = React.useState<{ code: string | null; label: string } | null>(null);
   const [expenseCode, setExpenseCode] = React.useState('');
+  const [approveElapsed, setApproveElapsed] = React.useState(0);
 
   const { data: clusters = [], isLoading } = useQuery<ExceptionCluster[]>({
     queryKey: exceptionKeys.clusters(),
@@ -100,32 +101,35 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
   };
 
   const approveMutation = useMutation({
+    // ONE server call for all groups (was one call per group, then
+    // one-by-one rows on the server — 62 rows spun for a long time).
     mutationFn: async ({ cards, accountCode, categoryChosenByUser }: ApproveArgs) => {
-      let resolved = 0;
-      const resolvedIds: string[] = [];
-      for (const card of cards) {
-        const res = await resolveExceptionCluster({
+      const startedAt = Date.now();
+      const res = await resolveExceptionGroups({
+        groups: cards.map((card) => ({
           payee: card.payee,
           accountId: categoryChosenByUser ? undefined : card.accountId,
           accountCode: categoryChosenByUser ? accountCode : card.accountCode,
-          action: 'APPROVE',
-          rememberRule: true,
           exceptionIds: card.exceptionIds,
           categoryChosenByUser,
-        });
-        resolved += res.resolvedCount;
-        resolvedIds.push(...(res.resolvedExceptionIds ?? card.exceptionIds));
-      }
-      return { resolved, resolvedIds };
+        })),
+        rememberRule: true,
+      });
+      return {
+        resolved: res.resolvedCount,
+        resolvedIds: res.resolvedExceptionIds,
+        seconds: Math.max(1, Math.round((Date.now() - startedAt) / 1000)),
+      };
     },
-    onSuccess: ({ resolved, resolvedIds }, args) => {
+    onMutate: () => setApproveElapsed(0),
+    onSuccess: ({ resolved, resolvedIds, seconds }, args) => {
       if (resolved === 0) {
         toast.error('Nothing was recorded. Please pick a category for this group first.');
         invalidate();
         return;
       }
       toast.success(
-        `Approved ${resolved.toLocaleString()} rows (${args.label}). Each row stays a separate entry in your books.`,
+        `Approved ${resolved.toLocaleString()} rows (${args.label}) in ${seconds}s. Each row stays a separate entry in your books.`,
       );
       setLastBulk({ ids: resolvedIds, label: args.label });
       setSelected({});
@@ -145,10 +149,8 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
 
   const undoMutation = useMutation({
     mutationFn: async (ids: string[]) => {
-      for (let i = 0; i < ids.length; i += 25) {
-        await Promise.all(ids.slice(i, i + 25).map((id) => undoExceptionResolution(id)));
-      }
-      return ids.length;
+      const res = await undoExceptionResolutions(ids);
+      return res.undoneCount;
     },
     onSuccess: (count) => {
       toast.success(`Undone — ${count.toLocaleString()} rows are back in your review list.`);
@@ -233,6 +235,12 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
   const bulkActions = bulkActionsFor(summary);
   const allVisibleSelected = visibleCards.length > 0 && visibleCards.every((c) => selected[c.key]);
 
+  React.useEffect(() => {
+    if (!approveMutation.isPending) return;
+    const timer = setInterval(() => setApproveElapsed((v) => v + 1), 1000);
+    return () => clearInterval(timer);
+  }, [approveMutation.isPending]);
+
   if (isLoading || cards.length === 0) return null;
 
   const approveSafeGroup = (card: GroupCard) =>
@@ -266,8 +274,8 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
       return next;
     });
 
-  // One server call per group: direction never mixes in a single call,
-  // and the server re-checks Sales=money in / Expense=money out.
+  // One server call for all groups; each group keeps its own direction
+  // rule and the server re-checks Sales=money in / Expense=money out.
   const approveSelected = () => {
     if (!confirm) return;
     const code = confirm.code ?? expenseCode;
@@ -750,7 +758,9 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
                 onClick={approveSelected}
               >
                 {approveMutation.isPending && <Loader2 className="w-4 h-4 animate-spin mr-1" />}
-                Confirm — approve {summary.rows.toLocaleString()} rows
+                {approveMutation.isPending
+                  ? `Approving ${summary.rows.toLocaleString()} rows… ${approveElapsed}s`
+                  : `Confirm — approve ${summary.rows.toLocaleString()} rows`}
               </Button>
             </div>
           </div>

@@ -353,6 +353,7 @@ export class PrismaLedgerRepository implements ILedgerRepository {
 
     const created = await this.prisma.journalEntry.create({
       data: {
+        id: input.id,
         tenantId: input.tenantId,
         accountingPeriodId: input.accountingPeriodId,
         entryNumber: input.entryNumber,
@@ -386,6 +387,112 @@ export class PrismaLedgerRepository implements ILedgerRepository {
     });
 
     return this.toJournalEntryEntity(created);
+  }
+
+  async createEntries(inputs: CreateJournalEntryInput[]): Promise<JournalEntryEntity[]> {
+    if (inputs.length === 0) {
+      return [];
+    }
+    await this.ensureTenantExists(inputs[0]!.tenantId);
+    const now = new Date();
+    // One transaction, chunked createMany: 3,000 rows = a handful of
+    // queries, not 3,000 entry creates each loading every old entry.
+    await this.prisma.$transaction(async (tx) => {
+      for (let i = 0; i < inputs.length; i += 1000) {
+        const chunk = inputs.slice(i, i + 1000);
+        await tx.journalEntry.createMany({
+          data: chunk.map((input) => ({
+            id: input.id,
+            tenantId: input.tenantId,
+            accountingPeriodId: input.accountingPeriodId,
+            entryNumber: input.entryNumber,
+            entryDate: new Date(input.entryDate),
+            description: input.description,
+            status: input.status,
+            sourceType: input.sourceType,
+            sourceId: input.sourceId,
+            reversesEntryId: input.reversesEntryId,
+            totalDebitCents: input.totalDebitCents,
+            totalCreditCents: input.totalCreditCents,
+            createdByUserId: input.createdByUserId,
+            createdByAgentId: input.createdByAgentId,
+            postedAt: input.postedAt,
+          })),
+        });
+      }
+      const lines = inputs.flatMap((input) =>
+        input.lines.map((l) => ({
+          tenantId: input.tenantId,
+          journalEntryId: input.id!,
+          accountId: l.accountId,
+          lineNumber: l.lineNumber,
+          debitCents: l.debitCents,
+          creditCents: l.creditCents,
+          memo: l.memo,
+        })),
+      );
+      for (let i = 0; i < lines.length; i += 1000) {
+        await tx.journalEntryLine.createMany({ data: lines.slice(i, i + 1000) });
+      }
+    });
+    return inputs.map((input) => ({
+      id: input.id!,
+      tenantId: input.tenantId,
+      accountingPeriodId: input.accountingPeriodId,
+      entryNumber: input.entryNumber,
+      entryDate: input.entryDate,
+      description: input.description,
+      status: input.status,
+      sourceType: input.sourceType,
+      sourceId: input.sourceId,
+      reversesEntryId: input.reversesEntryId,
+      totalDebitCents: input.totalDebitCents,
+      totalCreditCents: input.totalCreditCents,
+      createdByUserId: input.createdByUserId,
+      createdByAgentId: input.createdByAgentId,
+      postedAt: input.postedAt,
+      createdAt: now,
+      lines: input.lines.map((l) => ({
+        id: '',
+        tenantId: input.tenantId,
+        journalEntryId: input.id!,
+        accountId: l.accountId,
+        lineNumber: l.lineNumber,
+        debitCents: l.debitCents,
+        creditCents: l.creditCents,
+        memo: l.memo,
+        createdAt: now,
+      })),
+    }));
+  }
+
+  async countEntries(tenantId: string): Promise<number> {
+    return this.prisma.journalEntry.count({ where: { tenantId } });
+  }
+
+  async findEntriesByIds(tenantId: string, ids: string[]): Promise<JournalEntryEntity[]> {
+    const out: JournalEntryEntity[] = [];
+    for (let i = 0; i < ids.length; i += 1000) {
+      const entries = await this.prisma.journalEntry.findMany({
+        where: { tenantId, id: { in: ids.slice(i, i + 1000) } },
+        include: { lines: { orderBy: { lineNumber: 'asc' } } },
+      });
+      out.push(...entries.map((e) => this.toJournalEntryEntity(e)));
+    }
+    return out;
+  }
+
+  async updateEntryStatuses(
+    tenantId: string,
+    ids: string[],
+    status: JournalEntryStatus,
+  ): Promise<void> {
+    for (let i = 0; i < ids.length; i += 1000) {
+      await this.prisma.journalEntry.updateMany({
+        where: { tenantId, id: { in: ids.slice(i, i + 1000) } },
+        data: { status },
+      });
+    }
   }
 
   async findEntryById(tenantId: string, entryId: string): Promise<JournalEntryEntity | null> {

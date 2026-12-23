@@ -24,6 +24,15 @@ export interface ICounterpartyRepository {
     type?: CounterpartyType,
     activeOnly?: boolean,
   ): Promise<CounterpartyEntity[]>;
+  findByNormalizedNames?(
+    tenantId: string,
+    normalizedNames: string[],
+  ): Promise<CounterpartyEntity[]>;
+  createMany?(inputs: CreateCounterpartyInput[]): Promise<void>;
+  updateDefaultAccounts?(
+    tenantId: string,
+    updates: Array<{ id: string; defaultAccountId: string }>,
+  ): Promise<void>;
   update(
     tenantId: string,
     id: string,

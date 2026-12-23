@@ -49,10 +49,11 @@ test.describe('Smart bulk approve', () => {
           contentType: 'application/json',
           body: JSON.stringify({ data }),
         });
-      if (url.includes('/banking/exceptions/resolve-cluster')) {
+      if (url.includes('/banking/exceptions/resolve-groups')) {
         const body = route.request().postDataJSON() as Record<string, unknown>;
         resolveCalls.push(body);
-        const ids = (body.exceptionIds as string[]) || [];
+        const groups = (body.groups as Array<Record<string, unknown>>) || [];
+        const ids = groups.flatMap((g) => (g.exceptionIds as string[]) || []);
         return json({
           resolvedCount: ids.length,
           failedCount: 0,
@@ -120,11 +121,14 @@ test.describe('Smart bulk approve', () => {
 
     await dialog.getByRole('button', { name: /Confirm — approve 15 rows/ }).click();
     await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
-    expect(resolveCalls).toHaveLength(2);
-    for (const call of resolveCalls) {
-      expect(call.accountCode).toBe('4010');
-      expect(call.categoryChosenByUser).toBe(true);
-      expect(call.rememberRule).toBe(true);
+    // ONE server call for both groups (fast bulk, 23 Dec).
+    expect(resolveCalls).toHaveLength(1);
+    expect(resolveCalls[0]!.rememberRule).toBe(true);
+    const sentGroups = resolveCalls[0]!.groups as Array<Record<string, unknown>>;
+    expect(sentGroups).toHaveLength(2);
+    for (const group of sentGroups) {
+      expect(group.accountCode).toBe('4010');
+      expect(group.categoryChosenByUser).toBe(true);
     }
   });
 
@@ -165,7 +169,9 @@ test.describe('Smart bulk approve', () => {
     await dialog.getByLabel('Expense category').selectOption('6030');
     await dialog.getByRole('button', { name: /Confirm — approve/ }).click();
     await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
-    expect(resolveCalls).toHaveLength(2);
-    for (const call of resolveCalls) expect(call.accountCode).toBe('6030');
+    expect(resolveCalls).toHaveLength(1);
+    const sentGroups = resolveCalls[0]!.groups as Array<Record<string, unknown>>;
+    expect(sentGroups).toHaveLength(2);
+    for (const group of sentGroups) expect(group.accountCode).toBe('6030');
   });
 });

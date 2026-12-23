@@ -134,3 +134,32 @@ export const resolveExceptionClusterSchema = z.object({
 
 export type ResolveExceptionClusterInput = z.input<typeof resolveExceptionClusterSchema>;
 export type ResolveExceptionClusterDto = z.infer<typeof resolveExceptionClusterSchema>;
+
+// Fast bulk approve (23 Dec 2026): many groups in ONE server call.
+// Each group keeps its own direction/category rules; the server
+// validates every group before recording any row.
+export const resolveExceptionGroupsSchema = z.object({
+  groups: z
+    .array(
+      z.object({
+        payee: z.string().min(1),
+        accountId: z.string().uuid().optional(),
+        accountCode: z.string().optional(),
+        exceptionIds: z.array(z.string().min(1)).min(1).max(5000),
+        categoryChosenByUser: z.boolean().optional().default(false),
+      }),
+    )
+    .min(1)
+    .max(100),
+  rememberRule: z.boolean().optional().default(true),
+});
+
+export type ResolveExceptionGroupsInput = z.input<typeof resolveExceptionGroupsSchema>;
+export type ResolveExceptionGroupsDto = z.infer<typeof resolveExceptionGroupsSchema>;
+
+export const undoExceptionResolutionsSchema = z.object({
+  exceptionIds: z.array(z.string().min(1)).min(1).max(5000),
+});
+
+export type UndoExceptionResolutionsInput = z.input<typeof undoExceptionResolutionsSchema>;
+export type UndoExceptionResolutionsDto = z.infer<typeof undoExceptionResolutionsSchema>;
