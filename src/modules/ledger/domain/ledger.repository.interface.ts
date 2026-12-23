@@ -24,6 +24,7 @@ export interface CreateAccountInput {
 }
 
 export interface CreateJournalEntryInput {
+  id?: string;
   tenantId: string;
   accountingPeriodId: string;
   entryNumber: string;
@@ -77,6 +78,12 @@ export interface ILedgerRepository {
 
   // Journal Entries & Lines
   createEntry(input: CreateJournalEntryInput): Promise<JournalEntryEntity>;
+  /** Fast bulk approve: insert many entries + lines in few queries. */
+  createEntries?(inputs: CreateJournalEntryInput[]): Promise<JournalEntryEntity[]>;
+  /** Count only — never load every entry just to make the next number. */
+  countEntries?(tenantId: string): Promise<number>;
+  findEntriesByIds?(tenantId: string, ids: string[]): Promise<JournalEntryEntity[]>;
+  updateEntryStatuses?(tenantId: string, ids: string[], status: JournalEntryStatus): Promise<void>;
   findEntryById(tenantId: string, entryId: string): Promise<JournalEntryEntity | null>;
   findEntryByNumber(tenantId: string, entryNumber: string): Promise<JournalEntryEntity | null>;
   listEntries(

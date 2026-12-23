@@ -199,7 +199,7 @@ export class InMemoryLedgerRepository implements ILedgerRepository {
       throw new ConflictError(`Journal entry '${input.entryNumber}' already exists`);
     }
 
-    const entryId = uuidv4();
+    const entryId = input.id ?? uuidv4();
     const now = new Date();
 
     const lines = input.lines.map((l) => ({
@@ -236,6 +236,81 @@ export class InMemoryLedgerRepository implements ILedgerRepository {
 
     this.journalEntries.set(entryId, { ...entry, lines: [...lines] });
     return { ...entry, lines: [...lines] };
+  }
+
+  async createEntries(inputs: CreateJournalEntryInput[]): Promise<JournalEntryEntity[]> {
+    const now = new Date();
+    const entries: JournalEntryEntity[] = [];
+    for (const input of inputs) {
+      const entryId = input.id ?? uuidv4();
+      const lines = input.lines.map((l) => ({
+        id: uuidv4(),
+        tenantId: input.tenantId,
+        journalEntryId: entryId,
+        accountId: l.accountId,
+        lineNumber: l.lineNumber,
+        debitCents: l.debitCents,
+        creditCents: l.creditCents,
+        memo: l.memo,
+        createdAt: now,
+      }));
+      const entry: JournalEntryEntity = {
+        id: entryId,
+        tenantId: input.tenantId,
+        accountingPeriodId: input.accountingPeriodId,
+        entryNumber: input.entryNumber,
+        entryDate: input.entryDate,
+        description: input.description,
+        status: input.status,
+        sourceType: input.sourceType,
+        sourceId: input.sourceId,
+        reversesEntryId: input.reversesEntryId,
+        totalDebitCents: input.totalDebitCents,
+        totalCreditCents: input.totalCreditCents,
+        createdByUserId: input.createdByUserId,
+        createdByAgentId: input.createdByAgentId,
+        postedAt: input.postedAt,
+        createdAt: now,
+        lines,
+      };
+      this.journalEntries.set(entryId, { ...entry, lines: [...lines] });
+      entries.push({ ...entry, lines: [...lines] });
+    }
+    return entries;
+  }
+
+  async countEntries(tenantId: string): Promise<number> {
+    let count = 0;
+    for (const entry of this.journalEntries.values()) {
+      if (entry.tenantId === tenantId) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  async findEntriesByIds(tenantId: string, ids: string[]): Promise<JournalEntryEntity[]> {
+    const out: JournalEntryEntity[] = [];
+    for (const id of ids) {
+      const entry = await this.findEntryById(tenantId, id);
+      if (entry) {
+        out.push(entry);
+      }
+    }
+    return out;
+  }
+
+  async updateEntryStatuses(
+    tenantId: string,
+    ids: string[],
+    status: JournalEntryStatus,
+  ): Promise<void> {
+    for (const id of ids) {
+      const entry = this.journalEntries.get(id);
+      if (entry && entry.tenantId === tenantId) {
+        this.journalEntries.set(id, { ...entry, status });
+      }
+    }
   }
 
   async findEntryById(tenantId: string, entryId: string): Promise<JournalEntryEntity | null> {

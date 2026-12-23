@@ -113,4 +113,33 @@ export class InMemoryCounterpartyRepository implements ICounterpartyRepository {
     this.counterparties.set(id, { ...updated });
     return { ...updated };
   }
+  async findByNormalizedNames(tenantId: string, normalizedNames: string[]) {
+    const wanted = new Set(normalizedNames);
+    return Array.from(this.counterparties.values())
+      .filter((c) => c.tenantId === tenantId && wanted.has(c.normalizedName))
+      .map((c) => ({ ...c }));
+  }
+
+  async createMany(inputs: CreateCounterpartyInput[]): Promise<void> {
+    for (const input of inputs) {
+      await this.create(input);
+    }
+  }
+
+  async updateDefaultAccounts(
+    tenantId: string,
+    updates: Array<{ id: string; defaultAccountId: string }>,
+  ): Promise<void> {
+    for (const u of updates) {
+      const item = this.counterparties.get(u.id);
+      if (item && item.tenantId === tenantId) {
+        this.counterparties.set(u.id, {
+          ...item,
+          defaultAccountId: u.defaultAccountId,
+          updatedAt: new Date(),
+          version: item.version + 1,
+        });
+      }
+    }
+  }
 }

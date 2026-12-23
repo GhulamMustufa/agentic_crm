@@ -1122,4 +1122,165 @@ export class PrismaBankingRepository implements IBankingRepository {
     await this.prisma.reconciledTransaction.delete({ where: { bankTransactionId } });
     return true;
   }
+  // --- Fast bulk approve (23 Dec 2026): chunked bulk queries ---
+  async findBankTransactionsByIds(tenantId: string, ids: string[]) {
+    const out: BankTransactionEntity[] = [];
+    for (let i = 0; i < ids.length; i += 1000) {
+      const items = await this.prisma.bankTransaction.findMany({
+        where: { tenantId, id: { in: ids.slice(i, i + 1000) } },
+      });
+      out.push(...items.map((t) => this.toBankTransactionEntity(t)));
+    }
+    return out;
+  }
+
+  async findBankStatementsByIds(tenantId: string, ids: string[]) {
+    const out: BankStatementEntity[] = [];
+    for (let i = 0; i < ids.length; i += 1000) {
+      const items = await this.prisma.bankStatement.findMany({
+        where: { tenantId, id: { in: ids.slice(i, i + 1000) } },
+      });
+      out.push(...items.map((t) => this.toBankStatementEntity(t)));
+    }
+    return out;
+  }
+
+  async findProposalsByIds(tenantId: string, ids: string[]) {
+    const out: ProposalEntity[] = [];
+    for (let i = 0; i < ids.length; i += 1000) {
+      const items = await this.prisma.proposal.findMany({
+        where: { tenantId, id: { in: ids.slice(i, i + 1000) } },
+      });
+      out.push(...items.map((t) => this.toProposalEntity(t)));
+    }
+    return out;
+  }
+
+  async findExceptionItemsByIds(tenantId: string, ids: string[]) {
+    const out: ExceptionItemEntity[] = [];
+    for (let i = 0; i < ids.length; i += 1000) {
+      const items = await this.prisma.bankingExceptionItem.findMany({
+        where: { tenantId, id: { in: ids.slice(i, i + 1000) } },
+      });
+      out.push(...items.map((t) => this.toExceptionItemEntity(t)));
+    }
+    return out;
+  }
+
+  async updateProposalsApproved(
+    tenantId: string,
+    userId: string,
+    updates: Array<{
+      id: string;
+      postedJournalEntryId: string;
+      debitAccountId: string;
+      creditAccountId: string;
+    }>,
+  ): Promise<void> {
+    // One UPDATE ... FROM (VALUES ...) per chunk: each proposal gets its
+    // own journal entry id without one query per row.
+    for (let i = 0; i < updates.length; i += 500) {
+      const chunk = updates.slice(i, i + 500);
+      const values = chunk
+        .map((_, idx) => `($${idx * 4 + 1}, $${idx * 4 + 2}, $${idx * 4 + 3}, $${idx * 4 + 4})`)
+        .join(', ');
+      const params = chunk.flatMap((u) => [
+        u.id,
+        u.postedJournalEntryId,
+        u.debitAccountId,
+        u.creditAccountId,
+      ]);
+      await this.prisma.$executeRawUnsafe(
+        `UPDATE "Proposal" AS p
+         SET "status" = 'APPROVED',
+             "postedJournalEntryId" = v.journal_id,
+             "debitAccountId" = v.debit_id,
+             "creditAccountId" = v.credit_id,
+             "resolvedByUserId" = $${params.length + 1},
+             "resolvedAt" = NOW()
+         FROM (VALUES ${values}) AS v(id, journal_id, debit_id, credit_id)
+         WHERE p."id" = v.id AND p."tenantId" = $${params.length + 2} AND p."status" = 'PROPOSED'`,
+        ...params,
+        userId,
+        tenantId,
+      );
+    }
+  }
+
+  async updateProposalsStatusBulk(
+    tenantId: string,
+    ids: string[],
+    status: ProposalStatus,
+    options?: { clearPostedJournalEntry?: boolean },
+  ): Promise<void> {
+    for (let i = 0; i < ids.length; i += 1000) {
+      await this.prisma.proposal.updateMany({
+        where: { tenantId, id: { in: ids.slice(i, i + 1000) } },
+        data: {
+          status,
+          ...(options?.clearPostedJournalEntry
+            ? { postedJournalEntryId: null, resolvedByUserId: null, resolvedAt: null }
+            : {}),
+        },
+      });
+    }
+  }
+
+  async updateExceptionStatuses(
+    tenantId: string,
+    ids: string[],
+    status: ExceptionStatus,
+    resolvedByUserId?: string,
+  ): Promise<void> {
+    for (let i = 0; i < ids.length; i += 1000) {
+      await this.prisma.bankingExceptionItem.updateMany({
+        where: { tenantId, id: { in: ids.slice(i, i + 1000) } },
+        data: {
+          status,
+          resolvedByUserId: status === 'OPEN' ? null : (resolvedByUserId ?? null),
+          resolvedAt: status === 'OPEN' ? null : new Date(),
+        },
+      });
+    }
+  }
+
+  async createReconciledTransactions(
+    inputs: Array<{
+      tenantId: string;
+      bankTransactionId: string;
+      journalEntryId: string;
+      reconciliationMethod: ReconciliationMethod;
+      confidenceScore?: number;
+      reconciledByUserId?: string;
+    }>,
+  ): Promise<void> {
+    for (let i = 0; i < inputs.length; i += 1000) {
+      await this.prisma.reconciledTransaction.createMany({
+        data: inputs.slice(i, i + 1000),
+        skipDuplicates: true,
+      });
+    }
+  }
+
+  async findReconciliationsByTransactionIds(tenantId: string, bankTransactionIds: string[]) {
+    const out: ReconciledTransactionEntity[] = [];
+    for (let i = 0; i < bankTransactionIds.length; i += 1000) {
+      const items = await this.prisma.reconciledTransaction.findMany({
+        where: { tenantId, bankTransactionId: { in: bankTransactionIds.slice(i, i + 1000) } },
+      });
+      out.push(...items.map((t) => this.toReconciledTransactionEntity(t)));
+    }
+    return out;
+  }
+
+  async deleteReconciliationsByTransactionIds(
+    tenantId: string,
+    bankTransactionIds: string[],
+  ): Promise<void> {
+    for (let i = 0; i < bankTransactionIds.length; i += 1000) {
+      await this.prisma.reconciledTransaction.deleteMany({
+        where: { tenantId, bankTransactionId: { in: bankTransactionIds.slice(i, i + 1000) } },
+      });
+    }
+  }
 }

@@ -1,3 +1,5 @@
+import { randomUUID } from 'crypto';
+
 import { Inject, Injectable } from '@nestjs/common';
 
 import {
@@ -430,7 +432,7 @@ export class LedgerService {
     const totalDebits = dto.lines.reduce((sum, l) => sum + l.debitCents, 0n);
     const totalCredits = dto.lines.reduce((sum, l) => sum + l.creditCents, 0n);
 
-    const count = (await this.ledgerRepo.listEntries(tenantId)).length + 1;
+    const count = (await this.countEntries(tenantId)) + 1;
     const entryNumber = `JE-${dto.entryDate.replace(/-/g, '')}-${String(count).padStart(5, '0')}`;
 
     // 4. Persist Journal Entry and Lines
@@ -523,7 +525,7 @@ export class LedgerService {
     }));
 
     // 2. Post reversing entry
-    const count = (await this.ledgerRepo.listEntries(tenantId)).length + 1;
+    const count = (await this.countEntries(tenantId)) + 1;
     const entryNumber = `REV-${original.entryNumber}-${String(count).padStart(3, '0')}`;
 
     const reversingEntry = await this.ledgerRepo.createEntry({
@@ -577,6 +579,285 @@ export class LedgerService {
     });
 
     return reversingEntry;
+  }
+
+  private async countEntries(tenantId: string): Promise<number> {
+    // Count query only. Loading every entry + line per row made bulk
+    // approve crawl once a workspace had thousands of entries.
+    if (this.ledgerRepo.countEntries) {
+      return this.ledgerRepo.countEntries(tenantId);
+    }
+    return (await this.ledgerRepo.listEntries(tenantId)).length;
+  }
+
+  /**
+   * Fast bulk post (23 Dec 2026): validate accounts/periods once,
+   * insert all entries+lines in bulk, update each account+month
+   * balance once, one audit event. Rows stay separate entries.
+   */
+  async postJournalEntries(
+    tenantId: string,
+    userId: string,
+    rawDtos: CreateJournalEntryDto[],
+  ): Promise<JournalEntryEntity[]> {
+    if (rawDtos.length === 0) {
+      return [];
+    }
+    const dtos = rawDtos.map((raw) => {
+      const parsed = createJournalEntrySchema.safeParse(raw);
+      if (!parsed.success) {
+        throw new ValidationError(
+          'Journal Entry validation failed',
+          parsed.error.errors.map((e) => ({ field: e.path.join('.'), message: e.message })),
+        );
+      }
+      return parsed.data;
+    });
+
+    const accounts = await this.ledgerRepo.listAccounts(tenantId);
+    const accountMap = new Map(accounts.map((a) => [a.id, a]));
+    for (const dto of dtos) {
+      for (const line of dto.lines) {
+        const account = accountMap.get(line.accountId);
+        if (!account) {
+          throw new NotFoundError('Account', line.accountId);
+        }
+        if (!account.isActive) {
+          throw new UnprocessableEntityError(
+            `Account '${account.accountCode} - ${account.name}' is inactive.`,
+          );
+        }
+      }
+    }
+
+    // Period per distinct date, creating missing years once.
+    const periodByDate = new Map<string, AccountingPeriodEntity>();
+    for (const date of new Set(dtos.map((d) => d.entryDate))) {
+      const period = await this.getPeriodByDate(tenantId, date);
+      if (!period) {
+        throw new NotFoundError(
+          'Accounting Period',
+          `No open fiscal period found covering entry date '${date}'`,
+        );
+      }
+      if (period.status !== 'OPEN') {
+        throw new UnprocessableEntityError(
+          `Accounting period '${period.periodName}' is ${period.status}. Transactions cannot be posted to closed/locked periods.`,
+        );
+      }
+      periodByDate.set(date, period);
+    }
+
+    const baseCount = await this.countEntries(tenantId);
+    const batchTag = randomUUID().slice(0, 8);
+    const inputs = dtos.map((dto, idx) => ({
+      id: randomUUID(),
+      tenantId,
+      accountingPeriodId: periodByDate.get(dto.entryDate)!.id,
+      entryNumber: `JE-${dto.entryDate.replace(/-/g, '')}-${String(baseCount + idx + 1).padStart(5, '0')}-${batchTag}`,
+      entryDate: dto.entryDate,
+      description: dto.description,
+      status: 'POSTED' as const,
+      sourceType: dto.sourceType,
+      sourceId: dto.sourceId,
+      totalDebitCents: dto.lines.reduce((sum, l) => sum + l.debitCents, 0n),
+      totalCreditCents: dto.lines.reduce((sum, l) => sum + l.creditCents, 0n),
+      createdByUserId: userId,
+      postedAt: new Date(),
+      lines: dto.lines.map((line, lineIdx) => ({
+        accountId: line.accountId,
+        lineNumber: lineIdx + 1,
+        debitCents: line.debitCents,
+        creditCents: line.creditCents,
+        memo: line.memo,
+      })),
+    }));
+
+    const entries = this.ledgerRepo.createEntries
+      ? await this.ledgerRepo.createEntries(inputs)
+      : await Promise.all(inputs.map((input) => this.ledgerRepo.createEntry(input)));
+
+    await this.applyBulkLinesToBalances(
+      tenantId,
+      entries.map((entry) => ({ periodId: entry.accountingPeriodId, lines: entry.lines })),
+      accountMap,
+    );
+
+    await this.auditService.recordEvent({
+      tenantId,
+      action: 'JOURNAL_ENTRIES_POSTED_BULK',
+      entityType: 'JOURNAL_ENTRY',
+      entityId: entries[0]!.id,
+      actorType: 'USER',
+      actorId: userId,
+      newState: { entryCount: entries.length, batchTag },
+    });
+    return entries;
+  }
+
+  /** Fast bulk reverse for Undo: same bulk shape as postJournalEntries. */
+  async reverseJournalEntries(
+    tenantId: string,
+    userId: string,
+    items: Array<{ entryId: string; reason: string; reversalDate?: string }>,
+  ): Promise<JournalEntryEntity[]> {
+    if (items.length === 0) {
+      return [];
+    }
+    const originals = this.ledgerRepo.findEntriesByIds
+      ? await this.ledgerRepo.findEntriesByIds(
+          tenantId,
+          items.map((i) => i.entryId),
+        )
+      : (
+          await Promise.all(items.map((i) => this.ledgerRepo.findEntryById(tenantId, i.entryId)))
+        ).filter((e): e is JournalEntryEntity => !!e);
+    const byId = new Map(originals.map((e) => [e.id, e]));
+    const toReverse = items.filter((i) => byId.get(i.entryId)?.status === 'POSTED');
+    if (toReverse.length === 0) {
+      return [];
+    }
+
+    const accounts = await this.ledgerRepo.listAccounts(tenantId);
+    const accountMap = new Map(accounts.map((a) => [a.id, a]));
+    const periodByDate = new Map<string, AccountingPeriodEntity>();
+    for (const item of toReverse) {
+      const date = item.reversalDate || (new Date().toISOString().split('T')[0] ?? '');
+      if (!periodByDate.has(date)) {
+        const period = await this.getPeriodByDate(tenantId, date);
+        if (!period || period.status !== 'OPEN') {
+          throw new UnprocessableEntityError(
+            'No open accounting period available for reversal date',
+          );
+        }
+        periodByDate.set(date, period);
+      }
+    }
+
+    const baseCount = await this.countEntries(tenantId);
+    const batchTag = randomUUID().slice(0, 8);
+    const inputs = toReverse.map((item, idx) => {
+      const original = byId.get(item.entryId)!;
+      const reversalDate = item.reversalDate || (new Date().toISOString().split('T')[0] ?? '');
+      return {
+        id: randomUUID(),
+        tenantId,
+        accountingPeriodId: periodByDate.get(reversalDate)!.id,
+        entryNumber: `REV-${original.entryNumber}-${String(baseCount + idx + 1).padStart(3, '0')}-${batchTag}`,
+        entryDate: reversalDate,
+        description: `Reversal of ${original.entryNumber}: ${item.reason}`,
+        status: 'POSTED' as const,
+        sourceType: original.sourceType,
+        sourceId: original.sourceId,
+        reversesEntryId: original.id,
+        totalDebitCents: original.totalCreditCents,
+        totalCreditCents: original.totalDebitCents,
+        createdByUserId: userId,
+        postedAt: new Date(),
+        lines: original.lines.map((l, lineIdx) => ({
+          accountId: l.accountId,
+          lineNumber: lineIdx + 1,
+          debitCents: l.creditCents,
+          creditCents: l.debitCents,
+          memo: `Reversal of ${original.entryNumber}: ${item.reason}`,
+        })),
+      };
+    });
+
+    const reversing = this.ledgerRepo.createEntries
+      ? await this.ledgerRepo.createEntries(inputs)
+      : await Promise.all(inputs.map((input) => this.ledgerRepo.createEntry(input)));
+
+    if (this.ledgerRepo.updateEntryStatuses) {
+      await this.ledgerRepo.updateEntryStatuses(
+        tenantId,
+        toReverse.map((i) => i.entryId),
+        'REVERSED',
+      );
+    } else {
+      for (const item of toReverse) {
+        await this.ledgerRepo.updateEntryStatus(tenantId, item.entryId, 'REVERSED');
+      }
+    }
+
+    await this.applyBulkLinesToBalances(
+      tenantId,
+      reversing.map((entry) => ({ periodId: entry.accountingPeriodId, lines: entry.lines })),
+      accountMap,
+    );
+
+    await this.auditService.recordEvent({
+      tenantId,
+      action: 'JOURNAL_ENTRIES_REVERSED_BULK',
+      entityType: 'JOURNAL_ENTRY',
+      entityId: toReverse[0]!.entryId,
+      actorType: 'USER',
+      actorId: userId,
+      newState: { entryCount: reversing.length, batchTag },
+    });
+    return reversing;
+  }
+
+  /** Aggregate all lines first, then one balance write per account+month. */
+  private async applyBulkLinesToBalances(
+    tenantId: string,
+    groups: Array<{
+      periodId: string;
+      lines: Array<{ accountId: string; debitCents: bigint; creditCents: bigint }>;
+    }>,
+    accountMap: Map<string, AccountEntity>,
+  ): Promise<void> {
+    const totals = new Map<
+      string,
+      { periodId: string; accountId: string; debit: bigint; credit: bigint }
+    >();
+    for (const group of groups) {
+      for (const line of group.lines) {
+        const key = `${group.periodId}:${line.accountId}`;
+        const existing = totals.get(key) ?? {
+          periodId: group.periodId,
+          accountId: line.accountId,
+          debit: 0n,
+          credit: 0n,
+        };
+        existing.debit += line.debitCents;
+        existing.credit += line.creditCents;
+        totals.set(key, existing);
+      }
+    }
+    const periodIds = [...new Set([...totals.values()].map((t) => t.periodId))];
+    const existingByKey = new Map<
+      string,
+      { openingBalanceCents: bigint; totalDebitCents: bigint; totalCreditCents: bigint }
+    >();
+    for (const periodId of periodIds) {
+      const balances = await this.ledgerRepo.listBalancesForPeriod(tenantId, periodId);
+      for (const b of balances) {
+        existingByKey.set(`${periodId}:${b.accountId}`, b);
+      }
+    }
+    for (const total of totals.values()) {
+      const account = accountMap.get(total.accountId);
+      if (!account) {
+        continue;
+      }
+      const existing = existingByKey.get(`${total.periodId}:${total.accountId}`);
+      const openingBalance = existing?.openingBalanceCents || 0n;
+      const totalDebits = (existing?.totalDebitCents || 0n) + total.debit;
+      const totalCredits = (existing?.totalCreditCents || 0n) + total.credit;
+      const closingBalance = isDebitNormal(account.classification)
+        ? openingBalance + totalDebits - totalCredits
+        : openingBalance + totalCredits - totalDebits;
+      await this.ledgerRepo.upsertBalance({
+        tenantId,
+        accountId: total.accountId,
+        accountingPeriodId: total.periodId,
+        openingBalanceCents: openingBalance,
+        totalDebitCents: totalDebits,
+        totalCreditCents: totalCredits,
+        closingBalanceCents: closingBalance,
+      });
+    }
   }
 
   private async applyLinesToBalances(

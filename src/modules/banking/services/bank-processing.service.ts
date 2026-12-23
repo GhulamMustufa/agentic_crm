@@ -47,6 +47,8 @@ import {
   resolveExceptionSchema,
   batchResolveExceptionsSchema,
   resolveExceptionClusterSchema,
+  resolveExceptionGroupsSchema,
+  undoExceptionResolutionsSchema,
 } from '../dto/banking.dto';
 import { CsvStatementParser } from '../parsers/csv-statement.parser';
 import { ImageStatementParser } from '../parsers/image-statement.parser';
@@ -71,6 +73,8 @@ import type {
   ResolveExceptionInput,
   BatchResolveExceptionsInput,
   ResolveExceptionClusterInput,
+  ResolveExceptionGroupsInput,
+  UndoExceptionResolutionsInput,
 } from '../dto/banking.dto';
 
 export function computeSha256(data: string | Buffer): string {
@@ -2497,6 +2501,757 @@ export class BankProcessingService {
     }
   }
 
+  /**
+   * Fast bulk approve (23 Dec 2026): many groups, ONE server call.
+   * Why it was slow: frontend called once per group, server then did
+   * ~20 database queries per row in sequence, and every journal post
+   * loaded ALL existing entries just to make the next entry number.
+   * Now: bulk-read exceptions/proposals/rows/statements once, validate
+   * every group before recording anything, bulk-insert journals,
+   * balance once per account+month, bulk-update statuses, rules bulk.
+   * Rows stay separate book entries; Undo reverses each one.
+   */
+  async resolveExceptionGroups(
+    tenantId: string,
+    userId: string,
+    rawDto: ResolveExceptionGroupsInput,
+  ): Promise<{
+    resolvedCount: number;
+    failedCount: number;
+    resolvedExceptionIds: string[];
+    ruleRemembered: boolean;
+  }> {
+    const parseResult = resolveExceptionGroupsSchema.safeParse(rawDto);
+    if (!parseResult.success) {
+      throw new ValidationError(
+        'Bulk approve validation failed',
+        parseResult.error.errors.map((e) => ({ field: e.path.join('.'), message: e.message })),
+      );
+    }
+    const dto = parseResult.data;
+    this.requirePostingEnabled();
+
+    const allIds = dto.groups.flatMap((g) => g.exceptionIds);
+    if (allIds.length > 5000) {
+      throw new ValidationError(
+        'Too many rows in one approve (max 5,000). Please approve in smaller batches. Nothing was recorded.',
+      );
+    }
+    if (new Set(allIds).size !== allIds.length) {
+      throw new ValidationError(
+        'The same row was selected twice. Please refresh and try again. Nothing was recorded.',
+      );
+    }
+
+    // --- Bulk reads: one query per table, not per row ---
+    const exceptions = this.bankingRepo.findExceptionItemsByIds
+      ? await this.bankingRepo.findExceptionItemsByIds(tenantId, allIds)
+      : (
+          await Promise.all(
+            allIds.map((id) => this.bankingRepo.findExceptionItemById(tenantId, id)),
+          )
+        ).filter((e): e is ExceptionItemEntity => !!e);
+    const exceptionById = new Map(exceptions.map((e) => [e.id, e]));
+    const proposalIds = [
+      ...new Set(
+        exceptions.filter((e) => e.entityType === 'PROPOSAL' && e.entityId).map((e) => e.entityId),
+      ),
+    ];
+    const proposals = this.bankingRepo.findProposalsByIds
+      ? await this.bankingRepo.findProposalsByIds(tenantId, proposalIds)
+      : (
+          await Promise.all(
+            proposalIds.map((id) => this.bankingRepo.findProposalById(tenantId, id)),
+          )
+        ).filter((p): p is ProposalEntity => !!p);
+    const proposalById = new Map(proposals.map((p) => [p.id, p]));
+    const txIds = [...new Set(proposals.map((p) => p.bankTransactionId))];
+    const transactions = this.bankingRepo.findBankTransactionsByIds
+      ? await this.bankingRepo.findBankTransactionsByIds(tenantId, txIds)
+      : (
+          await Promise.all(
+            txIds.map((id) => this.bankingRepo.findBankTransactionById(tenantId, id)),
+          )
+        ).filter((t): t is BankTransactionEntity => !!t);
+    const txById = new Map(transactions.map((t) => [t.id, t]));
+    const statementIds = [...new Set(transactions.map((t) => t.bankStatementId))];
+    const statements = this.bankingRepo.findBankStatementsByIds
+      ? await this.bankingRepo.findBankStatementsByIds(tenantId, statementIds)
+      : (
+          await Promise.all(
+            statementIds.map((id) => this.bankingRepo.findBankStatementById(tenantId, id)),
+          )
+        ).filter((t): t is BankStatementEntity => !!t);
+
+    // Balance proof gate, checked once per statement before recording.
+    for (const statement of statements) {
+      const proof = (statement.metadata?.balanceProof ?? {}) as { status?: string };
+      const computedClosing =
+        statement.openingBalanceCents + statement.totalCreditsCents - statement.totalDebitsCents;
+      const hasBalances =
+        statement.openingBalanceCents !== 0n || statement.closingBalanceCents !== 0n;
+      if (
+        proof.status === 'MISMATCH' ||
+        (hasBalances && computedClosing !== statement.closingBalanceCents)
+      ) {
+        throw new ValidationError(
+          'The totals in this statement do not match its opening and closing balance, so bulk approve is blocked. Please review the rows one by one, or re-upload the statement.',
+        );
+      }
+    }
+
+    const accounts = await this.ledgerService.listAccounts(tenantId);
+    const accountById = new Map(accounts.map((a) => [a.id, a]));
+    const accountByCode = new Map(accounts.map((a) => [a.accountCode, a]));
+
+    const unsafeTypes = new Set([
+      'DUPLICATE',
+      'DUPLICATE_TRANSACTION',
+      'DUPLICATE_STATEMENT',
+      'OUT_OF_BALANCE_TRANSACTION',
+      'INVOICE_TOTAL_MISMATCH',
+      'UNASSIGNED_STATEMENT',
+      'AI_FAILURE',
+      'AI_TIMEOUT',
+    ]);
+
+    type Row = {
+      exceptionId: string;
+      proposal: ProposalEntity;
+      tx: BankTransactionEntity;
+      debitAccountId: string;
+      creditAccountId: string;
+    };
+    const rows: Row[] = [];
+    const simpleResolvedIds: string[] = [];
+    const ruleTargets: Array<{ payee: string; accountId: string }> = [];
+    let failedCount = 0;
+
+    // --- Validate EVERY group before recording ANY row ---
+    for (const group of dto.groups) {
+      let target = group.accountId
+        ? accountById.get(group.accountId)
+        : group.accountCode
+          ? accountByCode.get(group.accountCode)
+          : undefined;
+      if (!target && group.accountCode && group.categoryChosenByUser) {
+        target = (await this.ensurePickedCategory(tenantId, group.accountCode)) ?? undefined;
+        if (target) {
+          accountById.set(target.id, target);
+          accountByCode.set(target.accountCode, target);
+        }
+      }
+      if (group.categoryChosenByUser) {
+        if (!target) {
+          throw new ValidationError('Pick a category for this group first. Nothing was recorded.');
+        }
+        if (this.isDangerBulkCategory(target.name, target.accountCode)) {
+          throw new ValidationError(
+            'That category cannot be used for group approve. Pick a real income or expense category, or Personal. Nothing was recorded.',
+          );
+        }
+        ruleTargets.push({ payee: group.payee, accountId: target.id });
+      } else if (target) {
+        ruleTargets.push({ payee: group.payee, accountId: target.id });
+      }
+
+      let direction: string | null = null;
+      let currency: string | null = null;
+      for (const exceptionId of group.exceptionIds) {
+        const exc = exceptionById.get(exceptionId);
+        const proposal =
+          exc?.entityType === 'PROPOSAL' && exc.entityId
+            ? proposalById.get(exc.entityId)
+            : undefined;
+        const tx = proposal ? txById.get(proposal.bankTransactionId) : undefined;
+        if (!exc || exc.status !== 'OPEN') {
+          failedCount++;
+          continue;
+        }
+        if (!proposal || proposal.status !== 'PROPOSED' || !tx) {
+          // Legacy exception with no proposal row: old behaviour simply
+          // marks it resolved (no journal). Safety rules still apply.
+          if (unsafeTypes.has(exc.exceptionType)) {
+            throw new ValidationError(
+              'Some rows in this group must be checked one by one (possible duplicate or totals problem). Nothing was recorded.',
+            );
+          }
+          const legacy = exc.proposedResolution as Record<string, unknown> | undefined;
+          const legacySigned = String(legacy?.signedAmountCents || '0');
+          const legacyOutflow = legacySigned.startsWith('-');
+          if (group.categoryChosenByUser && target) {
+            if (legacySigned !== '0' && target.accountCode !== '3020') {
+              if (target.classification === 'REVENUE' && legacyOutflow) {
+                throw new ValidationError(
+                  'Sales is only for money in. These rows are money out — pick an expense category or Personal. Nothing was recorded.',
+                );
+              }
+              if (target.classification === 'EXPENSE' && !legacyOutflow) {
+                throw new ValidationError(
+                  'An expense category is only for money out. These rows are money in — pick Sales or Personal. Nothing was recorded.',
+                );
+              }
+            }
+          } else {
+            const suggestedId = legacyOutflow
+              ? legacy?.suggestedDebitAccountId
+              : legacy?.suggestedCreditAccountId;
+            const suggested = suggestedId ? accountById.get(String(suggestedId)) : undefined;
+            if (!suggested || this.isDangerBulkCategory(suggested.name, suggested.accountCode)) {
+              throw new ValidationError(
+                'Suggested category is not safe for group approve. Pick a real category first. Nothing was recorded.',
+              );
+            }
+            const confMatch = exc.reason.match(/Confidence:\s*(\d+)%/i);
+            const confidence = confMatch ? Number(confMatch[1]) / 100 : 0;
+            if (confidence < 0.9) {
+              throw new ValidationError(
+                'Not sure enough for group approve (needs 90%+ on every row). Pick a category for this group first. Nothing was recorded.',
+              );
+            }
+          }
+          simpleResolvedIds.push(exceptionId);
+          continue;
+        }
+        if (unsafeTypes.has(exc.exceptionType)) {
+          throw new ValidationError(
+            'Some rows in this group must be checked one by one (possible duplicate or totals problem). Nothing was recorded.',
+          );
+        }
+        const isOutflow = tx.direction === 'DEBIT' || tx.signedAmountCents < 0n;
+        const dir = isOutflow ? 'OUTFLOW' : 'INFLOW';
+        const proposed = exc.proposedResolution as Record<string, unknown> | undefined;
+        const cur = String(proposed?.currency || '');
+        if (direction && direction !== dir) {
+          throw new ValidationError(
+            'This group mixes money in and money out, so group approve is blocked. Nothing was recorded.',
+          );
+        }
+        if (currency && cur && currency !== cur) {
+          throw new ValidationError(
+            'This group mixes currencies, so group approve is blocked. Nothing was recorded.',
+          );
+        }
+        direction = dir;
+        currency = cur || currency;
+
+        if (proposal.amountCents <= 0n) {
+          throw new ValidationError(
+            'A row amount is not valid, so group approve is blocked. Nothing was recorded.',
+          );
+        }
+
+        let debitAccountId = proposal.debitAccountId;
+        let creditAccountId = proposal.creditAccountId;
+        if (group.categoryChosenByUser && target) {
+          if (target.accountCode !== '3020') {
+            if (target.classification === 'REVENUE' && isOutflow) {
+              throw new ValidationError(
+                'Sales is only for money in. These rows are money out — pick an expense category or Personal. Nothing was recorded.',
+              );
+            }
+            if (target.classification === 'EXPENSE' && !isOutflow) {
+              throw new ValidationError(
+                'An expense category is only for money out. These rows are money in — pick Sales or Personal. Nothing was recorded.',
+              );
+            }
+            if (target.classification !== 'REVENUE' && target.classification !== 'EXPENSE') {
+              throw new ValidationError(
+                'That category cannot be used for group approve. Pick Sales, an expense category, or Personal. Nothing was recorded.',
+              );
+            }
+          }
+          // Picked category on the correct side (profit-sign fix, 22 Dec).
+          if (isOutflow) {
+            debitAccountId = target.id;
+          } else {
+            creditAccountId = target.id;
+          }
+        } else {
+          const suggestedId = isOutflow ? proposal.debitAccountId : proposal.creditAccountId;
+          const suggested = accountById.get(suggestedId);
+          if (!suggested || this.isDangerBulkCategory(suggested.name, suggested.accountCode)) {
+            throw new ValidationError(
+              'Suggested category is not safe for group approve. Pick a real category first. Nothing was recorded.',
+            );
+          }
+          if (target && target.id !== suggested.id) {
+            throw new ValidationError(
+              'Category does not match the suggestion. Pick the category for this group first. Nothing was recorded.',
+            );
+          }
+          const confMatch = exc.reason.match(/Confidence:\s*(\d+)%/i);
+          const confidence = confMatch ? Number(confMatch[1]) / 100 : 0;
+          if (confidence < 0.9) {
+            throw new ValidationError(
+              'Not sure enough for group approve (needs 90%+ on every row). Pick a category for this group first. Nothing was recorded.',
+            );
+          }
+        }
+
+        for (const accountId of [debitAccountId, creditAccountId]) {
+          const account = accountById.get(accountId);
+          if (!account || !account.isActive) {
+            throw new ValidationError(
+              'A category for these rows is missing or inactive. Nothing was recorded — please pick a category and try again.',
+            );
+          }
+        }
+        rows.push({ exceptionId, proposal, tx, debitAccountId, creditAccountId });
+      }
+    }
+
+    if (rows.length === 0 && simpleResolvedIds.length === 0) {
+      return { resolvedCount: 0, failedCount, resolvedExceptionIds: [], ruleRemembered: false };
+    }
+
+    // --- Build journal lines (same shapes as the single-row gate) ---
+    const isUuid = (v: string) =>
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
+    const journalDtos = rows.map((row) => {
+      const evidenceList = (
+        Array.isArray(row.proposal.evidence) ? row.proposal.evidence : []
+      ) as AiDecisionEvidence[];
+      const gatewayEvidence = evidenceList.find((e) => e.source === 'PAYMENT_GATEWAY_NET_PAYOUT');
+      const debitAcc = accountById.get(row.debitAccountId)!;
+      const creditAcc = accountById.get(row.creditAccountId)!;
+      let lines: Array<{
+        accountId: string;
+        debitCents: bigint;
+        creditCents: bigint;
+        memo: string;
+      }>;
+      if (gatewayEvidence?.feeCents && gatewayEvidence?.grossAmountCents) {
+        lines = [
+          {
+            accountId: row.debitAccountId,
+            debitCents: row.proposal.amountCents,
+            creditCents: 0n,
+            memo: `Debit Cash: ${debitAcc.name}`.slice(0, 255),
+          },
+          {
+            accountId: gatewayEvidence.feeAccountId || row.debitAccountId,
+            debitCents: BigInt(gatewayEvidence.feeCents),
+            creditCents: 0n,
+            memo: 'Debit Fee: Payment Processing Fees',
+          },
+          {
+            accountId: row.creditAccountId,
+            debitCents: 0n,
+            creditCents: BigInt(gatewayEvidence.grossAmountCents),
+            memo: `Credit AR: ${creditAcc.name}`.slice(0, 255),
+          },
+        ];
+      } else {
+        lines = [
+          {
+            accountId: row.debitAccountId,
+            debitCents: row.proposal.amountCents,
+            creditCents: 0n,
+            memo: `Debit: ${debitAcc.name}`.slice(0, 255),
+          },
+          {
+            accountId: row.creditAccountId,
+            debitCents: 0n,
+            creditCents: row.proposal.amountCents,
+            memo: `Credit: ${creditAcc.name}`.slice(0, 255),
+          },
+        ];
+      }
+      return {
+        entryDate: row.tx.transactionDate,
+        description:
+          `Reconciliation: ${row.tx.rawDescription} (Ref: ${row.tx.referenceNumber || 'N/A'})`.slice(
+            0,
+            500,
+          ),
+        sourceType: 'BANK_RECONCILIATION' as const,
+        sourceId: isUuid(row.tx.id) ? row.tx.id : undefined,
+        lines,
+      };
+    });
+
+    const entries = await this.ledgerService.postJournalEntries(tenantId, userId, journalDtos);
+
+    // --- Bulk status writes ---
+    if (this.bankingRepo.createReconciledTransactions) {
+      await this.bankingRepo.createReconciledTransactions(
+        rows.map((row, idx) => ({
+          tenantId,
+          bankTransactionId: row.tx.id,
+          journalEntryId: entries[idx]!.id,
+          reconciliationMethod: 'HUMAN_APPROVED' as const,
+          confidenceScore: 1.0,
+          reconciledByUserId: userId,
+        })),
+      );
+    } else {
+      for (let idx = 0; idx < rows.length; idx++) {
+        await this.bankingRepo.createReconciledTransaction({
+          tenantId,
+          bankTransactionId: rows[idx]!.tx.id,
+          journalEntryId: entries[idx]!.id,
+          reconciliationMethod: 'HUMAN_APPROVED',
+          confidenceScore: 1.0,
+          reconciledByUserId: userId,
+        });
+      }
+    }
+
+    if (this.bankingRepo.updateProposalsApproved) {
+      await this.bankingRepo.updateProposalsApproved(
+        tenantId,
+        userId,
+        rows.map((row, idx) => ({
+          id: row.proposal.id,
+          postedJournalEntryId: entries[idx]!.id,
+          debitAccountId: row.debitAccountId,
+          creditAccountId: row.creditAccountId,
+        })),
+      );
+    } else {
+      for (let idx = 0; idx < rows.length; idx++) {
+        await this.bankingRepo.updateProposalStatus(tenantId, rows[idx]!.proposal.id, 'APPROVED', {
+          postedJournalEntryId: entries[idx]!.id,
+          userId,
+          modifications: {
+            debitAccountId: rows[idx]!.debitAccountId,
+            creditAccountId: rows[idx]!.creditAccountId,
+          },
+        });
+      }
+    }
+
+    const txIdsToUpdate = rows.map((r) => r.tx.id);
+    if (this.bankingRepo.updateTransactionStatuses) {
+      await this.bankingRepo.updateTransactionStatuses(tenantId, txIdsToUpdate, 'RECONCILED');
+    } else {
+      for (const id of txIdsToUpdate) {
+        await this.bankingRepo.updateTransactionStatus(tenantId, id, 'RECONCILED');
+      }
+    }
+
+    const resolvedExceptionIds = [...rows.map((r) => r.exceptionId), ...simpleResolvedIds];
+    if (this.bankingRepo.updateExceptionStatuses) {
+      await this.bankingRepo.updateExceptionStatuses(
+        tenantId,
+        resolvedExceptionIds,
+        'RESOLVED',
+        userId,
+      );
+    } else {
+      for (const id of resolvedExceptionIds) {
+        await this.bankingRepo.updateExceptionStatus(tenantId, id, 'RESOLVED', userId);
+      }
+    }
+
+    // Invoice settlement, aggregated per invoice (few, not per row).
+    const invoiceSettlements = new Map<string, bigint>();
+    for (const row of rows) {
+      const evidenceList = (
+        Array.isArray(row.proposal.evidence) ? row.proposal.evidence : []
+      ) as AiDecisionEvidence[];
+      const batchEvidence = evidenceList.find((e) => e.source === 'BATCH_INVOICE_SETTLEMENT');
+      const gatewayEvidence = evidenceList.find((e) => e.source === 'PAYMENT_GATEWAY_NET_PAYOUT');
+      if (batchEvidence?.batchAllocations?.length) {
+        for (const alloc of batchEvidence.batchAllocations) {
+          invoiceSettlements.set(
+            alloc.invoiceId,
+            (invoiceSettlements.get(alloc.invoiceId) ?? 0n) + BigInt(alloc.allocatedCents),
+          );
+        }
+      } else if (row.proposal.invoiceId) {
+        const settled = gatewayEvidence?.grossAmountCents
+          ? BigInt(gatewayEvidence.grossAmountCents)
+          : row.proposal.amountCents;
+        invoiceSettlements.set(
+          row.proposal.invoiceId,
+          (invoiceSettlements.get(row.proposal.invoiceId) ?? 0n) + settled,
+        );
+      }
+    }
+    for (const [invoiceId, settled] of invoiceSettlements) {
+      const inv = await this.invoiceRepo.findInvoiceById(tenantId, invoiceId);
+      if (inv) {
+        const newDue = inv.amountDueCents > settled ? inv.amountDueCents - settled : 0n;
+        await this.invoiceRepo.updateInvoiceAmountDue(tenantId, inv.id, newDue);
+        await this.invoiceRepo.updateInvoiceStatus(
+          tenantId,
+          inv.id,
+          newDue === 0n ? 'PAID' : 'PARTIALLY_PAID',
+        );
+      }
+    }
+
+    // --- Learn rules in bulk ---
+    let ruleRemembered = false;
+    if (dto.rememberRule && ruleTargets.length > 0) {
+      try {
+        const uniqueRules = [
+          ...new Map(ruleTargets.map((r) => [r.payee.toUpperCase().trim(), r])).values(),
+        ];
+        const existing = this.counterpartyRepo.findByNormalizedNames
+          ? await this.counterpartyRepo.findByNormalizedNames(
+              tenantId,
+              uniqueRules.map((r) => r.payee.toUpperCase().trim()),
+            )
+          : (
+              await Promise.all(
+                uniqueRules.map((r) =>
+                  this.counterpartyRepo.findByNormalizedName(
+                    tenantId,
+                    r.payee.toUpperCase().trim(),
+                  ),
+                ),
+              )
+            ).filter((c): c is NonNullable<typeof c> => !!c);
+        const existingByName = new Map(existing.map((c) => [c.normalizedName, c]));
+        const toCreate = uniqueRules.filter(
+          (r) => !existingByName.has(r.payee.toUpperCase().trim()),
+        );
+        const toUpdate = uniqueRules
+          .filter((r) => existingByName.has(r.payee.toUpperCase().trim()))
+          .map((r) => ({
+            id: existingByName.get(r.payee.toUpperCase().trim())!.id,
+            defaultAccountId: r.accountId,
+          }));
+        if (toCreate.length > 0) {
+          const inputs = toCreate.map((r) => ({
+            tenantId,
+            type: 'VENDOR' as const,
+            legalName: r.payee,
+            normalizedName: r.payee.toUpperCase().trim(),
+            defaultAccountId: r.accountId,
+            paymentTermsDays: 30,
+          }));
+          if (this.counterpartyRepo.createMany) {
+            await this.counterpartyRepo.createMany(inputs);
+          } else {
+            for (const input of inputs) {
+              await this.counterpartyRepo.create(input);
+            }
+          }
+        }
+        if (toUpdate.length > 0) {
+          if (this.counterpartyRepo.updateDefaultAccounts) {
+            await this.counterpartyRepo.updateDefaultAccounts(tenantId, toUpdate);
+          } else {
+            for (const u of toUpdate) {
+              await this.counterpartyRepo.update(tenantId, u.id, {
+                defaultAccountId: u.defaultAccountId,
+              });
+            }
+          }
+        }
+        ruleRemembered = true;
+      } catch (cpErr) {
+        this.logger.warn(`Could not save learned rules in bulk: ${cpErr}`);
+      }
+    }
+
+    await this.auditService.recordEvent({
+      tenantId,
+      action: 'EXCEPTIONS_RESOLVED_BULK',
+      entityType: 'EXCEPTION_ITEM',
+      entityId: resolvedExceptionIds[0]!,
+      actorType: 'USER',
+      actorId: userId,
+      newState: {
+        resolvedCount: rows.length + simpleResolvedIds.length,
+        groupCount: dto.groups.length,
+        payees: dto.groups.map((g) => g.payee),
+      },
+    });
+
+    return {
+      resolvedCount: rows.length + simpleResolvedIds.length,
+      failedCount,
+      resolvedExceptionIds,
+      ruleRemembered,
+    };
+  }
+
+  /**
+   * Fast bulk Undo: one server call, bulk reversal journals, balance
+   * once per account+month, bulk status reopen. History never deleted.
+   */
+  async undoExceptionResolutions(
+    tenantId: string,
+    userId: string,
+    rawDto: UndoExceptionResolutionsInput,
+  ): Promise<{ undoneCount: number; failedCount: number }> {
+    const parseResult = undoExceptionResolutionsSchema.safeParse(rawDto);
+    if (!parseResult.success) {
+      throw new ValidationError(
+        'Bulk undo validation failed',
+        parseResult.error.errors.map((e) => ({ field: e.path.join('.'), message: e.message })),
+      );
+    }
+    const ids = [...new Set(parseResult.data.exceptionIds)];
+
+    const exceptions = this.bankingRepo.findExceptionItemsByIds
+      ? await this.bankingRepo.findExceptionItemsByIds(tenantId, ids)
+      : (
+          await Promise.all(ids.map((id) => this.bankingRepo.findExceptionItemById(tenantId, id)))
+        ).filter((e): e is ExceptionItemEntity => !!e);
+    const proposalIds = [
+      ...new Set(
+        exceptions
+          .filter((e) => e.entityType === 'PROPOSAL' && e.entityId && e.status !== 'OPEN')
+          .map((e) => e.entityId),
+      ),
+    ];
+    const proposals = this.bankingRepo.findProposalsByIds
+      ? await this.bankingRepo.findProposalsByIds(tenantId, proposalIds)
+      : (
+          await Promise.all(
+            proposalIds.map((id) => this.bankingRepo.findProposalById(tenantId, id)),
+          )
+        ).filter((p): p is ProposalEntity => !!p);
+    const proposalById = new Map(proposals.map((p) => [p.id, p]));
+    const txIds = [...new Set(proposals.map((p) => p.bankTransactionId))];
+    const transactions = this.bankingRepo.findBankTransactionsByIds
+      ? await this.bankingRepo.findBankTransactionsByIds(tenantId, txIds)
+      : (
+          await Promise.all(
+            txIds.map((id) => this.bankingRepo.findBankTransactionById(tenantId, id)),
+          )
+        ).filter((t): t is BankTransactionEntity => !!t);
+    const txById = new Map(transactions.map((t) => [t.id, t]));
+
+    type UndoRow = {
+      exceptionId: string;
+      proposal: ProposalEntity;
+      tx?: BankTransactionEntity;
+      journalEntryId?: string;
+    };
+    const undoRows: UndoRow[] = [];
+    let failedCount = 0;
+    for (const exc of exceptions) {
+      if (exc.status === 'OPEN') {
+        continue;
+      }
+      const proposal = exc.entityId ? proposalById.get(exc.entityId) : undefined;
+      if (!proposal) {
+        failedCount++;
+        continue;
+      }
+      const tx = txById.get(proposal.bankTransactionId);
+      if (exc.status === 'RESOLVED' && proposal.status === 'APPROVED') {
+        undoRows.push({
+          exceptionId: exc.id,
+          proposal,
+          tx,
+          journalEntryId: proposal.postedJournalEntryId,
+        });
+      } else if (
+        (exc.status === 'DISMISSED' && proposal.status === 'REJECTED') ||
+        proposal.status === 'PROPOSED'
+      ) {
+        undoRows.push({ exceptionId: exc.id, proposal, tx });
+      }
+    }
+    // Rows whose journal id only lives on the reconciliation link.
+    const missingJournal = undoRows.filter(
+      (r) => !r.journalEntryId && r.tx && r.proposal.status === 'APPROVED',
+    );
+    if (missingJournal.length > 0 && this.bankingRepo.findReconciliationsByTransactionIds) {
+      const recons = await this.bankingRepo.findReconciliationsByTransactionIds(
+        tenantId,
+        missingJournal.map((r) => r.tx!.id),
+      );
+      const byTx = new Map(recons.map((r) => [r.bankTransactionId, r.journalEntryId]));
+      for (const row of missingJournal) {
+        row.journalEntryId = byTx.get(row.tx!.id);
+      }
+    }
+
+    const reversals = undoRows.filter((r) => r.journalEntryId);
+    if (reversals.length > 0) {
+      await this.ledgerService.reverseJournalEntries(
+        tenantId,
+        userId,
+        reversals.map((r) => ({
+          entryId: r.journalEntryId!,
+          reason: `Undo recorded transaction: ${r.tx?.rawDescription || r.proposal.id}`,
+          reversalDate: r.tx?.transactionDate,
+        })),
+      );
+    }
+
+    // Give back invoice amounts, aggregated per invoice.
+    const invoiceGiveBack = new Map<string, bigint>();
+    for (const row of undoRows) {
+      if (row.proposal.invoiceId && row.proposal.status === 'APPROVED') {
+        invoiceGiveBack.set(
+          row.proposal.invoiceId,
+          (invoiceGiveBack.get(row.proposal.invoiceId) ?? 0n) + row.proposal.amountCents,
+        );
+      }
+    }
+    for (const [invoiceId, amount] of invoiceGiveBack) {
+      const inv = await this.invoiceRepo.findInvoiceById(tenantId, invoiceId);
+      if (inv) {
+        const restoredDue = inv.amountDueCents + amount;
+        await this.invoiceRepo.updateInvoiceAmountDue(tenantId, inv.id, restoredDue);
+        await this.invoiceRepo.updateInvoiceStatus(
+          tenantId,
+          inv.id,
+          restoredDue > 0n ? 'PARTIALLY_PAID' : inv.status,
+        );
+      }
+    }
+
+    const undoTxIds = undoRows.map((r) => r.tx?.id).filter((v): v is string => !!v);
+    if (this.bankingRepo.deleteReconciliationsByTransactionIds) {
+      await this.bankingRepo.deleteReconciliationsByTransactionIds(tenantId, undoTxIds);
+    } else {
+      for (const id of undoTxIds) {
+        await this.bankingRepo.deleteReconciliationByTransactionId(tenantId, id);
+      }
+    }
+    if (this.bankingRepo.updateTransactionStatuses) {
+      await this.bankingRepo.updateTransactionStatuses(tenantId, undoTxIds, 'PROPOSED');
+    } else {
+      for (const id of undoTxIds) {
+        await this.bankingRepo.updateTransactionStatus(tenantId, id, 'PROPOSED');
+      }
+    }
+    const undoProposalIds = undoRows.map((r) => r.proposal.id);
+    if (this.bankingRepo.updateProposalsStatusBulk) {
+      await this.bankingRepo.updateProposalsStatusBulk(tenantId, undoProposalIds, 'PROPOSED', {
+        clearPostedJournalEntry: true,
+      });
+    } else {
+      for (const id of undoProposalIds) {
+        await this.bankingRepo.updateProposalStatus(tenantId, id, 'PROPOSED', {
+          clearPostedJournalEntry: true,
+        });
+      }
+    }
+    const undoExceptionIds = undoRows.map((r) => r.exceptionId);
+    if (this.bankingRepo.updateExceptionStatuses) {
+      await this.bankingRepo.updateExceptionStatuses(tenantId, undoExceptionIds, 'OPEN');
+    } else {
+      for (const id of undoExceptionIds) {
+        await this.bankingRepo.updateExceptionStatus(tenantId, id, 'OPEN');
+      }
+    }
+
+    if (undoRows.length > 0) {
+      await this.auditService.recordEvent({
+        tenantId,
+        action: 'EXCEPTION_RESOLUTIONS_UNDONE_BULK',
+        entityType: 'EXCEPTION_ITEM',
+        entityId: undoExceptionIds[0]!,
+        actorType: 'USER',
+        actorId: userId,
+        newState: { undoneCount: undoRows.length },
+      });
+    }
+    return { undoneCount: undoRows.length, failedCount };
+  }
+
   async batchResolveExceptions(
     tenantId: string,
     userId: string,
@@ -2515,11 +3270,27 @@ export class BankProcessingService {
     }
     const dto = parseResult.data;
     if (dto.status === 'RESOLVED') {
-      await this.assertSafeBulkApprove(tenantId, dto.exceptionIds, {
-        accountCode: dto.accountCode,
-        categoryChosenByUser: dto.categoryChosenByUser,
+      const result = await this.resolveExceptionGroups(tenantId, userId, {
+        groups: [
+          {
+            payee: 'Batch',
+            accountCode: dto.accountCode,
+            exceptionIds: dto.exceptionIds,
+            categoryChosenByUser: dto.categoryChosenByUser,
+          },
+        ],
+        rememberRule: false,
       });
-      await this.assertBalanceProofForBulkApprove(tenantId, dto.exceptionIds);
+      const resolvedSet = new Set(result.resolvedExceptionIds);
+      return {
+        resolvedCount: result.resolvedCount,
+        failedCount: result.failedCount,
+        results: dto.exceptionIds.map((id) => ({
+          id,
+          success: resolvedSet.has(id),
+          ...(resolvedSet.has(id) ? {} : { error: 'Row was not recorded' }),
+        })),
+      };
     }
     const results: Array<{ id: string; success: boolean; error?: string }> = [];
     let resolvedCount = 0;
@@ -2729,42 +3500,31 @@ export class BankProcessingService {
       targetExceptionIds = match ? match.exceptionIds : [];
     }
 
-    let targetAccount: { id: string; accountCode: string; name: string } | null = null;
     if (dto.action === 'APPROVE') {
-      targetAccount = await this.assertSafeBulkApprove(tenantId, targetExceptionIds, {
-        accountId: dto.accountId,
-        accountCode: dto.accountCode,
-        categoryChosenByUser: dto.categoryChosenByUser,
+      // Fast path: bulk reads/writes, balance once per account+month.
+      const result = await this.resolveExceptionGroups(tenantId, userId, {
+        groups: [
+          {
+            payee: dto.payee,
+            accountId: dto.accountId,
+            accountCode: dto.accountCode,
+            exceptionIds: targetExceptionIds,
+            categoryChosenByUser: dto.categoryChosenByUser,
+          },
+        ],
+        rememberRule: dto.rememberRule,
       });
-      await this.assertBalanceProofForBulkApprove(tenantId, targetExceptionIds);
+      return { ...result, payee: dto.payee, action: dto.action };
     }
 
     let resolvedCount = 0;
     let failedCount = 0;
     const resolvedExceptionIds: string[] = [];
-
-    // Sequential on purpose: posting updates monthly balance rollups
-    // read-modify-write, so parallel rows in one group can overwrite
-    // each other's totals (revenue showed only the last row).
     for (const excId of targetExceptionIds) {
       try {
-        if (targetAccount && dto.action === 'APPROVE') {
-          const exc = await this.bankingRepo.findExceptionItemById(tenantId, excId);
-          if (exc && exc.entityType === 'PROPOSAL' && exc.entityId) {
-            const prop = await this.bankingRepo.findProposalById(tenantId, exc.entityId);
-            if (prop && prop.status === 'PROPOSED') {
-              await this.applyPickedCategory(tenantId, prop, targetAccount.id);
-            }
-          }
-        }
-
         await this.resolveException(tenantId, userId, excId, {
-          status: dto.action === 'REJECT' ? 'DISMISSED' : 'RESOLVED',
+          status: 'DISMISSED',
           resolutionNotes: `Cluster resolved for payee "${dto.payee}".`,
-          accountCode:
-            dto.action === 'APPROVE' && dto.categoryChosenByUser
-              ? targetAccount?.accountCode
-              : undefined,
         });
         resolvedCount++;
         resolvedExceptionIds.push(excId);
@@ -2772,41 +3532,12 @@ export class BankProcessingService {
         failedCount++;
       }
     }
-
-    let ruleRemembered = false;
-    if (dto.rememberRule && targetAccount && dto.action === 'APPROVE') {
-      try {
-        const normalizedName = dto.payee.toUpperCase().trim();
-        const existingCp = await this.counterpartyRepo.findByNormalizedName(
-          tenantId,
-          normalizedName,
-        );
-        if (existingCp) {
-          await this.counterpartyRepo.update(tenantId, existingCp.id, {
-            defaultAccountId: targetAccount.id,
-          });
-        } else {
-          await this.counterpartyRepo.create({
-            tenantId,
-            type: 'VENDOR',
-            legalName: dto.payee,
-            normalizedName,
-            defaultAccountId: targetAccount.id,
-            paymentTermsDays: 30,
-          });
-        }
-        ruleRemembered = true;
-      } catch (cpErr) {
-        this.logger.warn(`Could not save learned counterparty rule for ${dto.payee}: ${cpErr}`);
-      }
-    }
-
     return {
       resolvedCount,
       failedCount,
       payee: dto.payee,
       action: dto.action,
-      ruleRemembered,
+      ruleRemembered: false,
       resolvedExceptionIds,
     };
   }

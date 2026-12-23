@@ -485,3 +485,42 @@ export async function resolveExceptionCluster(params: {
   }>('/banking/exceptions/resolve-cluster', params);
   return res.data;
 }
+
+/** Fast bulk approve: many groups in ONE server call (23 Dec 2026). */
+export async function resolveExceptionGroups(params: {
+  groups: Array<{
+    payee: string;
+    accountId?: string;
+    accountCode?: string;
+    exceptionIds: string[];
+    categoryChosenByUser?: boolean;
+  }>;
+  rememberRule?: boolean;
+}): Promise<{
+  resolvedCount: number;
+  failedCount: number;
+  resolvedExceptionIds: string[];
+  ruleRemembered: boolean;
+}> {
+  const res = await apiClient.post<{
+    data: {
+      resolvedCount: number;
+      failedCount: number;
+      resolvedExceptionIds: string[];
+      ruleRemembered: boolean;
+    };
+  }>('/banking/exceptions/resolve-groups', params);
+  return res.data;
+}
+
+/** Fast bulk Undo: one server call for all rows. */
+export async function undoExceptionResolutions(exceptionIds: string[]): Promise<{
+  undoneCount: number;
+  failedCount: number;
+}> {
+  const res = await apiClient.post<{ data: { undoneCount: number; failedCount: number } }>(
+    '/banking/exceptions/undo-batch',
+    { exceptionIds },
+  );
+  return res.data;
+}

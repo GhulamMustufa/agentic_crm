@@ -722,4 +722,140 @@ export class InMemoryBankingRepository implements IBankingRepository {
     this.reconciliations.delete(bankTransactionId);
     return true;
   }
+  // --- Fast bulk approve (23 Dec 2026) ---
+  async findBankTransactionsByIds(tenantId: string, ids: string[]) {
+    return ids
+      .map((id) => this.transactions.get(id))
+      .filter((t): t is BankTransactionEntity => !!t && t.tenantId === tenantId)
+      .map((t) => ({ ...t }));
+  }
+
+  async findBankStatementsByIds(tenantId: string, ids: string[]) {
+    return ids
+      .map((id) => this.statements.get(id))
+      .filter((t): t is BankStatementEntity => !!t && t.tenantId === tenantId)
+      .map((t) => ({ ...t }));
+  }
+
+  async findProposalsByIds(tenantId: string, ids: string[]) {
+    return ids
+      .map((id) => this.proposals.get(id))
+      .filter((t): t is ProposalEntity => !!t && t.tenantId === tenantId)
+      .map((t) => ({ ...t }));
+  }
+
+  async findExceptionItemsByIds(tenantId: string, ids: string[]) {
+    return ids
+      .map((id) => this.exceptions.get(id))
+      .filter((t): t is ExceptionItemEntity => !!t && t.tenantId === tenantId)
+      .map((t) => ({ ...t }));
+  }
+
+  async updateProposalsApproved(
+    tenantId: string,
+    userId: string,
+    updates: Array<{
+      id: string;
+      postedJournalEntryId: string;
+      debitAccountId: string;
+      creditAccountId: string;
+    }>,
+  ): Promise<void> {
+    for (const u of updates) {
+      const proposal = this.proposals.get(u.id);
+      if (proposal && proposal.tenantId === tenantId && proposal.status === 'PROPOSED') {
+        this.proposals.set(u.id, {
+          ...proposal,
+          status: 'APPROVED',
+          postedJournalEntryId: u.postedJournalEntryId,
+          debitAccountId: u.debitAccountId,
+          creditAccountId: u.creditAccountId,
+          resolvedByUserId: userId,
+          resolvedAt: new Date(),
+        });
+      }
+    }
+  }
+
+  async updateProposalsStatusBulk(
+    tenantId: string,
+    ids: string[],
+    status: ProposalStatus,
+    options?: { clearPostedJournalEntry?: boolean },
+  ): Promise<void> {
+    for (const id of ids) {
+      const proposal = this.proposals.get(id);
+      if (proposal && proposal.tenantId === tenantId) {
+        this.proposals.set(id, {
+          ...proposal,
+          status,
+          ...(options?.clearPostedJournalEntry
+            ? {
+                postedJournalEntryId: undefined,
+                resolvedByUserId: undefined,
+                resolvedAt: undefined,
+              }
+            : {}),
+        });
+      }
+    }
+  }
+
+  async updateExceptionStatuses(
+    tenantId: string,
+    ids: string[],
+    status: ExceptionStatus,
+    resolvedByUserId?: string,
+  ): Promise<void> {
+    for (const id of ids) {
+      const exc = this.exceptions.get(id);
+      if (exc && exc.tenantId === tenantId) {
+        this.exceptions.set(id, {
+          ...exc,
+          status,
+          resolvedByUserId: status === 'OPEN' ? undefined : resolvedByUserId,
+          resolvedAt: status === 'OPEN' ? undefined : new Date(),
+          updatedAt: new Date(),
+        });
+      }
+    }
+  }
+
+  async createReconciledTransactions(
+    inputs: Array<{
+      tenantId: string;
+      bankTransactionId: string;
+      journalEntryId: string;
+      reconciliationMethod: ReconciliationMethod;
+      confidenceScore?: number;
+      reconciledByUserId?: string;
+    }>,
+  ): Promise<void> {
+    for (const input of inputs) {
+      this.reconciliations.set(input.bankTransactionId, {
+        id: uuidv4(),
+        ...input,
+        reconciledAt: new Date(),
+      });
+    }
+  }
+
+  async findReconciliationsByTransactionIds(tenantId: string, bankTransactionIds: string[]) {
+    return bankTransactionIds
+      .map((id) => this.reconciliations.get(id))
+      .filter((r): r is ReconciledTransactionEntity => !!r && r.tenantId === tenantId)
+      .map((r) => ({ ...r }));
+  }
+
+  async deleteReconciliationsByTransactionIds(
+    tenantId: string,
+    bankTransactionIds: string[],
+  ): Promise<void> {
+    for (const id of bankTransactionIds) {
+      const r = this.reconciliations.get(id);
+      if (r && r.tenantId === tenantId) {
+        this.reconciliations.delete(id);
+      }
+    }
+  }
 }

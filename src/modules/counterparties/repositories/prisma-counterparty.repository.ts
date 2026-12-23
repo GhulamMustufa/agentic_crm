@@ -158,4 +158,45 @@ export class PrismaCounterpartyRepository implements ICounterpartyRepository {
 
     return this.toDomainEntity(updated);
   }
+  async findByNormalizedNames(tenantId: string, normalizedNames: string[]) {
+    if (normalizedNames.length === 0) {
+      return [];
+    }
+    const items = await this.prisma.counterparty.findMany({
+      where: { tenantId, normalizedName: { in: normalizedNames } },
+    });
+    return items.map((item) => this.toDomainEntity(item));
+  }
+
+  async createMany(inputs: CreateCounterpartyInput[]): Promise<void> {
+    if (inputs.length === 0) {
+      return;
+    }
+    await this.ensureTenantExists(inputs[0]!.tenantId);
+    await this.prisma.counterparty.createMany({
+      data: inputs.map((input) => ({
+        tenantId: input.tenantId,
+        type: input.type,
+        legalName: input.legalName.trim(),
+        normalizedName: input.normalizedName,
+        taxIdentifier: input.taxIdentifier?.trim(),
+        defaultAccountId: input.defaultAccountId,
+        paymentTermsDays: input.paymentTermsDays ?? 30,
+        isActive: true,
+      })),
+      skipDuplicates: true,
+    });
+  }
+
+  async updateDefaultAccounts(
+    tenantId: string,
+    updates: Array<{ id: string; defaultAccountId: string }>,
+  ): Promise<void> {
+    for (const u of updates) {
+      await this.prisma.counterparty.updateMany({
+        where: { tenantId, id: u.id },
+        data: { defaultAccountId: u.defaultAccountId, version: { increment: 1 } },
+      });
+    }
+  }
 }
