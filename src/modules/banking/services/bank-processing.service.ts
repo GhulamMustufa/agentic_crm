@@ -2388,6 +2388,12 @@ export class BankProcessingService {
       const signed = String(proposed?.signedAmountCents || '0');
       const dir = signed.startsWith('-') ? 'OUTFLOW' : 'INFLOW';
       const cur = String(proposed?.currency || '');
+      // Legacy non-statement exceptions may carry no signed amount:
+      // direction is unknown, so a picked category cannot be checked
+      // against it. Real statement rows always carry signedAmountCents.
+      if (opts.categoryChosenByUser && (signed === '0' || signed === '-0')) {
+        continue;
+      }
       // One bulk call never mixes direction or currency — also when the
       // user picked the category (smart bulk, 23 Dec). The UI splits a
       // mixed Personal selection into one call per group.
