@@ -9,6 +9,7 @@ type Overview = { companies: number; users: number; statements: number; rows: nu
 type Settings = { freeMonthlyLimit: number; freeMaxPdfPages: number; proPriceUsd: number; firmPriceUsd: number; paymentsEnabled: boolean; announcement: string; announcementOn: boolean };
 type Health = { ai: Record<string, boolean>; emailConfigured: boolean; paymentsEnabled: boolean; announcementOn: boolean };
 type Audit = { at: string; by: string; action: string; detail: Record<string, unknown> };
+type ClearPreview = { name: string; isTest: boolean; statements: number; rows: number; needOk: number; invoices: number; bookEntries: number; files: number };
 
 export default function AdminPage() {
   const [overview, setOverview] = React.useState<Overview | null>(null);
@@ -20,6 +21,8 @@ export default function AdminPage() {
   const [settings, setSettings] = React.useState<Settings | null>(null);
   const [health, setHealth] = React.useState<Health | null>(null);
   const [audit, setAudit] = React.useState<Audit[]>([]);
+  const [preview, setPreview] = React.useState<Record<string, ClearPreview>>({});
+  const [phrase, setPhrase] = React.useState<Record<string, string>>({});
 
   const load = React.useCallback(async () => {
     try {
@@ -52,7 +55,7 @@ export default function AdminPage() {
     <div className="p-4 md:p-6 space-y-8 max-w-6xl">
       <div>
         <h1 className="text-2xl font-semibold">Admin</h1>
-        <p className="text-sm text-muted-foreground">All companies and users. Real company data cannot be emptied here — only TEST workspaces.</p>
+        <p className="text-sm text-muted-foreground">All companies and users. Clear test data needs typed confirm. Real companies need a second confirm phrase.</p>
       </div>
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {[['Companies', overview.companies], ['Users', overview.users], ['Statements', overview.statements], ['Rows', overview.rows], ['Invoices', overview.invoices ?? 0], ['AI cost est. $', overview.aiCostEstimateUsd ?? 0], ['Disabled users', overview.suspendedUsers]].map(([label, value]) => (
@@ -110,18 +113,41 @@ export default function AdminPage() {
               <Button variant="outline" className="min-h-11" disabled={busy === `bonus-${c.id}`}
                 onClick={() => act(`bonus-${c.id}`, `/admin/companies/${c.id}/bonus`, { amount: 5 })}>+5 bonus statements this month</Button>
             </div>
-            {c.isTest && (
+            <div className="rounded-md border border-dashed p-3 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-medium">Clear test data</span>
+                <Button variant="outline" className="min-h-11" disabled={busy === `preview-${c.id}`}
+                  onClick={async () => {
+                    setBusy(`preview-${c.id}`);
+                    try {
+                      const r = await apiClient.get<{ data: ClearPreview }>(`/admin/companies/${c.id}/clear-preview`);
+                      setPreview({ ...preview, [c.id]: r.data });
+                    } catch { /* toast shows plain reason */ } finally { setBusy(''); }
+                  }}>Preview what will delete</Button>
+              </div>
+              {preview[c.id] && (
+                <p className="text-xs text-muted-foreground">
+                  Will delete: {preview[c.id].statements} statements · {preview[c.id].rows.toLocaleString()} rows · {preview[c.id].needOk.toLocaleString()} need-OK items · {preview[c.id].invoices} invoices · {preview[c.id].bookEntries} book entries · {preview[c.id].files} files.
+                  Company and users stay, so you can upload again. Cannot be undone.
+                </p>
+              )}
               <div className="flex flex-col sm:flex-row gap-2">
-                <input aria-label={`Type ${c.name} to empty`} placeholder={`Type "${c.name}" to empty`}
+                <input aria-label={`Type ${c.name} to clear`} placeholder={`Type "${c.name}" to clear`}
                   className="border rounded-md px-3 py-2 text-sm flex-1 min-h-11"
                   value={confirm[c.id] || ''} onChange={(e) => setConfirm({ ...confirm, [c.id]: e.target.value })} />
-                <Button variant="destructive" className="min-h-11" disabled={busy === c.id || confirm[c.id] !== c.name}
-                  onClick={() => act(c.id, `/admin/companies/${c.id}/empty`, { confirmName: confirm[c.id] })}>
-                  Empty test data
+                {!c.isTest && (
+                  <input aria-label="Type CLEAR ALL DATA to confirm" placeholder="Also type CLEAR ALL DATA"
+                    className="border rounded-md px-3 py-2 text-sm flex-1 min-h-11"
+                    value={phrase[c.id] || ''} onChange={(e) => setPhrase({ ...phrase, [c.id]: e.target.value })} />
+                )}
+                <Button variant="destructive" className="min-h-11"
+                  disabled={busy === c.id || confirm[c.id] !== c.name || (!c.isTest && phrase[c.id] !== 'CLEAR ALL DATA')}
+                  onClick={() => act(c.id, `/admin/companies/${c.id}/clear-test-data`, { confirmName: confirm[c.id], confirmPhrase: phrase[c.id] || '' })}>
+                  Clear test data
                 </Button>
               </div>
-            )}
-            {c.isTest && <p className="text-xs text-muted-foreground">Deletes statements, rows, invoices and files in this TEST workspace only. Company and users stay. Export/backup first if needed — this cannot be undone.</p>}
+              {!c.isTest && <p className="text-xs text-muted-foreground">Real company: two confirms needed — company name + CLEAR ALL DATA.</p>}
+            </div>
           </div>
         ))}
       </section>
