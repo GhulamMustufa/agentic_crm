@@ -451,19 +451,19 @@ test.describe('Invitation System Flow', () => {
 
     // Step A: Visit /settings
     await page.goto('/settings');
-    await expect(page.getByRole('heading', { name: /organization settings/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^settings$/i })).toBeVisible();
 
-    // Step B: Switch to Team & Roles tab
-    await page.getByRole('button', { name: /team & roles/i }).click();
-    await expect(page.getByText('Team Members & Role-Based Access')).toBeVisible();
+    // Step B: Switch to People tab
+    await page.getByRole('tab', { name: /people/i }).click();
+    await expect(page.getByText('Who can use this company')).toBeVisible();
 
     // Verify existing member and pending invitation
     await expect(page.getByRole('cell', { name: /owner@omnicorp\.io/i })).toBeVisible();
     await expect(page.getByRole('cell', { name: /preexisting@omnicorp\.io/i })).toBeVisible();
 
     // Step C: Open Invite Member modal
-    await page.getByRole('button', { name: /invite member/i }).click();
-    await expect(page.getByText('Invite Team Member')).toBeVisible();
+    await page.getByRole('button', { name: /invite person/i }).click();
+    await expect(page.getByText('They get an email link to join.')).toBeVisible();
 
     // Step D: Fill Invite details and send
     await page
@@ -473,7 +473,7 @@ test.describe('Invitation System Flow', () => {
     await page.getByRole('button', { name: /send invitation/i }).click();
 
     // Verify modal closes and recent invite link appears
-    await expect(page.getByText('Invite Team Member')).not.toBeVisible();
+    await expect(page.getByText('They get an email link to join.')).not.toBeVisible();
     await expect(page.getByText(/mock-debug-token-777/i)).toBeVisible();
 
     // Step E: Revoke the pending invitation

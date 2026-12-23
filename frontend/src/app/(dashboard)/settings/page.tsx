@@ -2,7 +2,6 @@
 
 import * as React from 'react';
 import {
-  Bot,
   Sparkles,
   Building2,
   Users,
@@ -13,7 +12,6 @@ import {
   Plus,
   Mail,
   RefreshCw,
-  CheckCircle2,
   Lock,
   Unlock,
   Calendar,
@@ -41,11 +39,23 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { apiClient } from '@/lib/api-client';
+import { Chip } from '@/components/shared/chip';
+import { PageHeader } from '@/components/shared/page-header';
+import { SkeletonList } from '@/components/shared/skeleton-list';
+import { EmptyState } from '@/components/shared/empty-state';
+import { InlineAlert } from '@/components/shared/inline-alert';
 import { authStorage, AuthUser } from '@/lib/auth-storage';
 import { formatCurrency, formatIsoDate } from '@/lib/formatters';
 
-type SettingsTab =
-  'AI_GUARDRAILS' | 'ORGANIZATION' | 'TEAM_MEMBERS' | 'MY_PROFILE' | 'ACCOUNTING_PERIODS';
+type SettingsTab = 'ORGANIZATION' | 'TEAM_MEMBERS' | 'MY_PROFILE' | 'AI_GUARDRAILS';
+
+// Easy line for each role, shown under the role name.
+const ROLE_HELP: Record<string, string> = {
+  OWNER: 'Owner — can do everything',
+  CONTROLLER: 'Controller — checks and approves money',
+  BOOKKEEPER: 'Bookkeeper — adds invoices and bills',
+  AUDITOR: 'Auditor — can only look, cannot change',
+};
 
 interface AccountingPeriodState {
   id: string;
@@ -104,7 +114,9 @@ interface PendingInvitation {
 }
 
 export default function SettingsPage() {
-  const [activeTab, setActiveTab] = React.useState<SettingsTab>('AI_GUARDRAILS');
+  const [activeTab, setActiveTab] = React.useState<SettingsTab>('ORGANIZATION');
+  const [savedNote, setSavedNote] = React.useState<string | null>(null);
+  const [saveError, setSaveError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [savingSettings, setSavingSettings] = React.useState(false);
   const [savingOrg, setSavingOrg] = React.useState(false);
@@ -267,8 +279,11 @@ export default function SettingsPage() {
         maxAutoPostAmountCents: Number(aiSettings.maxAutoPostAmountCents),
         requireReceiptAboveCents: Number(aiSettings.requireReceiptAboveCents),
       });
-      toast.success('AI Guardrail preferences updated successfully');
+      toast.success('Safety settings saved');
+      setSavedNote('safety');
+      setSaveError(null);
     } catch (err: any) {
+      setSaveError('Could not save. Check your connection and tap Save again.');
       toast.error(err?.message || 'Failed to update AI settings');
     } finally {
       setSavingSettings(false);
@@ -288,8 +303,11 @@ export default function SettingsPage() {
       if (res.data?.baseCurrency) {
         authStorage.setTenantCurrency(res.data.baseCurrency);
       }
-      toast.success('Organization profile updated');
+      toast.success('Company saved');
+      setSavedNote('company');
+      setSaveError(null);
     } catch (err: any) {
+      setSaveError('Could not save. Check your connection and tap Save again.');
       toast.error(err?.message || 'Failed to update organization');
     } finally {
       setSavingOrg(false);
@@ -370,105 +388,74 @@ export default function SettingsPage() {
 
   return (
     <div className="flex flex-col gap-6 max-w-7xl mx-auto w-full">
-      {/* Top Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-3xl font-bold tracking-tight">Organization Settings</h1>
-            <Badge
-              variant="secondary"
-              className="gap-1 px-2.5 py-0.5 font-medium text-xs bg-primary/10 text-primary border-primary/20"
-            >
-              <ShieldCheck className="w-3 h-3 text-primary" />
-              Safety settings
-            </Badge>
-          </div>
-          <p className="text-muted-foreground text-sm mt-1">
-            Manage autonomous AI guardrails, company financial profile, team permissions, and
-            account security.
-          </p>
-        </div>
-        {tenant && (
-          <div className="flex items-center gap-2">
-            <Badge variant="outline" className="px-3 py-1 font-mono text-xs border-border/70">
-              Active Role: {tenant.roleCode || 'OWNER'}
-            </Badge>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => tenantId && loadSettingsData(tenantId)}
-              disabled={loading}
-              className="gap-2 h-9"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Refresh
-            </Button>
-          </div>
-        )}
+      <PageHeader
+        title="Settings"
+        help="Company, people, your account and safety. One tab at a time."
+        action={
+          tenant ? (
+            <>
+              <Badge variant="outline" className="min-h-11 items-center px-3 text-xs">
+                {ROLE_HELP[tenant.roleCode || 'OWNER'] || tenant.roleCode}
+              </Badge>
+              <Button
+                variant="outline"
+                onClick={() => tenantId && loadSettingsData(tenantId)}
+                disabled={loading}
+                className="min-h-11 gap-2"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+                Refresh
+              </Button>
+            </>
+          ) : undefined
+        }
+      />
+
+      {/* 4 easy tabs, one open at a time */}
+      <div
+        role="tablist"
+        aria-label="Settings"
+        className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap"
+      >
+        <Chip
+          role="tab"
+          selected={activeTab === 'ORGANIZATION'}
+          onClick={() => setActiveTab('ORGANIZATION')}
+        >
+          <Building2 className="w-4 h-4" /> Company
+        </Chip>
+        <Chip
+          role="tab"
+          selected={activeTab === 'TEAM_MEMBERS'}
+          onClick={() => setActiveTab('TEAM_MEMBERS')}
+        >
+          <Users className="w-4 h-4" /> People ({members.length})
+        </Chip>
+        <Chip
+          role="tab"
+          selected={activeTab === 'MY_PROFILE'}
+          onClick={() => setActiveTab('MY_PROFILE')}
+        >
+          <User className="w-4 h-4" /> My account
+        </Chip>
+        <Chip
+          role="tab"
+          selected={activeTab === 'AI_GUARDRAILS'}
+          onClick={() => setActiveTab('AI_GUARDRAILS')}
+        >
+          <ShieldCheck className="w-4 h-4" /> Safety
+        </Chip>
       </div>
 
-      {/* Segmented Tab Navigation */}
-      <div className="flex gap-2 border-b border-border/60 pb-3 overflow-x-auto no-scrollbar">
-        <Button
-          variant={activeTab === 'AI_GUARDRAILS' ? 'default' : 'outline'}
-          size="sm"
-          onClick={() => setActiveTab('AI_GUARDRAILS')}
-          className="gap-2 h-9 shrink-0"
-        >
-          <Bot className="w-4 h-4" />
-          AI Automation & Guardrails
-        </Button>
-        <Button
-          variant={activeTab === 'ORGANIZATION' ? 'default' : 'outline'}
-          size="sm"
-          onClick={() => setActiveTab('ORGANIZATION')}
-          className="gap-2 h-9 shrink-0"
-        >
-          <Building2 className="w-4 h-4" />
-          Company Profile
-        </Button>
-        <Button
-          variant={activeTab === 'TEAM_MEMBERS' ? 'default' : 'outline'}
-          size="sm"
-          onClick={() => setActiveTab('TEAM_MEMBERS')}
-          className="gap-2 h-9 shrink-0"
-        >
-          <Users className="w-4 h-4" />
-          Team & Roles
-          <Badge variant="secondary" className="ml-1 text-xs h-5 px-2 font-medium">
-            {members.length}
-          </Badge>
-        </Button>
-        <Button
-          variant={activeTab === 'MY_PROFILE' ? 'default' : 'outline'}
-          size="sm"
-          onClick={() => setActiveTab('MY_PROFILE')}
-          className="gap-2 h-9 shrink-0"
-        >
-          <User className="w-4 h-4" />
-          My Profile & Security
-        </Button>
-        <Button
-          variant={activeTab === 'ACCOUNTING_PERIODS' ? 'default' : 'outline'}
-          size="sm"
-          onClick={() => {
-            setActiveTab('ACCOUNTING_PERIODS');
-            if (periods.length === 0) loadPeriods();
-          }}
-          className="gap-2 h-9 shrink-0"
-        >
-          <Calendar className="w-4 h-4" />
-          Fiscal Periods & Locks
-          {periods.length > 0 && (
-            <Badge variant="secondary" className="ml-1 text-xs h-5 px-2 font-medium">
-              {periods.filter((p) => p.status === 'CLOSED').length} Locked
-            </Badge>
-          )}
-        </Button>
-      </div>
+      {saveError ? <InlineAlert message={saveError} /> : null}
+      {loading ? (
+        <Card className="border-border/70">
+          <SkeletonList rows={5} label="Loading settings" />
+        </Card>
+      ) : null}
 
       {/* TAB 1: AI AUTOMATION & GUARDRAILS */}
-      {activeTab === 'AI_GUARDRAILS' && (
+      {!loading && activeTab === 'AI_GUARDRAILS' && (
         <div className="space-y-6">
           {/* Header Callout */}
           <Card className="border-border/70 bg-primary/5 shadow-sm">
@@ -477,9 +464,7 @@ export default function SettingsPage() {
                 <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
                   <Sparkles className="w-4 h-4 text-primary" />
                 </div>
-                <CardTitle className="text-sm font-semibold">
-                  Deterministic Financial Safety Guarantee
-                </CardTitle>
+                <CardTitle className="text-sm font-semibold">You stay in control</CardTitle>
               </div>
               <Badge
                 variant="outline"
@@ -489,8 +474,8 @@ export default function SettingsPage() {
               </Badge>
             </CardHeader>
             <CardContent className="px-5 pb-4 text-xs text-muted-foreground leading-relaxed">
-              The AI accountant operates under clear limits. It reads document
-              layouts and suggests categories, but{' '}
+              The AI accountant operates under clear limits. It reads document layouts and suggests
+              categories, but{' '}
               <strong>
                 only transactions meeting your exact confidence threshold and dollar limits
               </strong>{' '}
@@ -503,21 +488,17 @@ export default function SettingsPage() {
             <CardHeader className="pb-3 border-b border-border/40">
               <div className="flex items-center gap-2">
                 <Sliders className="w-4 h-4 text-primary" />
-                <CardTitle className="text-base font-semibold">
-                  For your accountant: record automatically
-                </CardTitle>
+                <CardTitle className="text-base font-semibold">Record automatically?</CardTitle>
               </div>
               <CardDescription className="text-xs">
-                Fine-tune automatic transaction recording versus manual human approval routing.
+                Choose when AI can save rows without asking you.
               </CardDescription>
             </CardHeader>
             <CardContent className="pt-5 space-y-6">
               {/* Rule 1: Allow AI Auto-Posting Toggle */}
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 rounded-xl border border-border/70 bg-muted/20 gap-4">
                 <div className="space-y-0.5">
-                  <div className="font-semibold text-sm text-foreground">
-                    Record automatically
-                  </div>
+                  <div className="font-semibold text-sm text-foreground">Record automatically</div>
                   <p className="text-xs text-muted-foreground max-w-xl leading-relaxed">
                     When active, high-confidence transactions meeting your thresholds are posted
                     instantly to books. When paused, all statement items require human one-click
@@ -717,15 +698,19 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <div className="pt-2 flex justify-end">
+              <div className="sticky bottom-0 -mx-1 flex items-center justify-end gap-3 bg-card/95 px-1 py-3 backdrop-blur">
+                {savedNote === 'safety' ? (
+                  <span role="status" className="text-sm font-medium text-emerald-600">
+                    Saved ✓
+                  </span>
+                ) : null}
                 <Button
                   onClick={handleSaveAiGuardrails}
                   disabled={savingSettings}
-                  size="sm"
-                  className="gap-2 h-9"
+                  className="min-h-11 gap-2"
                 >
-                  <Save className="w-3.5 h-3.5" />
-                  {savingSettings ? 'Saving Policies...' : 'Save AI Guardrails'}
+                  <Save className="w-4 h-4" />
+                  {savingSettings ? 'Saving…' : 'Save safety'}
                 </Button>
               </div>
             </CardContent>
@@ -734,30 +719,29 @@ export default function SettingsPage() {
       )}
 
       {/* TAB 2: ORGANIZATION PROFILE */}
-      {activeTab === 'ORGANIZATION' && (
+      {!loading && activeTab === 'ORGANIZATION' && (
         <div className="space-y-6">
           <Card className="border-border/70 shadow-sm">
             <CardHeader className="pb-3 border-b border-border/40">
-              <CardTitle className="text-base font-semibold">Company & Financial Profile</CardTitle>
+              <CardTitle className="text-base font-semibold">Company</CardTitle>
               <CardDescription className="text-xs">
-                Primary business identity, functional accounting currency, and operating timezone.
+                Company name, money type and time zone.
               </CardDescription>
             </CardHeader>
             <CardContent className="pt-5 space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">
-                    Legal Business Name
+                  <label htmlFor="companyName" className="text-xs font-semibold text-foreground">
+                    Company name
                   </label>
                   <Input
+                    id="companyName"
                     value={editOrgName}
                     onChange={(e) => setEditOrgName(e.target.value)}
                     placeholder="e.g. Acme Corp Pte Ltd"
                     className="h-9 text-sm"
                   />
-                  <p className="text-xs text-muted-foreground">
-                    Printed on customer invoices, financial reports, and tax statements.
-                  </p>
+                  <p className="text-xs text-muted-foreground">Shown on invoices and reports.</p>
                 </div>
 
                 <div className="space-y-1.5">
@@ -767,15 +751,11 @@ export default function SettingsPage() {
                     disabled
                     className="bg-muted font-mono h-9 text-sm"
                   />
-                  <p className="text-xs text-muted-foreground">
-                    Permanent tenant identifier assigned upon workspace creation.
-                  </p>
+                  <p className="text-xs text-muted-foreground">This name cannot change.</p>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">
-                    Base Functional Currency
-                  </label>
+                  <label className="text-xs font-semibold text-foreground">Money type</label>
                   <div className="flex items-center gap-2">
                     <select
                       value={editBaseCurrency}
@@ -792,16 +772,11 @@ export default function SettingsPage() {
                       Books currency
                     </Badge>
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    All financial statements, balance sheets, and trial balances calculate in this
-                    currency.
-                  </p>
+                  <p className="text-xs text-muted-foreground">All money is shown in this type.</p>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">
-                    Operating Timezone
-                  </label>
+                  <label className="text-xs font-semibold text-foreground">Time zone</label>
                   <select
                     value={editTimezone}
                     onChange={(e) => setEditTimezone(e.target.value)}
@@ -814,31 +789,25 @@ export default function SettingsPage() {
                     <option value="America/Los_Angeles">America/Los_Angeles (PST/PDT)</option>
                     <option value="Europe/London">Europe/London (GMT/BST)</option>
                   </select>
-                  <p className="text-xs text-muted-foreground">
-                    Determines fiscal period cutoffs and statement transaction timestamps.
-                  </p>
+                  <p className="text-xs text-muted-foreground">Used for dates on statements.</p>
                 </div>
               </div>
 
-              {/* Double Entry Standard Badge */}
-              <div className="p-4 rounded-xl border border-border/70 bg-muted/20 space-y-1.5">
-                <div className="flex items-center gap-2 font-semibold text-xs text-foreground">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  Accounting Standard Invariant
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
+              <details className="rounded-xl border border-border/70 bg-muted/20 p-4">
+                <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">
+                  For your accountant
+                </summary>
+                <p className="pt-2 text-xs leading-relaxed text-muted-foreground">
                   Agentic Business OS strictly enforces{' '}
                   <strong>Accrual-Basis Double-Entry Bookkeeping</strong>. Every posted transaction
                   records balanced debits and credits across assets, liabilities, equity, revenues,
                   and expenses.
                 </p>
-              </div>
+              </details>
 
               {/* Organization ID */}
               <div className="space-y-1.5 pt-1">
-                <label className="text-xs font-semibold text-foreground">
-                  Organization Tenant ID
-                </label>
+                <label className="text-xs font-semibold text-foreground">Company ID</label>
                 <div className="flex items-center gap-2 max-w-md">
                   <Input
                     value={tenantId || ''}
@@ -857,15 +826,19 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              <div className="pt-2 flex justify-end">
+              <div className="sticky bottom-0 -mx-1 flex items-center justify-end gap-3 bg-card/95 px-1 py-3 backdrop-blur">
+                {savedNote === 'company' ? (
+                  <span role="status" className="text-sm font-medium text-emerald-600">
+                    Saved ✓
+                  </span>
+                ) : null}
                 <Button
                   onClick={handleSaveOrgDetails}
                   disabled={savingOrg}
-                  size="sm"
-                  className="gap-2 h-9"
+                  className="min-h-11 gap-2"
                 >
-                  <Save className="w-3.5 h-3.5" />
-                  {savingOrg ? 'Saving...' : 'Save Company Profile'}
+                  <Save className="w-4 h-4" />
+                  {savingOrg ? 'Saving…' : 'Save company'}
                 </Button>
               </div>
             </CardContent>
@@ -874,17 +847,14 @@ export default function SettingsPage() {
       )}
 
       {/* TAB 3: TEAM & PERMISSIONS */}
-      {activeTab === 'TEAM_MEMBERS' && (
+      {!loading && activeTab === 'TEAM_MEMBERS' && (
         <div className="space-y-6">
           <Card className="border-border/70 shadow-sm">
             <CardHeader className="pb-3 border-b border-border/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <CardTitle className="text-base font-semibold">
-                  Team Members & Role-Based Access
-                </CardTitle>
+                <CardTitle className="text-base font-semibold">People</CardTitle>
                 <CardDescription className="text-xs">
-                  Manage organization access, assign accounting permissions, and invite
-                  collaborators.
+                  Who can use this company, and what each person can do.
                 </CardDescription>
               </div>
               <Button
@@ -893,7 +863,7 @@ export default function SettingsPage() {
                 className="gap-2 shrink-0 h-9"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Invite Member
+                Invite person
               </Button>
             </CardHeader>
             <CardContent className="pt-4">
@@ -921,9 +891,13 @@ export default function SettingsPage() {
               )}
 
               {members.length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground text-sm">
-                  No team members found.
-                </div>
+                <EmptyState
+                  icon={Users}
+                  title="No people yet"
+                  description="Invite one person to help with the books."
+                  actionLabel="Invite person"
+                  onAction={() => setInviteModalOpen(true)}
+                />
               ) : (
                 <div className="rounded-xl border border-border/70 overflow-hidden">
                   {/* Desktop Table View */}
@@ -976,14 +950,10 @@ export default function SettingsPage() {
                                 </Badge>
                               </TableCell>
                               <TableCell className="text-xs text-muted-foreground max-w-xs">
-                                {mem.roleCode === 'OWNER' &&
-                                  'Full administrative & financial authority'}
-                                {mem.roleCode === 'CONTROLLER' &&
-                                  'Approvals, period close, and journal posting'}
-                                {mem.roleCode === 'BOOKKEEPER' &&
-                                  'Invoice entry, banking uploads, draft transactions'}
-                                {mem.roleCode === 'AUDITOR' &&
-                                  'Read-only access to ledgers & reports'}
+                                {mem.roleCode === 'OWNER' && ROLE_HELP.OWNER}
+                                {mem.roleCode === 'CONTROLLER' && ROLE_HELP.CONTROLLER}
+                                {mem.roleCode === 'BOOKKEEPER' && ROLE_HELP.BOOKKEEPER}
+                                {mem.roleCode === 'AUDITOR' && ROLE_HELP.AUDITOR}
                               </TableCell>
                               <TableCell className="text-xs text-muted-foreground font-mono">
                                 {new Date(mem.createdAt).toLocaleDateString()}
@@ -1035,6 +1005,9 @@ export default function SettingsPage() {
                               Joined {new Date(mem.createdAt).toLocaleDateString()}
                             </span>
                           </div>
+                          <p className="text-xs text-muted-foreground">
+                            {ROLE_HELP[mem.roleCode] || mem.roleCode}
+                          </p>
                         </div>
                       );
                     })}
@@ -1181,30 +1154,24 @@ export default function SettingsPage() {
             <CardContent className="pt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
               <div className="p-3 rounded-lg border border-border/60 bg-card space-y-1">
                 <span className="font-semibold text-foreground">Owner</span>
-                <p className="text-muted-foreground text-xs leading-relaxed">
-                  Full authority over billing, bank accounts, guardrail policies, and member
-                  invites.
-                </p>
+                <p className="text-muted-foreground text-xs leading-relaxed">Can do everything.</p>
               </div>
               <div className="p-3 rounded-lg border border-border/60 bg-card space-y-1">
                 <span className="font-semibold text-foreground">Controller</span>
                 <p className="text-muted-foreground text-xs leading-relaxed">
-                  Approves transaction exceptions, finalizes fiscal periods, and posts adjusting
-                  records.
+                  Checks and approves money.
                 </p>
               </div>
               <div className="p-3 rounded-lg border border-border/60 bg-card space-y-1">
                 <span className="font-semibold text-foreground">Bookkeeper</span>
                 <p className="text-muted-foreground text-xs leading-relaxed">
-                  Issues customer invoices, registers vendor bills, and uploads bank statement
-                  feeds.
+                  Adds invoices and bills.
                 </p>
               </div>
               <div className="p-3 rounded-lg border border-border/60 bg-card space-y-1">
                 <span className="font-semibold text-foreground">Auditor</span>
                 <p className="text-muted-foreground text-xs leading-relaxed">
-                  Read-only access to accountant reports, and immutable system audit
-                  trails.
+                  Can only look, cannot change.
                 </p>
               </div>
             </CardContent>
@@ -1213,14 +1180,12 @@ export default function SettingsPage() {
       )}
 
       {/* TAB 4: MY PROFILE & SECURITY */}
-      {activeTab === 'MY_PROFILE' && (
+      {!loading && activeTab === 'MY_PROFILE' && (
         <div className="space-y-6">
           <Card className="border-border/70 shadow-sm">
             <CardHeader className="pb-3 border-b border-border/40">
-              <CardTitle className="text-base font-semibold">User Profile</CardTitle>
-              <CardDescription className="text-xs">
-                Your personal account credentials and security preferences.
-              </CardDescription>
+              <CardTitle className="text-base font-semibold">My account</CardTitle>
+              <CardDescription className="text-xs">Your name, email and role.</CardDescription>
             </CardHeader>
             <CardContent className="pt-5 space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1249,7 +1214,7 @@ export default function SettingsPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">Assigned Role</label>
+                  <label className="text-xs font-semibold text-foreground">Your role</label>
                   <Input
                     value={tenant?.roleCode || 'OWNER'}
                     disabled
@@ -1265,11 +1230,9 @@ export default function SettingsPage() {
             <CardHeader className="pb-3 border-b border-border/40">
               <div className="flex items-center gap-2">
                 <Lock className="w-4 h-4 text-primary" />
-                <CardTitle className="text-base font-semibold">Security & Password</CardTitle>
+                <CardTitle className="text-base font-semibold">Password</CardTitle>
               </div>
-              <CardDescription className="text-xs">
-                How to set a new password.
-              </CardDescription>
+              <CardDescription className="text-xs">How to set a new password.</CardDescription>
             </CardHeader>
             <CardContent className="pt-5">
               <div className="space-y-3 max-w-md text-sm text-muted-foreground">
@@ -1296,216 +1259,221 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {/* TAB 5: FISCAL PERIODS & LOCKS */}
-      {activeTab === 'ACCOUNTING_PERIODS' && (
-        <div className="space-y-6">
-          {/* Header Callout */}
-          <Card className="border-border/70 bg-primary/5 shadow-sm">
-            <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-2 pt-4 px-5">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-amber-500/10 flex items-center justify-center shrink-0">
-                  <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+      {/* Accountant months, inside Safety, closed by default */}
+      {!loading && activeTab === 'AI_GUARDRAILS' && (
+        <details className="space-y-6 rounded-xl border border-border/70 p-4">
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">
+            For your accountant: lock old months
+          </summary>
+          <div className="space-y-6 pt-4">
+            {/* Header Callout */}
+            <Card className="border-border/70 bg-primary/5 shadow-sm">
+              <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-2 pt-4 px-5">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-amber-500/10 flex items-center justify-center shrink-0">
+                    <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  </div>
+                  <div>
+                    <CardTitle className="text-sm font-semibold">Lock old months</CardTitle>
+                    <CardDescription className="text-xs">
+                      Lock accounting periods to prevent unauthorized retroactive modifications or
+                      backdated records.
+                    </CardDescription>
+                  </div>
                 </div>
-                <div>
-                  <CardTitle className="text-sm font-semibold">
-                    Fiscal Calendar & Period Locking
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    Lock accounting periods to prevent unauthorized retroactive modifications or
-                    backdated records.
-                  </CardDescription>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={loadPeriods}
-                  disabled={loadingPeriods}
-                  className="h-8 gap-1.5 text-xs"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loadingPeriods ? 'animate-spin' : ''}`} />
-                  Refresh
-                </Button>
-                {periods.length === 0 && (
+                <div className="flex items-center gap-2">
                   <Button
+                    variant="outline"
                     size="sm"
-                    onClick={handleInitializeFiscalYear}
-                    disabled={initializingFiscalYear}
+                    onClick={loadPeriods}
+                    disabled={loadingPeriods}
                     className="h-8 gap-1.5 text-xs"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    {initializingFiscalYear
-                      ? 'Initializing...'
-                      : `Initialize Fiscal Year ${new Date().getFullYear()}`}
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingPeriods ? 'animate-spin' : ''}`} />
+                    Refresh
                   </Button>
-                )}
-              </div>
-            </CardHeader>
-            <CardContent className="px-5 pb-4 pt-1">
-              <div className="rounded-md border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-muted-foreground flex items-start gap-2.5">
-                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  {periods.length === 0 && (
+                    <Button
+                      size="sm"
+                      onClick={handleInitializeFiscalYear}
+                      disabled={initializingFiscalYear}
+                      className="h-8 gap-1.5 text-xs"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      {initializingFiscalYear
+                        ? 'Initializing...'
+                        : `Initialize Fiscal Year ${new Date().getFullYear()}`}
+                    </Button>
+                  )}
+                </div>
+              </CardHeader>
+              <CardContent className="px-5 pb-4 pt-1">
+                <div className="rounded-md border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-muted-foreground flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-semibold text-foreground">
+                      GAAP / IFRS Tamper-Resistance Invariant:
+                    </span>{' '}
+                    When a period is{' '}
+                    <span className="font-semibold text-amber-700 dark:text-amber-300">LOCKED</span>{' '}
+                    or{' '}
+                    <span className="font-semibold text-amber-700 dark:text-amber-300">CLOSED</span>
+                    , no bank statement transactions can be settled into it, no backdated invoices
+                    can be posted, and direct records are rejected.
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Periods Table */}
+            <Card className="border-border/70 shadow-sm">
+              <CardHeader className="pb-3 border-b border-border/40 flex flex-row items-center justify-between">
                 <div>
-                  <span className="font-semibold text-foreground">
-                    GAAP / IFRS Tamper-Resistance Invariant:
-                  </span>{' '}
-                  When a period is{' '}
-                  <span className="font-semibold text-amber-700 dark:text-amber-300">LOCKED</span>{' '}
-                  or{' '}
-                  <span className="font-semibold text-amber-700 dark:text-amber-300">CLOSED</span>,
-                  no bank statement transactions can be settled into it, no backdated invoices can
-                  be posted, and direct records are rejected.
+                  <CardTitle className="text-base font-semibold">Months</CardTitle>
+                  <CardDescription className="text-xs">
+                    Review period statuses and toggle lock state to protect finalized tax books.
+                  </CardDescription>
                 </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Periods Table */}
-          <Card className="border-border/70 shadow-sm">
-            <CardHeader className="pb-3 border-b border-border/40 flex flex-row items-center justify-between">
-              <div>
-                <CardTitle className="text-base font-semibold">Accounting Fiscal Months</CardTitle>
-                <CardDescription className="text-xs">
-                  Review period statuses and toggle lock state to protect finalized tax books.
-                </CardDescription>
-              </div>
-              <div className="flex items-center gap-2 text-xs">
-                <Badge
-                  variant="outline"
-                  className="bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-400"
-                >
-                  {periods.filter((p) => p.status === 'OPEN').length} Open
-                </Badge>
-                <Badge
-                  variant="outline"
-                  className="bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-400"
-                >
-                  {periods.filter((p) => p.status !== 'OPEN').length} Locked
-                </Badge>
-              </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              {loadingPeriods ? (
-                <div className="p-12 text-center text-muted-foreground text-sm flex flex-col items-center gap-2">
-                  <Loader2 className="w-6 h-6 animate-spin text-primary" />
-                  Loading fiscal periods...
-                </div>
-              ) : periods.length === 0 ? (
-                <div className="p-12 text-center space-y-3">
-                  <Calendar className="w-10 h-10 text-muted-foreground mx-auto stroke-1" />
-                  <p className="text-sm font-medium text-foreground">
-                    No Accounting Periods Initialized
-                  </p>
-                  <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                    Initialize the 12 fiscal months for the current financial year to enable
-                    month-end close workflows and period locking.
-                  </p>
-                  <Button
-                    size="sm"
-                    onClick={handleInitializeFiscalYear}
-                    disabled={initializingFiscalYear}
-                    className="gap-2 text-xs"
+                <div className="flex items-center gap-2 text-xs">
+                  <Badge
+                    variant="outline"
+                    className="bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-400"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    {initializingFiscalYear
-                      ? 'Initializing...'
-                      : `Initialize Fiscal Year ${new Date().getFullYear()}`}
-                  </Button>
+                    {periods.filter((p) => p.status === 'OPEN').length} Open
+                  </Badge>
+                  <Badge
+                    variant="outline"
+                    className="bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-400"
+                  >
+                    {periods.filter((p) => p.status !== 'OPEN').length} Locked
+                  </Badge>
                 </div>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow className="hover:bg-transparent">
-                      <TableHead className="w-16">#</TableHead>
-                      <TableHead>Period Name</TableHead>
-                      <TableHead>Start Date</TableHead>
-                      <TableHead>End Date</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Locked Date</TableHead>
-                      <TableHead className="text-right">Action</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {periods.map((period) => {
-                      const isClosed = period.status !== 'OPEN';
-                      const isUpdating = updatingPeriodId === period.id;
+              </CardHeader>
+              <CardContent className="p-0">
+                {loadingPeriods ? (
+                  <div className="p-12 text-center text-muted-foreground text-sm flex flex-col items-center gap-2">
+                    <Loader2 className="w-6 h-6 animate-spin text-primary" />
+                    Loading fiscal periods...
+                  </div>
+                ) : periods.length === 0 ? (
+                  <div className="p-12 text-center space-y-3">
+                    <Calendar className="w-10 h-10 text-muted-foreground mx-auto stroke-1" />
+                    <p className="text-sm font-medium text-foreground">
+                      No Accounting Periods Initialized
+                    </p>
+                    <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+                      Initialize the 12 fiscal months for the current financial year to enable
+                      month-end close workflows and period locking.
+                    </p>
+                    <Button
+                      size="sm"
+                      onClick={handleInitializeFiscalYear}
+                      disabled={initializingFiscalYear}
+                      className="gap-2 text-xs"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      {initializingFiscalYear
+                        ? 'Initializing...'
+                        : `Initialize Fiscal Year ${new Date().getFullYear()}`}
+                    </Button>
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="w-16">#</TableHead>
+                        <TableHead>Period Name</TableHead>
+                        <TableHead>Start Date</TableHead>
+                        <TableHead>End Date</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Locked Date</TableHead>
+                        <TableHead className="text-right">Action</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {periods.map((period) => {
+                        const isClosed = period.status !== 'OPEN';
+                        const isUpdating = updatingPeriodId === period.id;
 
-                      return (
-                        <TableRow key={period.id}>
-                          <TableCell className="font-mono text-xs text-muted-foreground">
-                            {String(period.periodNumber).padStart(2, '0')}
-                          </TableCell>
-                          <TableCell className="font-medium text-sm">{period.periodName}</TableCell>
-                          <TableCell className="text-xs text-muted-foreground font-mono">
-                            {formatIsoDate(period.startDate)}
-                          </TableCell>
-                          <TableCell className="text-xs text-muted-foreground font-mono">
-                            {formatIsoDate(period.endDate)}
-                          </TableCell>
-                          <TableCell>
-                            {isClosed ? (
-                              <Badge
-                                variant="outline"
-                                className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 gap-1 text-xs font-semibold"
-                              >
-                                <Lock className="w-3 h-3" />
-                                {period.status}
-                              </Badge>
-                            ) : (
-                              <Badge
-                                variant="outline"
-                                className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 gap-1 text-xs font-semibold"
-                              >
-                                <Unlock className="w-3 h-3" />
-                                OPEN
-                              </Badge>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-xs text-muted-foreground">
-                            {period.closedAt ? formatIsoDate(period.closedAt) : '—'}
-                          </TableCell>
-                          <TableCell className="text-right">
-                            {isClosed ? (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={isUpdating}
-                                onClick={() => handleTogglePeriodStatus(period)}
-                                className="h-8 gap-1.5 text-xs text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 border-emerald-300 dark:border-emerald-800 dark:hover:bg-emerald-950/50"
-                              >
-                                {isUpdating ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <Unlock className="w-3.5 h-3.5" />
-                                )}
-                                Reopen Period
-                              </Button>
-                            ) : (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={isUpdating}
-                                onClick={() => handleTogglePeriodStatus(period)}
-                                className="h-8 gap-1.5 text-xs text-amber-600 hover:text-amber-700 hover:bg-amber-50 border-amber-300 dark:border-amber-800 dark:hover:bg-amber-950/50"
-                              >
-                                {isUpdating ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <Lock className="w-3.5 h-3.5" />
-                                )}
-                                Lock Period
-                              </Button>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+                        return (
+                          <TableRow key={period.id}>
+                            <TableCell className="font-mono text-xs text-muted-foreground">
+                              {String(period.periodNumber).padStart(2, '0')}
+                            </TableCell>
+                            <TableCell className="font-medium text-sm">
+                              {period.periodName}
+                            </TableCell>
+                            <TableCell className="text-xs text-muted-foreground font-mono">
+                              {formatIsoDate(period.startDate)}
+                            </TableCell>
+                            <TableCell className="text-xs text-muted-foreground font-mono">
+                              {formatIsoDate(period.endDate)}
+                            </TableCell>
+                            <TableCell>
+                              {isClosed ? (
+                                <Badge
+                                  variant="outline"
+                                  className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 gap-1 text-xs font-semibold"
+                                >
+                                  <Lock className="w-3 h-3" />
+                                  {period.status}
+                                </Badge>
+                              ) : (
+                                <Badge
+                                  variant="outline"
+                                  className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 gap-1 text-xs font-semibold"
+                                >
+                                  <Unlock className="w-3 h-3" />
+                                  OPEN
+                                </Badge>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-xs text-muted-foreground">
+                              {period.closedAt ? formatIsoDate(period.closedAt) : '—'}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              {isClosed ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isUpdating}
+                                  onClick={() => handleTogglePeriodStatus(period)}
+                                  className="h-8 gap-1.5 text-xs text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 border-emerald-300 dark:border-emerald-800 dark:hover:bg-emerald-950/50"
+                                >
+                                  {isUpdating ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Unlock className="w-3.5 h-3.5" />
+                                  )}
+                                  Reopen Period
+                                </Button>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isUpdating}
+                                  onClick={() => handleTogglePeriodStatus(period)}
+                                  className="h-8 gap-1.5 text-xs text-amber-600 hover:text-amber-700 hover:bg-amber-50 border-amber-300 dark:border-amber-800 dark:hover:bg-amber-950/50"
+                                >
+                                  {isUpdating ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Lock className="w-3.5 h-3.5" />
+                                  )}
+                                  Lock Period
+                                </Button>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </details>
       )}
 
       {/* Invite Member Modal */}
@@ -1513,10 +1481,8 @@ export default function SettingsPage() {
         <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
           <Card className="w-full max-w-md shadow-2xl border border-border">
             <CardHeader>
-              <CardTitle>Invite Team Member</CardTitle>
-              <CardDescription>
-                Send an invitation to join your organization workspace with specific permissions.
-              </CardDescription>
+              <CardTitle>Invite person</CardTitle>
+              <CardDescription>They get an email link to join.</CardDescription>
             </CardHeader>
             <form onSubmit={handleInviteMember}>
               <CardContent className="space-y-4">
@@ -1539,10 +1505,10 @@ export default function SettingsPage() {
                     onChange={(e: any) => setInviteRole(e.target.value)}
                     className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   >
-                    <option value="BOOKKEEPER">Bookkeeper (Invoices & Banking)</option>
-                    <option value="CONTROLLER">Controller (Approvals & Closing)</option>
-                    <option value="AUDITOR">Auditor (Read-Only Financials)</option>
-                    <option value="OWNER">Owner (Full Admin Access)</option>
+                    <option value="BOOKKEEPER">Bookkeeper — adds invoices and bills</option>
+                    <option value="CONTROLLER">Controller — checks and approves money</option>
+                    <option value="AUDITOR">Auditor — can only look, cannot change</option>
+                    <option value="OWNER">Owner — can do everything</option>
                   </select>
                 </div>
               </CardContent>
