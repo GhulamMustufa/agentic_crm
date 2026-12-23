@@ -15,6 +15,8 @@ import { Card, CardContent, CardFooter } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
+import { InlineAlert } from '@/components/shared/inline-alert';
+import { plainErrorMessage } from '@/lib/plain-error';
 import { apiClient } from '@/lib/api-client';
 import { authStorage } from '@/lib/auth-storage';
 
@@ -28,16 +30,21 @@ type LoginFormValues = z.infer<typeof loginSchema>;
 export default function LoginPage() {
   const router = useRouter();
   const [isLoading, setIsLoading] = React.useState(false);
+  // Error that stays on screen (a toast alone disappears too fast).
+  const [formError, setFormError] = React.useState<string | null>(null);
+  const [formInfo, setFormInfo] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.get('expired') === 'true') {
+        setFormInfo('Your session ended. Please sign in again.');
         toast.error('Your session has expired. Please sign in again.');
         // Clean up the URL
         window.history.replaceState({}, '', '/login');
       }
       if (urlParams.get('reset') === 'success') {
+        setFormInfo('Password reset done. Sign in with your new password.');
         toast.success('Password reset successfully! Please sign in with your new password.');
         // Clean up the URL
         window.history.replaceState({}, '', '/login');
@@ -59,6 +66,7 @@ export default function LoginPage() {
 
   async function onSubmit(data: LoginFormValues) {
     setIsLoading(true);
+    setFormError(null);
 
     try {
       // 1. Authenticate
@@ -93,7 +101,8 @@ export default function LoginPage() {
         router.push('/overview');
       }
     } catch (err: unknown) {
-      // API client will automatically show the error toast
+      // Toast is extra only. The inline error below stays on screen.
+      setFormError(plainErrorMessage(err, 'login'));
       console.error(err);
     } finally {
       setIsLoading(false);
@@ -116,7 +125,12 @@ export default function LoginPage() {
 
       <Card>
         <CardContent className="pt-6">
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          <form
+            onSubmit={handleSubmit(onSubmit)}
+            onChange={() => formError && setFormError(null)}
+            className="space-y-4"
+          >
+            {formInfo && <InlineAlert variant="info" message={formInfo} />}
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
               <Input
@@ -139,7 +153,9 @@ export default function LoginPage() {
               )}
             </div>
 
-            <Button type="submit" className="w-full" disabled={isLoading}>
+            {formError && <InlineAlert variant="error" message={formError} />}
+
+            <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
               {isLoading ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />

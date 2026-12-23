@@ -46,7 +46,7 @@ export function LandingPreview() {
           <div className="mt-8 inline-flex items-center p-1.5 rounded-xl bg-background border border-border shadow-xs">
             <button
               onClick={() => setActiveTab('ingestion')}
-              className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer ${
+              className={`min-h-11 px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer ${
                 activeTab === 'ingestion'
                   ? 'bg-primary text-primary-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
@@ -56,7 +56,7 @@ export function LandingPreview() {
             </button>
             <button
               onClick={() => setActiveTab('clustering')}
-              className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer ${
+              className={`min-h-11 px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer ${
                 activeTab === 'clustering'
                   ? 'bg-primary text-primary-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
@@ -66,7 +66,7 @@ export function LandingPreview() {
             </button>
             <button
               onClick={() => setActiveTab('ledger')}
-              className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer ${
+              className={`min-h-11 px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-all cursor-pointer ${
                 activeTab === 'ledger'
                   ? 'bg-primary text-primary-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
@@ -197,7 +197,7 @@ export function LandingPreview() {
                         </Badge>
                       </div>
                     </div>
-                    <Button size="sm" className="mt-3.5 h-8 text-xs font-semibold gap-1">
+                    <Button size="sm" className="mt-3.5 text-xs font-semibold gap-1">
                       <Check className="w-3.5 h-3.5" /> Approve All (18)
                     </Button>
                   </div>
@@ -223,7 +223,7 @@ export function LandingPreview() {
                         </Badge>
                       </div>
                     </div>
-                    <Button size="sm" className="mt-3.5 h-8 text-xs font-semibold gap-1">
+                    <Button size="sm" className="mt-3.5 text-xs font-semibold gap-1">
                       <Check className="w-3.5 h-3.5" /> Approve All (24)
                     </Button>
                   </div>
@@ -249,7 +249,7 @@ export function LandingPreview() {
                         </Badge>
                       </div>
                     </div>
-                    <Button size="sm" className="mt-3.5 h-8 text-xs font-semibold gap-1">
+                    <Button size="sm" className="mt-3.5 text-xs font-semibold gap-1">
                       <Check className="w-3.5 h-3.5" /> Approve All (12)
                     </Button>
                   </div>

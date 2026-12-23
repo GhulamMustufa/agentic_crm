@@ -43,7 +43,7 @@ export function LandingNav() {
         {/* Desktop Navigation Links */}
         <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-muted-foreground">
           {navLinks.map((link) => (
-            <a key={link.name} href={link.href} className="hover:text-foreground transition-colors">
+            <a key={link.name} href={link.href} className="flex min-h-11 items-center hover:text-foreground transition-colors">
               {link.name}
             </a>
           ))}
@@ -55,7 +55,7 @@ export function LandingNav() {
 
           {isLoggedIn ? (
             <Link href="/overview">
-              <Button size="sm" className="gap-1.5 h-9 font-semibold shadow-xs">
+              <Button size="sm" className="gap-1.5 font-semibold shadow-xs">
                 <LayoutDashboard className="w-3.5 h-3.5" />
                 <span>Go to Dashboard</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -64,14 +64,14 @@ export function LandingNav() {
           ) : (
             <div className="hidden sm:flex items-center gap-2.5">
               <Link href="/login">
-                <Button variant="ghost" size="sm" className="h-9 text-xs sm:text-sm font-medium">
+                <Button variant="ghost" size="sm" className="text-xs sm:text-sm font-medium">
                   Sign In
                 </Button>
               </Link>
               <Link href="/register">
                 <Button
                   size="sm"
-                  className="h-9 text-xs sm:text-sm font-semibold shadow-xs gap-1.5"
+                  className="text-xs sm:text-sm font-semibold shadow-xs gap-1.5"
                 >
                   <span>Start early access</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -84,7 +84,7 @@ export function LandingNav() {
           <Button
             variant="ghost"
             size="icon"
-            className="md:hidden h-9 w-9 text-muted-foreground hover:text-foreground"
+            className="md:hidden text-muted-foreground hover:text-foreground"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-label="Toggle navigation menu"
           >
@@ -102,7 +102,7 @@ export function LandingNav() {
                 key={link.name}
                 href={link.href}
                 onClick={() => setMobileMenuOpen(false)}
-                className="text-sm font-medium text-foreground/80 hover:text-primary transition-colors py-1"
+                className="flex min-h-11 items-center text-sm font-medium text-foreground/80 hover:text-primary transition-colors"
               >
                 {link.name}
               </a>
