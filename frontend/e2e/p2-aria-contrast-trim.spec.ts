@@ -34,7 +34,12 @@ async function mockSignedIn(page: Page) {
     localStorage.setItem('agentic_os_tenant_id', 'org-1');
     localStorage.setItem(
       'agentic_os_user',
-      JSON.stringify({ id: 'usr-1', email: 'demo@example.com', fullName: 'Demo', tenantId: 'org-1' }),
+      JSON.stringify({
+        id: 'usr-1',
+        email: 'demo@example.com',
+        fullName: 'Demo',
+        tenantId: 'org-1',
+      }),
     );
     document.cookie = 'token=mock-token; path=/';
     document.cookie = 'tenantId=org-1; path=/';
@@ -79,8 +84,12 @@ async function mockSignedIn(page: Page) {
       return json({
         periodName: 'November 2026',
         baseCurrency: 'MYR',
-        revenues: [{ accountId: 'a1', accountCode: '4010', accountName: 'Sales', amountCents: '430000' }],
-        expenses: [{ accountId: 'a2', accountCode: '5010', accountName: 'Rent', amountCents: '94650' }],
+        revenues: [
+          { accountId: 'a1', accountCode: '4010', accountName: 'Sales', amountCents: '430000' },
+        ],
+        expenses: [
+          { accountId: 'a2', accountCode: '5010', accountName: 'Rent', amountCents: '94650' },
+        ],
         totalRevenueCents: '430000',
         totalExpenseCents: '94650',
         netIncomeCents: '335350',
@@ -90,9 +99,18 @@ async function mockSignedIn(page: Page) {
       return json({
         periodName: 'November 2026',
         baseCurrency: 'MYR',
-        assets: [{ accountId: 'b1', accountCode: '1010', accountName: 'Bank', amountCents: '335350' }],
+        assets: [
+          { accountId: 'b1', accountCode: '1010', accountName: 'Bank', amountCents: '335350' },
+        ],
         liabilities: [],
-        equity: [{ accountId: 'b2', accountCode: '3010', accountName: 'Owner money', amountCents: '335350' }],
+        equity: [
+          {
+            accountId: 'b2',
+            accountCode: '3010',
+            accountName: 'Owner money',
+            amountCents: '335350',
+          },
+        ],
         totalAssetsCents: '335350',
         totalLiabilitiesCents: '0',
         totalEquityCents: '335350',
@@ -110,13 +128,17 @@ async function mockSignedIn(page: Page) {
 }
 
 test.describe('P2 aria, contrast, trim, print, easy words', () => {
-  test('landing: tabs are named, headings/schema/CTA kept, no overflow light+dark', async ({ page }) => {
+  test('landing: tabs are named, headings/schema/CTA kept, no overflow light+dark', async ({
+    page,
+  }) => {
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto('/');
       await expect(page.getByRole('heading', { name: /bank statement in/i })).toBeVisible();
-      await expect(page.getByRole('heading', { name: /from statement to sorted books/i })).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: /from statement to sorted books/i }),
+      ).toBeVisible();
       await expect(page.getByRole('heading', { name: /how it works/i })).toBeVisible();
       await expect(page.getByRole('button', { name: /start early access/i }).first()).toBeVisible();
       const schema = await page.locator('script[type="application/ld+json"]').first().textContent();
@@ -124,9 +146,15 @@ test.describe('P2 aria, contrast, trim, print, easy words', () => {
       expect(schema).toContain('FAQPage');
       // Preview switcher is a real tab list for screen readers.
       await expect(page.getByRole('tab', { name: /1\. upload/i })).toBeVisible();
-      await expect(page.getByRole('tab', { name: /2\. sort rows/i })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByRole('tab', { name: /2\. sort rows/i })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
       await page.getByRole('tab', { name: /3\. profit report/i }).click();
-      await expect(page.getByRole('tab', { name: /3\. profit report/i })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByRole('tab', { name: /3\. profit report/i })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
       await expectAllButtonsNamed(page);
       await expectNoOverflow(page);
       await shot(page, `landing-mobile390-${scheme}`);
@@ -148,7 +176,9 @@ test.describe('P2 aria, contrast, trim, print, easy words', () => {
     expect(light).toMatch(/0\.38|38%/);
     const dark = await page.evaluate(() => {
       document.documentElement.classList.add('dark');
-      return getComputedStyle(document.documentElement).getPropertyValue('--muted-foreground').trim();
+      return getComputedStyle(document.documentElement)
+        .getPropertyValue('--muted-foreground')
+        .trim();
     });
     expect(dark).toMatch(/0\.8|80%/);
   });
@@ -193,7 +223,9 @@ test.describe('P2 aria, contrast, trim, print, easy words', () => {
     expect(payload).toMatchObject({ fullName: 'Demo User', email: 'demo@example.com' });
   });
 
-  test('all rows: easy words, named search and sort, mobile list, no overflow', async ({ page }) => {
+  test('all rows: easy words, named search and sort, mobile list, no overflow', async ({
+    page,
+  }) => {
     await mockSignedIn(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/transactions');

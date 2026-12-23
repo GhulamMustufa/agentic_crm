@@ -24,7 +24,10 @@ export function LandingPreview() {
   );
 
   return (
-    <section id="preview" className="py-10 sm:py-12 bg-muted/20 border-y border-border/60 scroll-mt-20">
+    <section
+      id="preview"
+      className="py-10 sm:py-12 bg-muted/20 border-y border-border/60 scroll-mt-20"
+    >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-3xl mx-auto mb-6">
           <Badge
@@ -38,11 +41,15 @@ export function LandingPreview() {
             From statement to sorted books
           </h2>
           <p className="mt-3 text-sm sm:text-base text-muted-foreground">
-See a sample: upload, check the rows that need your OK, then see profit.
+            See a sample: upload, check the rows that need your OK, then see profit.
           </p>
 
           {/* Interactive Feature Tabs */}
-          <div role="tablist" aria-label="Sample steps" className="mt-6 inline-flex max-w-full items-center p-1.5 rounded-xl bg-background border border-border shadow-xs">
+          <div
+            role="tablist"
+            aria-label="Sample steps"
+            className="mt-6 inline-flex max-w-full items-center p-1.5 rounded-xl bg-background border border-border shadow-xs"
+          >
             <button
               type="button"
               role="tab"

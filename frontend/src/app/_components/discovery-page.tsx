@@ -55,7 +55,12 @@ export function DiscoveryPage({
     '@type': 'BreadcrumbList',
     itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://crm.ghulam-mustafa.com/' },
-      { '@type': 'ListItem', position: 2, name: title, item: `https://crm.ghulam-mustafa.com${currentPath}` },
+      {
+        '@type': 'ListItem',
+        position: 2,
+        name: title,
+        item: `https://crm.ghulam-mustafa.com${currentPath}`,
+      },
     ],
   };
 
@@ -94,7 +99,9 @@ export function DiscoveryPage({
           <p className="mt-3 text-sm sm:text-base text-muted-foreground leading-relaxed">{intro}</p>
           {directAnswer ? (
             <div className="mt-5 rounded-2xl border border-primary/30 bg-primary/5 p-4 sm:p-5">
-              <p className="text-sm sm:text-base leading-relaxed"><strong>Short answer:</strong> {directAnswer}</p>
+              <p className="text-sm sm:text-base leading-relaxed">
+                <strong>Short answer:</strong> {directAnswer}
+              </p>
             </div>
           ) : null}
 

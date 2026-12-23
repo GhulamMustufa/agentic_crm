@@ -42,8 +42,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [isAdmin, setIsAdmin] = React.useState(false);
   const [announcement, setAnnouncement] = React.useState('');
   React.useEffect(() => {
-    apiClient.get<{ data: { announcement?: string } }>('/public/settings', { silent: true })
-      .then((r) => setAnnouncement(r.data?.announcement || '')).catch(() => {});
+    apiClient
+      .get<{ data: { announcement?: string } }>('/public/settings', { silent: true })
+      .then((r) => setAnnouncement(r.data?.announcement || ''))
+      .catch(() => {});
   }, []);
 
   React.useEffect(() => {
@@ -54,7 +56,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       setCurrentUser(user);
       setIsCheckingAuth(false);
 
-      apiClient.get('/admin/overview', { silent: true }).then(() => setIsAdmin(true)).catch(() => {});
+      apiClient
+        .get('/admin/overview', { silent: true })
+        .then(() => setIsAdmin(true))
+        .catch(() => {});
       const tenantId = authStorage.getActiveTenantId() || user?.tenantId;
       if (tenantId) {
         apiClient
@@ -109,7 +114,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </Button>
         </div>
         <nav className="flex-1 overflow-y-auto p-4 space-y-1">
-          {[...navigation, ...(isAdmin ? [{ name: 'Admin', href: '/admin', icon: ShieldCheck }] : [])].map((item) => {
+          {[
+            ...navigation,
+            ...(isAdmin ? [{ name: 'Admin', href: '/admin', icon: ShieldCheck }] : []),
+          ].map((item) => {
             const isActive =
               pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href));
             return (
@@ -176,7 +184,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <span className="font-semibold tracking-tight">Agentic Business OS</span>
         </div>
         <nav className="flex-1 overflow-y-auto p-4 space-y-1">
-          {[...navigation, ...(isAdmin ? [{ name: 'Admin', href: '/admin', icon: ShieldCheck }] : [])].map((item) => {
+          {[
+            ...navigation,
+            ...(isAdmin ? [{ name: 'Admin', href: '/admin', icon: ShieldCheck }] : []),
+          ].map((item) => {
             const isActive =
               pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href));
             return (
@@ -255,7 +266,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             className="md:hidden text-muted-foreground hover:text-foreground"
             onClick={handleLogout}
             title="Sign out"
-              aria-label="Sign out"
+            aria-label="Sign out"
           >
             <LogOut className="w-4 h-4" />
           </Button>
@@ -264,7 +275,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {/* Page content */}
         <main className="flex-1 overflow-y-auto p-4 md:p-6 print:overflow-visible print:p-0">
           {announcement && (
-            <div className="mx-auto max-w-6xl mb-4 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 text-sm" role="status">{announcement}</div>
+            <div
+              className="mx-auto max-w-6xl mb-4 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 text-sm"
+              role="status"
+            >
+              {announcement}
+            </div>
           )}
           <div className="mx-auto max-w-6xl">{children}</div>
         </main>

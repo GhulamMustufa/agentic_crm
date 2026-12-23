@@ -22,8 +22,8 @@ export function LandingFooter() {
               Ready to sort your books faster?
             </h2>
             <p className="mt-4 text-sm sm:text-base text-muted-foreground leading-relaxed">
-              Agentic Business OS is in early access. Upload a bank statement, review only the
-              items that need your OK, and see your numbers sorted — no card charged today.
+              Agentic Business OS is in early access. Upload a bank statement, review only the items
+              that need your OK, and see your numbers sorted — no card charged today.
             </p>
             <div className="mt-8 flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
               <Link href="/register" className="w-full sm:w-auto">

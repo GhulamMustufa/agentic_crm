@@ -216,10 +216,7 @@ export default function TransactionsPage() {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute(
-      'download',
-      `all_rows_${new Date().toISOString().slice(0, 10)}.csv`,
-    );
+    link.setAttribute('download', `all_rows_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -395,7 +392,8 @@ export default function TransactionsPage() {
         <div className="relative w-full sm:w-72">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Search name or category…" aria-label="Search rows"
+            placeholder="Search name or category…"
+            aria-label="Search rows"
             className="pl-9"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -528,9 +526,7 @@ export default function TransactionsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead
-                      className="w-[125px] hover:text-foreground select-none group"
-                    >
+                    <TableHead className="w-[125px] hover:text-foreground select-none group">
                       <button
                         type="button"
                         onClick={() => toggleColumnSort('date')}
@@ -539,59 +535,54 @@ export default function TransactionsPage() {
                         Date <span className="sr-only">(tap to sort)</span> {renderSortIcon('date')}
                       </button>
                     </TableHead>
-                    <TableHead
-                      className="hover:text-foreground select-none group"
-                    >
+                    <TableHead className="hover:text-foreground select-none group">
                       <button
                         type="button"
                         onClick={() => toggleColumnSort('payee')}
                         className="flex min-h-11 items-center gap-1 cursor-pointer hover:text-foreground"
                       >
-                        Name <span className="sr-only">(tap to sort)</span> {renderSortIcon('payee')}
+                        Name <span className="sr-only">(tap to sort)</span>{' '}
+                        {renderSortIcon('payee')}
                       </button>
                     </TableHead>
-                    <TableHead
-                      className="hover:text-foreground select-none group"
-                    >
+                    <TableHead className="hover:text-foreground select-none group">
                       <button
                         type="button"
                         onClick={() => toggleColumnSort('account')}
                         className="flex min-h-11 items-center gap-1 cursor-pointer hover:text-foreground"
                       >
-                        Category <span className="sr-only">(tap to sort)</span> {renderSortIcon('account')}
+                        Category <span className="sr-only">(tap to sort)</span>{' '}
+                        {renderSortIcon('account')}
                       </button>
                     </TableHead>
-                    <TableHead
-                      className="text-right text-emerald-600 dark:text-emerald-400 font-semibold hover:text-emerald-700 select-none group"
-                    >
+                    <TableHead className="text-right text-emerald-600 dark:text-emerald-400 font-semibold hover:text-emerald-700 select-none group">
                       <button
                         type="button"
                         onClick={() => toggleColumnSort('inflow')}
                         className="flex min-h-11 w-full items-center justify-end gap-1 cursor-pointer hover:text-foreground"
                       >
-                        Money in <span className="sr-only">(tap to sort)</span> {renderSortIcon('inflow')}
+                        Money in <span className="sr-only">(tap to sort)</span>{' '}
+                        {renderSortIcon('inflow')}
                       </button>
                     </TableHead>
-                    <TableHead
-                      className="text-right text-foreground font-semibold select-none group"
-                    >
+                    <TableHead className="text-right text-foreground font-semibold select-none group">
                       <button
                         type="button"
                         onClick={() => toggleColumnSort('outflow')}
                         className="flex min-h-11 w-full items-center justify-end gap-1 cursor-pointer hover:text-foreground"
                       >
-                        Money out <span className="sr-only">(tap to sort)</span> {renderSortIcon('outflow')}
+                        Money out <span className="sr-only">(tap to sort)</span>{' '}
+                        {renderSortIcon('outflow')}
                       </button>
                     </TableHead>
-                    <TableHead
-                      className="w-[160px] hover:text-foreground select-none group"
-                    >
+                    <TableHead className="w-[160px] hover:text-foreground select-none group">
                       <button
                         type="button"
                         onClick={() => toggleColumnSort('status')}
                         className="flex min-h-11 items-center gap-1 cursor-pointer hover:text-foreground"
                       >
-                        Status <span className="sr-only">(tap to sort)</span> {renderSortIcon('status')}
+                        Status <span className="sr-only">(tap to sort)</span>{' '}
+                        {renderSortIcon('status')}
                       </button>
                     </TableHead>
                   </TableRow>
