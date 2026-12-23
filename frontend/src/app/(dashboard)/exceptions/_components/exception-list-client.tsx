@@ -1478,7 +1478,7 @@ export function ExceptionListClient({
               <div className="flex items-center justify-between p-2 pt-3 border-t border-border/60 text-xs text-muted-foreground shrink-0 mt-auto">
                 <span>
                   Page {currentPage} of {totalPages}
-                  <span className="ml-1 text-xs text-muted-foreground/80">
+                  <span className="ml-1 text-xs text-muted-foreground">
                     ({serverTotalCount.toLocaleString()} total)
                   </span>
                 </span>
@@ -1488,18 +1488,20 @@ export function ExceptionListClient({
                     size="sm"
                     onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                     disabled={currentPage === 1}
-                    className="h-7 px-2 text-xs"
+                    className="px-2 text-xs"
+                    aria-label="Previous page"
                   >
-                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                     disabled={currentPage >= totalPages}
-                    className="h-7 px-2 text-xs"
+                    className="px-2 text-xs"
+                    aria-label="Next page"
                   >
-                    <ChevronRight className="w-3.5 h-3.5" />
+                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </Button>
                 </div>
               </div>
@@ -2057,7 +2059,8 @@ export function ExceptionListClient({
                 size="sm"
                 onClick={() => setSplittingItem(null)}
                 disabled={resolveMutation.isPending}
-                className="h-8 w-8 p-0 rounded-full cursor-pointer"
+                aria-label="Close split"
+                className="min-h-11 min-w-11 p-0 rounded-full cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </Button>
@@ -2145,7 +2148,8 @@ export function ExceptionListClient({
                         }
                       }}
                       disabled={splitRows.length <= 2 || resolveMutation.isPending}
-                      className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive cursor-pointer disabled:opacity-30"
+                      aria-label="Remove split line"
+                      className="min-h-11 min-w-11 p-0 text-muted-foreground hover:text-destructive cursor-pointer disabled:opacity-30"
                       title={
                         splitRows.length <= 2
                           ? 'Minimum 2 split lines required'

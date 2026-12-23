@@ -42,8 +42,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [isAdmin, setIsAdmin] = React.useState(false);
   const [announcement, setAnnouncement] = React.useState('');
   React.useEffect(() => {
-    apiClient.get<{ data: { announcement?: string } }>('/public/settings', { silent: true })
-      .then((r) => setAnnouncement(r.data?.announcement || '')).catch(() => {});
+    apiClient
+      .get<{ data: { announcement?: string } }>('/public/settings', { silent: true })
+      .then((r) => setAnnouncement(r.data?.announcement || ''))
+      .catch(() => {});
   }, []);
 
   React.useEffect(() => {
@@ -54,7 +56,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       setCurrentUser(user);
       setIsCheckingAuth(false);
 
-      apiClient.get('/admin/overview', { silent: true }).then(() => setIsAdmin(true)).catch(() => {});
+      apiClient
+        .get('/admin/overview', { silent: true })
+        .then(() => setIsAdmin(true))
+        .catch(() => {});
       const tenantId = authStorage.getActiveTenantId() || user?.tenantId;
       if (tenantId) {
         apiClient
@@ -86,10 +91,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
 
   return (
-    <div className="flex h-screen bg-muted/20">
+    <div className="flex h-screen bg-muted/20 print:h-auto print:bg-white">
       {/* Mobile sidebar */}
       <div
-        className={`md:hidden fixed inset-0 z-50 bg-background/80 backdrop-blur-sm transition-opacity ${mobileMenuOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+        className={`md:hidden fixed inset-0 z-50 print:hidden bg-background/80 backdrop-blur-sm transition-opacity ${mobileMenuOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
         onClick={() => setMobileMenuOpen(false)}
       />
       <div
@@ -109,7 +114,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </Button>
         </div>
         <nav className="flex-1 overflow-y-auto p-4 space-y-1">
-          {[...navigation, ...(isAdmin ? [{ name: 'Admin', href: '/admin', icon: ShieldCheck }] : [])].map((item) => {
+          {[
+            ...navigation,
+            ...(isAdmin ? [{ name: 'Admin', href: '/admin', icon: ShieldCheck }] : []),
+          ].map((item) => {
             const isActive =
               pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href));
             return (
@@ -170,13 +178,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </div>
 
       {/* Desktop sidebar */}
-      <div className="hidden md:flex flex-col w-64 border-r bg-background shrink-0">
+      <div className="hidden md:flex flex-col w-64 border-r bg-background shrink-0 print:hidden">
         <div className="flex items-center h-16 px-6 border-b shrink-0">
           <BrandLogo size={28} className="mr-2.5" />
           <span className="font-semibold tracking-tight">Agentic Business OS</span>
         </div>
         <nav className="flex-1 overflow-y-auto p-4 space-y-1">
-          {[...navigation, ...(isAdmin ? [{ name: 'Admin', href: '/admin', icon: ShieldCheck }] : [])].map((item) => {
+          {[
+            ...navigation,
+            ...(isAdmin ? [{ name: 'Admin', href: '/admin', icon: ShieldCheck }] : []),
+          ].map((item) => {
             const isActive =
               pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href));
             return (
@@ -237,7 +248,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {/* Main content wrapper */}
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
         {/* Top Header */}
-        <header className="flex items-center h-16 px-4 md:px-6 border-b bg-background shrink-0 gap-4">
+        <header className="flex items-center h-16 px-4 md:px-6 border-b bg-background shrink-0 gap-4 print:hidden">
           <Button
             variant="ghost"
             size="icon"
@@ -255,16 +266,21 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             className="md:hidden text-muted-foreground hover:text-foreground"
             onClick={handleLogout}
             title="Sign out"
-              aria-label="Sign out"
+            aria-label="Sign out"
           >
             <LogOut className="w-4 h-4" />
           </Button>
         </header>
 
         {/* Page content */}
-        <main className="flex-1 overflow-y-auto p-4 md:p-6">
+        <main className="flex-1 overflow-y-auto p-4 md:p-6 print:overflow-visible print:p-0">
           {announcement && (
-            <div className="mx-auto max-w-6xl mb-4 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 text-sm" role="status">{announcement}</div>
+            <div
+              className="mx-auto max-w-6xl mb-4 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 text-sm"
+              role="status"
+            >
+              {announcement}
+            </div>
           )}
           <div className="mx-auto max-w-6xl">{children}</div>
         </main>

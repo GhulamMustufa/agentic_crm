@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 
 export function LandingHero() {
   return (
-    <section className="relative overflow-hidden pt-12 pb-14 md:pt-20 md:pb-20">
+    <section className="relative overflow-hidden pt-10 pb-10 md:pt-14 md:pb-14">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 text-center flex flex-col items-center">
         <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-primary/25 bg-primary/5 text-primary text-xs sm:text-sm font-medium mb-6">
           <span>Agentic Business OS — AI bookkeeping · Early access</span>
@@ -17,11 +17,11 @@ export function LandingHero() {
             Sorted books out.
           </span>
         </h1>
-        <p className="mt-6 text-base sm:text-lg text-muted-foreground max-w-2xl leading-relaxed">
+        <p className="mt-4 text-base sm:text-lg text-muted-foreground max-w-2xl leading-relaxed">
           Upload a bank statement (PDF, CSV or photo). We sort the rows, you check only the ones
           that need your OK, and you get a clear profit report.
         </p>
-        <div className="mt-8 flex flex-col sm:flex-row items-center gap-3.5 w-full sm:w-auto">
+        <div className="mt-6 flex flex-col sm:flex-row items-center gap-3.5 w-full sm:w-auto">
           <Link href="/register" className="w-full sm:w-auto">
             <Button size="lg" className="w-full sm:w-auto h-12 px-7 font-semibold gap-2">
               <span>Start early access</span>

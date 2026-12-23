@@ -69,7 +69,7 @@
   --muted: oklch(0.95 0.01 240);
 
   /* High-Contrast Muted Text (#475569 slate-600) for effortless fast scanning */
-  --muted-foreground: oklch(0.42 0.02 250);
+  --muted-foreground: oklch(0.38 0.02 250);
 
   --accent: oklch(0.95 0.01 240);
   --accent-foreground: oklch(0.205 0.03 260);
@@ -118,7 +118,7 @@
   --muted: oklch(0.3 0.025 255);
 
   /* Crisp Slate-300 (#cbd5e1) Muted Text for effortless rapid scanning */
-  --muted-foreground: oklch(0.74 0.025 240);
+  --muted-foreground: oklch(0.8 0.025 240);
 
   --accent: oklch(0.32 0.025 255);
   --accent-foreground: oklch(0.96 0.01 250);
@@ -155,5 +155,34 @@
   }
   html {
     @apply font-sans;
+  }
+  /* Clear focus ring for keyboard users, on every control. */
+  :focus-visible {
+    outline: 3px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+/* Print: plain paper copy. No app chrome, no dark background. */
+@media print {
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .dark {
+    --background: #fff;
+    --foreground: #000;
+    --card: #fff;
+    --card-foreground: #000;
+    --muted-foreground: oklch(0.38 0.02 250);
+    --border: #ccc;
+  }
+  button,
+  select {
+    display: none !important;
+  }
+  a {
+    color: #000 !important;
+    text-decoration: none !important;
   }
 }

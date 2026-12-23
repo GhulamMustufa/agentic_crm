@@ -87,8 +87,7 @@ test.describe('Authentication & Onboarding Flow', () => {
     await expect(page.getByRole('heading', { name: /create an account/i })).toBeVisible();
 
     // 2. Fill Registration Details
-    await page.locator('#firstName').fill('Alexandra');
-    await page.locator('#lastName').fill('Vance');
+    await page.locator('#fullName').fill('Alexandra Vance');
     await page.locator('#email').fill('alexandra.vance@omnicorp.io');
     await page.locator('#password').fill('SuperSecret123!');
 

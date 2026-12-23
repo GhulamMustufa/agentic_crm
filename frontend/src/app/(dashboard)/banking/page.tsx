@@ -395,7 +395,11 @@ export default function BankingPage() {
                 progress: percent || 55,
                 progressDetail,
               });
-            } else if (progress.stage === 'CATEGORIZING' || progress.stage === 'AI_BATCH_START' || progress.stage === 'AI_BATCH_COMPLETE') {
+            } else if (
+              progress.stage === 'CATEGORIZING' ||
+              progress.stage === 'AI_BATCH_START' ||
+              progress.stage === 'AI_BATCH_COMPLETE'
+            ) {
               updateItem({
                 status: 'CATEGORIZING',
                 stageName: 'Sorting rows and suggesting categories…',
@@ -403,7 +407,10 @@ export default function BankingPage() {
                 progress: percent || 75,
                 progressDetail,
               });
-            } else if (progress.stage === 'RECONCILING' || progress.stage === 'BATCH_DB_PERSISTED') {
+            } else if (
+              progress.stage === 'RECONCILING' ||
+              progress.stage === 'BATCH_DB_PERSISTED'
+            ) {
               updateItem({
                 status: 'RECONCILING',
                 stageName: 'Almost done — saving your rows…',
@@ -483,9 +490,7 @@ export default function BankingPage() {
         }
         // Fast checks first (~5 min), then slow checks so the card never
         // silently freezes on a long statement.
-        await new Promise((resolve) =>
-          setTimeout(resolve, attempts < 120 ? 2500 : 15000),
-        );
+        await new Promise((resolve) => setTimeout(resolve, attempts < 120 ? 2500 : 15000));
       }
       if (!completed && isMountedRef.current) {
         updateItem({
@@ -790,9 +795,7 @@ export default function BankingPage() {
       return file.size <= (isImage ? 10 : 25) * 1024 * 1024;
     });
     if (uploadable.length < validFiles.length) {
-      toast.error(
-        'Some files were skipped: limit is 25 MB (10 MB for images).',
-      );
+      toast.error('Some files were skipped: limit is 25 MB (10 MB for images).');
     }
     if (uploadable.length === 0) return;
 
@@ -837,7 +840,10 @@ export default function BankingPage() {
   const sampleAutoRan = React.useRef(false);
   React.useEffect(() => {
     if (sampleAutoRan.current) return;
-    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('sample') === '1') {
+    if (
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('sample') === '1'
+    ) {
       sampleAutoRan.current = true;
       void handleTrySample();
     }
@@ -1177,8 +1183,8 @@ export default function BankingPage() {
                     PDF, CSV, PNG, JPG or WebP · up to 15 MB
                   </p>
                   <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                    Big statement? A PDF up to 2,000 pages works, but it can take a few
-                    minutes. A CSV from your bank is much faster.
+                    Big statement? A PDF up to 2,000 pages works, but it can take a few minutes. A
+                    CSV from your bank is much faster.
                   </p>
                 </div>
 
@@ -1219,8 +1225,8 @@ export default function BankingPage() {
                   Try a sample statement
                 </Button>
                 <p className="text-xs text-muted-foreground text-center">
-                  Adds 6 clearly labelled SAMPLE rows so you can try the review flow. Do not
-                  approve them into real books.
+                  Adds 6 clearly labelled SAMPLE rows so you can try the review flow. Do not approve
+                  them into real books.
                 </p>
               </div>
             </CardContent>
@@ -1246,9 +1252,7 @@ export default function BankingPage() {
                   <div className="flex items-center gap-2">
                     <Layers className="w-4 h-4 text-primary" />
                     <div>
-                      <CardTitle className="text-sm font-semibold">
-                        Files being read
-                      </CardTitle>
+                      <CardTitle className="text-sm font-semibold">Files being read</CardTitle>
                       <CardDescription className="text-xs">
                         {batchQueue.filter((i) => i.status === 'COMPLETED').length} of{' '}
                         {batchQueue.length} completed
@@ -1369,9 +1373,10 @@ export default function BankingPage() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-6 w-6 text-muted-foreground hover:text-foreground rounded-md"
+                            className="min-h-11 min-w-11 text-muted-foreground hover:text-foreground rounded-md"
                             onClick={() => handleRemoveQueueItem(item.id)}
-                            title="Dismiss from queue"
+                            title="Remove from list"
+                            aria-label={`Remove ${item.fileName || 'this file'} from list`}
                           >
                             <X className="w-3.5 h-3.5" />
                           </Button>
@@ -1384,8 +1389,8 @@ export default function BankingPage() {
                           <Progress value={item.progress} className="h-1.5 rounded-full" />
                           <p className="text-xs text-muted-foreground break-words">
                             {item.progressDetail ? `${item.progressDetail} · ` : ''}
-                            You can leave this page — we keep working, email you when it is
-                            ready, and it will show in Statement History below.
+                            You can leave this page — we keep working, email you when it is ready,
+                            and it will show in Statement History below.
                           </p>
                         </div>
                       )}
@@ -1397,13 +1402,19 @@ export default function BankingPage() {
                             <span className="text-sm">
                               <strong className="text-foreground">Done.</strong>{' '}
                               <strong className="text-foreground font-mono">
-                                {(item.transactionsCount || item.result?.transactions?.length || 0).toLocaleString()}
+                                {(
+                                  item.transactionsCount ||
+                                  item.result?.transactions?.length ||
+                                  0
+                                ).toLocaleString()}
                               </strong>{' '}
                               rows sorted.{' '}
                               <strong className="text-amber-600 dark:text-amber-400 font-mono">
-                                {(item.result?.exceptionsCount ??
+                                {(
+                                  item.result?.exceptionsCount ??
                                   item.result?.exceptions?.length ??
-                                  0).toLocaleString()}
+                                  0
+                                ).toLocaleString()}
                               </strong>{' '}
                               need your OK.
                             </span>
@@ -1482,10 +1493,12 @@ export default function BankingPage() {
           <CardHeader className="pb-3 border-b border-primary/10">
             <div className="flex items-center justify-between">
               <div>
-                <CardTitle className="text-base font-semibold">Add account name (optional)</CardTitle>
+                <CardTitle className="text-base font-semibold">
+                  Add account name (optional)
+                </CardTitle>
                 <CardDescription className="text-xs mt-0.5">
-                  This only saves a name for sorting statements. It does not connect to your bank
-                  or pull transactions automatically.
+                  This only saves a name for sorting statements. It does not connect to your bank or
+                  pull transactions automatically.
                 </CardDescription>
               </div>
               <Badge
@@ -1642,11 +1655,11 @@ export default function BankingPage() {
             </div>
           ) : statements.length === 0 ? (
             <div className="py-12 text-center text-muted-foreground space-y-2">
-              <FileText className="w-8 h-8 mx-auto text-muted-foreground/50" />
+              <FileText className="w-8 h-8 mx-auto text-muted-foreground" aria-hidden="true" />
               <p className="text-sm font-medium text-foreground">No statements uploaded yet</p>
               <p className="text-xs max-w-sm mx-auto">
-                Upload your first bank statement above to see automated extraction and
-                matching history.
+                Upload your first bank statement above to see automated extraction and matching
+                history.
               </p>
             </div>
           ) : (
@@ -1814,7 +1827,7 @@ export default function BankingPage() {
                           ) : stmt.bankDetected ? (
                             <span className="capitalize">{stmt.bankDetected}</span>
                           ) : (
-                            <span className="text-muted-foreground/60 italic">Auto-Detected</span>
+                            <span className="text-muted-foreground italic">Found for you</span>
                           )}
                         </TableCell>
                         <TableCell className="text-xs font-mono text-muted-foreground whitespace-nowrap">
