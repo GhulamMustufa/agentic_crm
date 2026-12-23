@@ -163,3 +163,42 @@ export const undoExceptionResolutionsSchema = z.object({
 
 export type UndoExceptionResolutionsInput = z.input<typeof undoExceptionResolutionsSchema>;
 export type UndoExceptionResolutionsDto = z.infer<typeof undoExceptionResolutionsSchema>;
+
+// Pattern bulk approve (23 Dec 2026): first statement, almost every
+// name is new, so approve by pattern not name. The client sends ONLY
+// the pattern, amount limit, currency and (for expense) the picked
+// category. The server re-selects matching open rows for the tenant —
+// a client row-id list is never trusted for thousands of rows.
+export const patternBulkPatternSchema = z.enum([
+  'MONEY_IN_SALES',
+  'MONEY_OUT_EXPENSE',
+  'OWN_NAME_PERSONAL',
+]);
+
+export type PatternBulkPattern = z.infer<typeof patternBulkPatternSchema>;
+
+// Amount limit choices in the UI are 50 / 100 / 500. Server cap is 500
+// so a tampered client cannot pattern-approve big rows.
+export const PATTERN_BULK_MAX_AMOUNT_CENTS = 50000;
+// One approve records at most this many rows; the rest stay for the
+// next round (same cap as fast bulk / Undo).
+export const PATTERN_BULK_MAX_ROWS = 5000;
+
+export const patternBulkPreviewSchema = z.object({
+  maxAmountCents: z.number().int().positive().max(PATTERN_BULK_MAX_AMOUNT_CENTS),
+});
+
+export type PatternBulkPreviewInput = z.input<typeof patternBulkPreviewSchema>;
+export type PatternBulkPreviewDto = z.infer<typeof patternBulkPreviewSchema>;
+
+export const resolvePatternBulkSchema = z.object({
+  pattern: patternBulkPatternSchema,
+  maxAmountCents: z.number().int().positive().max(PATTERN_BULK_MAX_AMOUNT_CENTS),
+  currency: z.string().length(3),
+  // Only for MONEY_OUT_EXPENSE: the expense category picked once.
+  // Sales (4010) and Personal (3020) are fixed by the server.
+  accountCode: z.string().optional(),
+});
+
+export type ResolvePatternBulkInput = z.input<typeof resolvePatternBulkSchema>;
+export type ResolvePatternBulkDto = z.infer<typeof resolvePatternBulkSchema>;

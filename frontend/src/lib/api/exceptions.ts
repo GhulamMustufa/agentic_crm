@@ -524,3 +524,68 @@ export async function undoExceptionResolutions(exceptionIds: string[]): Promise<
   );
   return res.data;
 }
+
+/** Pattern bulk preview: counts + totals per pattern/currency (23 Dec 2026). */
+export interface PatternBulkPreviewPattern {
+  pattern: 'MONEY_IN_SALES' | 'MONEY_OUT_EXPENSE' | 'OWN_NAME_PERSONAL';
+  currency: string;
+  count: number;
+  totalAmountCents: string;
+  profitEffectCents: string;
+  batchCount: number;
+  batchTotalAmountCents: string;
+}
+
+export interface PatternBulkPreview {
+  maxAmountCents: number;
+  ownNameKnown: boolean;
+  maxRowsPerApprove: number;
+  patterns: PatternBulkPreviewPattern[];
+}
+
+export async function getPatternBulkPreview(
+  maxAmountCents: number,
+): Promise<PatternBulkPreview | null> {
+  try {
+    const res = await apiClient.post<{ data: PatternBulkPreview }>(
+      '/banking/exceptions/pattern-preview',
+      { maxAmountCents },
+    );
+    // Guard against a malformed payload: hide the card, never crash.
+    if (!res.data || !Array.isArray(res.data.patterns)) return null;
+    return res.data;
+  } catch (err) {
+    console.warn('Could not fetch pattern bulk preview:', err);
+    return null;
+  }
+}
+
+/**
+ * Pattern bulk approve: client sends pattern + limit + currency only.
+ * The server re-selects matching open rows for this tenant.
+ */
+export async function resolvePatternBulk(params: {
+  pattern: 'MONEY_IN_SALES' | 'MONEY_OUT_EXPENSE' | 'OWN_NAME_PERSONAL';
+  maxAmountCents: number;
+  currency: string;
+  accountCode?: string;
+}): Promise<{
+  resolvedCount: number;
+  failedCount: number;
+  resolvedExceptionIds: string[];
+  totalAmountCents: string;
+  remainingCount: number;
+  message: string;
+}> {
+  const res = await apiClient.post<{
+    data: {
+      resolvedCount: number;
+      failedCount: number;
+      resolvedExceptionIds: string[];
+      totalAmountCents: string;
+      remainingCount: number;
+      message: string;
+    };
+  }>('/banking/exceptions/resolve-pattern', params);
+  return res.data;
+}
