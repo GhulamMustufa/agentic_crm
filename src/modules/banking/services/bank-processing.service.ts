@@ -2384,13 +2384,19 @@ export class BankProcessingService {
           'Some rows in this group must be checked one by one (possible duplicate or totals problem). Nothing was recorded.',
         );
       }
-      if (opts.categoryChosenByUser) {
-        continue;
-      }
       const proposed = exc.proposedResolution as Record<string, unknown> | undefined;
       const signed = String(proposed?.signedAmountCents || '0');
       const dir = signed.startsWith('-') ? 'OUTFLOW' : 'INFLOW';
       const cur = String(proposed?.currency || '');
+      // Legacy non-statement exceptions may carry no signed amount:
+      // direction is unknown, so a picked category cannot be checked
+      // against it. Real statement rows always carry signedAmountCents.
+      if (opts.categoryChosenByUser && (signed === '0' || signed === '-0')) {
+        continue;
+      }
+      // One bulk call never mixes direction or currency — also when the
+      // user picked the category (smart bulk, 23 Dec). The UI splits a
+      // mixed Personal selection into one call per group.
       if (direction && direction !== dir) {
         throw new ValidationError(
           'This group mixes money in and money out, so group approve is blocked. Nothing was recorded.',
@@ -2403,6 +2409,28 @@ export class BankProcessingService {
       }
       direction = dir;
       currency = cur || currency;
+      if (opts.categoryChosenByUser) {
+        // Picked category must match the money direction: Sales/income
+        // only for money in, expense only for money out, Personal both.
+        if (target && target.accountCode !== '3020') {
+          if (target.classification === 'REVENUE' && dir === 'OUTFLOW') {
+            throw new ValidationError(
+              'Sales is only for money in. These rows are money out — pick an expense category or Personal. Nothing was recorded.',
+            );
+          }
+          if (target.classification === 'EXPENSE' && dir === 'INFLOW') {
+            throw new ValidationError(
+              'An expense category is only for money out. These rows are money in — pick Sales or Personal. Nothing was recorded.',
+            );
+          }
+          if (target.classification !== 'REVENUE' && target.classification !== 'EXPENSE') {
+            throw new ValidationError(
+              'That category cannot be used for group approve. Pick Sales, an expense category, or Personal. Nothing was recorded.',
+            );
+          }
+        }
+        continue;
+      }
       const suggestedId =
         dir === 'OUTFLOW' ? proposed?.suggestedDebitAccountId : proposed?.suggestedCreditAccountId;
       const suggested = suggestedId ? byId.get(String(suggestedId)) : undefined;
