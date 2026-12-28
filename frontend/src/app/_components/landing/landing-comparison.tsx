@@ -110,9 +110,9 @@ const COMPARISON_DATA: ComparisonRow[] = [
     xeroGood: false,
   },
   {
-    feature: 'AI Safety & Zero Hallucinations',
+    feature: 'AI Safety & Human Approval',
     description: 'Preventing AI models from inventing balances or altering ledger state.',
-    agentic: '100% Strict math core (ΣDebits = ΣCredits enforced by code)',
+    agentic: 'Maths checks in code, and you approve unsure rows',
     agenticGood: true,
     quickbooks: 'Superficial chat widget with no autonomy',
     quickbooksGood: false,
@@ -192,8 +192,8 @@ export function LandingComparison() {
           </h2>
           <p className="mt-3 text-sm sm:text-base text-muted-foreground">
             QuickBooks was built 25 years ago as a passive digital filing cabinet where YOU do all
-            the work. Agentic Business OS acts like an autonomous, mathematically guaranteed digital
-            bookkeeper.
+            the work. Agentic Business OS sorts the rows, checks the maths in code, and waits for
+            your OK before anything is final.
           </p>
         </div>
 
@@ -273,7 +273,7 @@ export function LandingComparison() {
                     <div className="flex items-center gap-1.5">
                       <span>Agentic Business OS</span>
                       <Badge className="bg-primary text-xs text-primary-foreground px-2 py-0.5 font-semibold">
-                        Autonomous
+                        Human-approved
                       </Badge>
                     </div>
                   </th>

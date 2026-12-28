@@ -14,10 +14,10 @@ export function LandingMathGuarantee() {
             className="text-xs font-semibold border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/5 mb-3"
           >
             <ShieldCheck className="w-3.5 h-3.5 mr-1" />
-            Unbreakable Financial Security
+            Built for safety
           </Badge>
           <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-foreground">
-            Why Our AI Will Never Hallucinate Your Money
+            How we stop AI inventing your numbers
           </h2>
           <p className="mt-3 text-sm sm:text-base text-muted-foreground">
             We know what business owners fear most: an AI model inventing fake numbers. That is why
@@ -83,7 +83,7 @@ export function LandingMathGuarantee() {
                   variant="outline"
                   className="text-xs border-emerald-500/30 text-emerald-600 bg-emerald-500/10 font-mono"
                 >
-                  100% Deterministic
+                  Maths checks in code
                 </Badge>
               </div>
 
@@ -117,8 +117,7 @@ export function LandingMathGuarantee() {
             </div>
 
             <div className="mt-6 pt-4 border-t border-emerald-500/20 text-xs text-emerald-700 dark:text-emerald-300 font-medium">
-              🔒 Inviolable guarantee: No transaction is ever recorded unless verified by
-              mathematical proof.
+              Safety check: rows wait for checks and your OK before they are recorded.
             </div>
           </div>
         </div>
