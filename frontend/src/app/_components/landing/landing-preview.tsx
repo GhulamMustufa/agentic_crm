@@ -143,7 +143,7 @@ export function LandingPreview() {
                     <div className="text-muted-foreground">Extracted Lines</div>
                     <div className="text-lg font-bold font-mono text-foreground mt-1">452 Rows</div>
                     <div className="text-xs text-emerald-600 dark:text-emerald-400 mt-0.5 font-medium">
-                      100% Parsed
+                      Rows read from the file
                     </div>
                   </div>
                   <div className="p-3 rounded-lg border border-border/70 bg-card">
@@ -283,7 +283,7 @@ export function LandingPreview() {
                       $188,310.45
                     </div>
                     <div className="text-xs text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1">
-                      <ShieldCheck className="w-3.5 h-3.5" /> 100% Balanced to Bank Statement
+                      <ShieldCheck className="w-3.5 h-3.5" /> Checked against the bank statement
                     </div>
                   </div>
                   <div className="p-4 rounded-xl border border-border bg-card">

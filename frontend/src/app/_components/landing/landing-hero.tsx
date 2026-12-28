@@ -28,9 +28,9 @@ export function LandingHero() {
               <ArrowRight className="w-4 h-4" />
             </Button>
           </Link>
-          <Link href="/register" className="w-full sm:w-auto">
+          <Link href="/demo" className="w-full sm:w-auto">
             <Button variant="outline" size="lg" className="w-full sm:w-auto h-12 px-6">
-              Try a sample statement
+              Try sample demo — no login
             </Button>
           </Link>
         </div>

@@ -44,7 +44,7 @@ export function LandingPricing() {
     {
       id: 'pro',
       name: 'Pro',
-      badge: 'MOST POPULAR',
+      badge: null,
       priceMonthly: pub.proPriceUsd,
       priceAnnual: pub.proPriceUsd,
       description: 'For owners who want every statement sorted, including big files.',
@@ -56,7 +56,7 @@ export function LandingPricing() {
         'Reports you can share with your accountant',
       ],
       ctaText: 'Start early access',
-      popular: true,
+      popular: false,
     },
     {
       id: 'firm',
@@ -113,18 +113,10 @@ export function LandingPricing() {
                     : 'border-border/80 bg-card shadow-xs hover:border-border'
                 }`}
               >
-                {tier.popular && (
-                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2">
-                    <span className="px-3 py-1 rounded-full text-xs font-bold tracking-wide uppercase bg-primary text-primary-foreground shadow-sm">
-                      {tier.badge}
-                    </span>
-                  </div>
-                )}
-
                 <div>
                   <div className="flex justify-between items-start mb-2">
                     <h3 className="text-xl font-bold text-foreground">{tier.name}</h3>
-                    {!tier.popular && tier.badge && (
+                    {tier.badge && (
                       <Badge
                         variant="outline"
                         className="text-xs font-semibold border-border px-2 py-0.5"
