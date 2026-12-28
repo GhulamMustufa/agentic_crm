@@ -76,7 +76,7 @@ test.describe('Tap size 44px + inline errors that stay', () => {
     await page.goto('/');
 
     await expectTapSize(page.getByRole('button', { name: /start early access/i }).first(), 48);
-    await expectTapSize(page.getByRole('button', { name: /try a sample statement/i }).first(), 48);
+    await expectTapSize(page.getByRole('button', { name: /try sample demo/i }).first(), 48);
     // Icon-only menu button: 44x44 and labelled for screen readers.
     await expectTapSize(page.getByRole('button', { name: /open menu/i }));
     await expectTapSize(page.getByRole('button', { name: /toggle theme/i }).first());
