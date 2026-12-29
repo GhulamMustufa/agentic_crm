@@ -820,7 +820,10 @@ export default function BankingPage() {
       return file.size <= (isImage ? 10 : 25) * 1024 * 1024;
     });
     if (uploadable.length < nonEmpty.length) {
-      toast.error('Some files were skipped: limit is 25 MB (10 MB for photos). A CSV from your bank is much smaller.', { id: 'upload-error' });
+      toast.error(
+        'Some files were skipped: limit is 25 MB (10 MB for photos). A CSV from your bank is much smaller.',
+        { id: 'upload-error' },
+      );
     }
     if (uploadable.length === 0) return;
 
@@ -1003,7 +1006,8 @@ export default function BankingPage() {
                 <div>
                   <CardTitle className="text-base font-semibold">Your bank accounts</CardTitle>
                   <CardDescription className="text-xs mt-0.5">
-                    Pick which account your uploads belong to. Optional — we can find it from the statement.
+                    Pick which account your uploads belong to. Optional — we can find it from the
+                    statement.
                   </CardDescription>
                 </div>
                 <Badge
@@ -1491,7 +1495,12 @@ export default function BankingPage() {
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <Button asChild size="sm" variant="outline" className="min-h-11 text-xs">
+                            <Button
+                              asChild
+                              size="sm"
+                              variant="outline"
+                              className="min-h-11 text-xs"
+                            >
                               <Link href="/transactions">
                                 View Transactions <ArrowRight className="w-3 h-3 ml-1" />
                               </Link>
@@ -1525,32 +1534,32 @@ export default function BankingPage() {
                             {item.errorMessage || 'Statement processing failed'}
                           </span>
                           {isRetryableUploadError(item.errorMessage || '') ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="min-h-11 text-xs px-2.5 font-medium"
-                            onClick={() => {
-                              if (item.file) {
-                                setBatchQueue((prev) =>
-                                  prev.map((q) =>
-                                    q.id === item.id
-                                      ? {
-                                          ...q,
-                                          status: 'QUEUED',
-                                          progress: 0,
-                                          errorMessage: undefined,
-                                          stageName: 'Queued in batch...',
-                                        }
-                                      : q,
-                                  ),
-                                );
-                              } else if (item.statementId) {
-                                handleRetryStatement(item.statementId);
-                              }
-                            }}
-                          >
-                            Retry
-                          </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="min-h-11 text-xs px-2.5 font-medium"
+                              onClick={() => {
+                                if (item.file) {
+                                  setBatchQueue((prev) =>
+                                    prev.map((q) =>
+                                      q.id === item.id
+                                        ? {
+                                            ...q,
+                                            status: 'QUEUED',
+                                            progress: 0,
+                                            errorMessage: undefined,
+                                            stageName: 'Queued in batch...',
+                                          }
+                                        : q,
+                                    ),
+                                  );
+                                } else if (item.statementId) {
+                                  handleRetryStatement(item.statementId);
+                                }
+                              }}
+                            >
+                              Retry
+                            </Button>
                           ) : (
                             <span className="text-muted-foreground shrink-0">
                               Fix the file, then upload again.
@@ -1738,8 +1747,7 @@ export default function BankingPage() {
               <FileText className="w-8 h-8 mx-auto text-muted-foreground" aria-hidden="true" />
               <p className="text-sm font-medium text-foreground">No statements uploaded yet</p>
               <p className="text-xs max-w-sm mx-auto">
-                Upload your first bank statement above and we will sort the rows for you
-                history.
+                Upload your first bank statement above and we will sort the rows for you history.
               </p>
             </div>
           ) : (

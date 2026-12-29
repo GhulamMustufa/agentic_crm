@@ -644,9 +644,22 @@ export default function InvoicesPage() {
   };
 
   const handleDeleteCancelled = async (inv: (typeof invoices)[number]) => {
-    if (!window.confirm(`Delete cancelled ${inv.invoiceNumber}? Then its customer/supplier can be deleted.`)) return;
-    try { await apiClient.delete(`/invoices/${inv.id}`); toast.success('Deleted cancelled invoice/bill.'); invalidateInvoices(); await fetchInvoices(); await refetchCounterparties(); }
-    catch(e){ const err=e as {data?:{message?:string};message?:string}; toast.error(err.data?.message||err.message||'Could not delete'); }
+    if (
+      !window.confirm(
+        `Delete cancelled ${inv.invoiceNumber}? Then its customer/supplier can be deleted.`,
+      )
+    )
+      return;
+    try {
+      await apiClient.delete(`/invoices/${inv.id}`);
+      toast.success('Deleted cancelled invoice/bill.');
+      invalidateInvoices();
+      await fetchInvoices();
+      await refetchCounterparties();
+    } catch (e) {
+      const err = e as { data?: { message?: string }; message?: string };
+      toast.error(err.data?.message || err.message || 'Could not delete');
+    }
   };
   const handleDeleteCounterparty = async (cp: (typeof counterparties)[number]) => {
     if (!window.confirm(`Delete ${cp.legalName}? Only works if no invoices/payments use it.`))
@@ -1297,10 +1310,19 @@ export default function InvoicesPage() {
                                   Cancel
                                 </Button>
                               </div>
+                            ) : inv.status === 'VOID' ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleDeleteCancelled(inv)}
+                                className="min-h-11 text-xs cursor-pointer"
+                              >
+                                Delete cancelled
+                              </Button>
                             ) : (
-                              inv.status === 'VOID' ? (
-                                <Button variant="outline" size="sm" onClick={() => handleDeleteCancelled(inv)} className="min-h-11 text-xs cursor-pointer">Delete cancelled</Button>
-                              ) : (<span className="text-xs text-muted-foreground">{inv.status === 'PAID' ? 'Paid ✓' : 'Draft'}</span>)
+                              <span className="text-xs text-muted-foreground">
+                                {inv.status === 'PAID' ? 'Paid ✓' : 'Draft'}
+                              </span>
                             )}
                           </div>
                         </TableCell>
@@ -1391,10 +1413,19 @@ export default function InvoicesPage() {
                                 Cancel
                               </Button>
                             </div>
+                          ) : inv.status === 'VOID' ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleDeleteCancelled(inv)}
+                              className="min-h-11 text-xs cursor-pointer"
+                            >
+                              Delete cancelled
+                            </Button>
                           ) : (
-                            inv.status === 'VOID' ? (
-                              <Button variant="outline" size="sm" onClick={() => handleDeleteCancelled(inv)} className="min-h-11 text-xs cursor-pointer">Delete cancelled</Button>
-                            ) : (<span className="text-xs text-muted-foreground">{inv.status === 'PAID' ? 'Paid ✓' : 'Draft'}</span>)
+                            <span className="text-xs text-muted-foreground">
+                              {inv.status === 'PAID' ? 'Paid ✓' : 'Draft'}
+                            </span>
                           )}
                         </div>
                       </div>

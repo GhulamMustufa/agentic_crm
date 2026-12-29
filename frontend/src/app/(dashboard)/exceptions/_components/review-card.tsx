@@ -255,7 +255,8 @@ export function ReviewCard({
             </Button>
           </div>
           <p className="text-center text-xs text-muted-foreground">
-            Approving records this in your books. Made a mistake? Use Undo after recording — it reverses the entry and brings the card back.
+            Approving records this in your books. Made a mistake? Use Undo after recording — it
+            reverses the entry and brings the card back.
           </p>
         </CardContent>
       </Card>

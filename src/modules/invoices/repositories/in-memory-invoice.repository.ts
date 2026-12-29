@@ -189,7 +189,9 @@ export class InMemoryInvoiceRepository implements IInvoiceRepository {
 
   async deleteInvoice(tenantId: string, id: string): Promise<boolean> {
     const item = await this.findInvoiceById(tenantId, id);
-    if (!item) {return false;}
+    if (!item) {
+      return false;
+    }
     this.invoices.delete(id);
     return true;
   }
