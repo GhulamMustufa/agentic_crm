@@ -12,7 +12,9 @@ describe('table / row design on mobile', () => {
 
   it('grouped-rows banner stacks on mobile instead of squeezing text', () => {
     const src = read('../app/_components/landing/landing-preview.tsx');
-    expect(src).toContain('flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between');
+    expect(src).toContain(
+      'flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between',
+    );
   });
 
   it('demo row note uses full width, amount sits in the top row', () => {
@@ -26,6 +28,8 @@ describe('table / row design on mobile', () => {
     const pricing = read('../app/_components/landing/landing-pricing.tsx');
     expect(pricing).toContain('min-h-11');
     const register = read('../app/(auth)/register/page.tsx');
-    expect(register).toMatch(/min-h-11[^"]*"[^>]*>\s*Terms of Service|Terms of Service[\s\S]{0,80}min-h-11|min-h-11[\s\S]{0,200}Terms of Service/);
+    expect(register).toMatch(
+      /min-h-11[^"]*"[^>]*>\s*Terms of Service|Terms of Service[\s\S]{0,80}min-h-11|min-h-11[\s\S]{0,200}Terms of Service/,
+    );
   });
 });
