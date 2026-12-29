@@ -116,7 +116,7 @@ export function ReviewCard({
             <Button
               size="sm"
               variant="outline"
-              className="h-7 shrink-0 px-2 text-xs"
+              className="min-h-11 shrink-0 px-2 text-xs"
               onClick={onUndo}
               disabled={undoBusy}
             >

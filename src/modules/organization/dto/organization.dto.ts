@@ -7,7 +7,7 @@ export const createTenantSchema = z.object({
     .min(3)
     .max(63)
     .regex(/^[a-z0-9-]+$/, 'Slug must contain only lowercase alphanumeric characters and hyphens'),
-  baseCurrency: z.string().length(3).default('USD'),
+  baseCurrency: z.string().length(3).default('MYR'),
   timezone: z.string().default('UTC'),
 });
 

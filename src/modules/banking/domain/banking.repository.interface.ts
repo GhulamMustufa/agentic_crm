@@ -265,6 +265,11 @@ export interface IBankingRepository {
   createExceptionItem(input: CreateExceptionInput): Promise<ExceptionItemEntity>;
   createExceptionItems?(inputs: CreateExceptionInput[]): Promise<ExceptionItemEntity[]>;
   findExceptionItemById(tenantId: string, id: string): Promise<ExceptionItemEntity | null>;
+  findExceptionByEntity?(
+    tenantId: string,
+    entityType: string,
+    entityId: string,
+  ): Promise<ExceptionItemEntity | null>;
   findExceptionItemsByIds?(tenantId: string, ids: string[]): Promise<ExceptionItemEntity[]>;
   updateExceptionStatuses?(
     tenantId: string,

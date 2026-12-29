@@ -1338,7 +1338,7 @@ export default function BankingPage() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="h-7 text-xs text-muted-foreground hover:text-foreground"
+                        className="min-h-11 text-xs text-muted-foreground hover:text-foreground"
                         onClick={handleClearCompleted}
                       >
                         Clear Completed
@@ -1371,7 +1371,7 @@ export default function BankingPage() {
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div
-                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-xs font-semibold ${
+                            className={`w-7 min-h-11 rounded-lg flex items-center justify-center shrink-0 text-xs font-semibold ${
                               isDone
                                 ? 'bg-emerald-500 text-white'
                                 : isFail
@@ -1490,8 +1490,8 @@ export default function BankingPage() {
                               need your OK.
                             </span>
                           </div>
-                          <div className="flex items-center gap-1.5">
-                            <Button asChild size="sm" variant="outline" className="h-7 text-xs">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Button asChild size="sm" variant="outline" className="min-h-11 text-xs">
                               <Link href="/transactions">
                                 View Transactions <ArrowRight className="w-3 h-3 ml-1" />
                               </Link>
@@ -1504,7 +1504,7 @@ export default function BankingPage() {
                                   asChild
                                   size="sm"
                                   variant="outline"
-                                  className="h-7 text-xs border-amber-500/30 text-amber-800 dark:text-amber-200 bg-amber-500/10 hover:bg-amber-500/20"
+                                  className="min-h-11 text-xs border-amber-500/30 text-amber-800 dark:text-amber-200 bg-amber-500/10 hover:bg-amber-500/20"
                                 >
                                   <Link href="/exceptions">
                                     Review now (
@@ -1887,7 +1887,7 @@ export default function BankingPage() {
                           <div className="flex items-center gap-2">
                             <FileText className="w-4 h-4 text-primary shrink-0" />
                             <div className="min-w-0">
-                              <span className="flex items-center gap-1.5">
+                              <span className="flex flex-wrap items-center gap-1.5">
                                 <span className="text-xs font-semibold text-foreground truncate block max-w-[200px] sm:max-w-xs">
                                   {stmt.fileName}
                                 </span>
@@ -1951,12 +1951,12 @@ export default function BankingPage() {
                           {formatIsoDate(stmt.createdAt)}
                         </TableCell>
                         <TableCell className="text-right">
-                          <div className="flex items-center justify-end gap-1.5">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
                             {stmt.status === 'FAILED' ? (
                               <Button
                                 variant="outline"
                                 size="sm"
-                                className="h-7 text-xs px-2 gap-1 border-destructive/30 text-destructive hover:bg-destructive/10"
+                                className="min-h-11 text-xs px-2 gap-1 border-destructive/30 text-destructive hover:bg-destructive/10"
                                 onClick={() => handleRetryStatement(stmt.id)}
                                 disabled={retryingId === stmt.id}
                               >
@@ -1970,7 +1970,7 @@ export default function BankingPage() {
                                 asChild
                                 variant="ghost"
                                 size="sm"
-                                className="h-7 text-xs px-2"
+                                className="min-h-11 text-xs px-2"
                               >
                                 <Link href="/transactions">
                                   Transactions <ArrowRight className="w-3 h-3 ml-1" />

@@ -3,6 +3,7 @@ import {
   Post,
   Get,
   Put,
+  Delete,
   Param,
   Body,
   Query,
@@ -131,6 +132,12 @@ export class InvoiceController {
     return { data: serializeBigInt(voided) };
   }
 
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  async deleteInvoice(@CurrentUser() user: TenantSessionContext, @Param('id') id: string) {
+    const tenantId = this.requireTenant(user);
+    return { data: await this.invoiceService.deleteInvoice(tenantId, user.userId, id) };
+  }
   @Post('payments')
   @HttpCode(HttpStatus.CREATED)
   async recordPayment(@CurrentUser() user: TenantSessionContext, @Body() dto: RecordPaymentDto) {

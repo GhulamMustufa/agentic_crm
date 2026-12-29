@@ -595,7 +595,7 @@ export default function InvoicesPage() {
     setFormLines((prev) => prev.map((l) => (l.id === id ? { ...l, [field]: value } : l)));
   };
 
-  const primaryCurrency = invoices[0]?.currency || tenantCurrency || 'MYR';
+  const primaryCurrency = tenantCurrency || 'MYR';
 
   const [payingInvoiceId, setPayingInvoiceId] = React.useState<string | null>(null);
   const handleMarkPaid = async (inv: (typeof invoices)[number]) => {
@@ -643,6 +643,11 @@ export default function InvoicesPage() {
     }
   };
 
+  const handleDeleteCancelled = async (inv: (typeof invoices)[number]) => {
+    if (!window.confirm(`Delete cancelled ${inv.invoiceNumber}? Then its customer/supplier can be deleted.`)) return;
+    try { await apiClient.delete(`/invoices/${inv.id}`); toast.success('Deleted cancelled invoice/bill.'); invalidateInvoices(); await fetchInvoices(); await refetchCounterparties(); }
+    catch(e){ const err=e as {data?:{message?:string};message?:string}; toast.error(err.data?.message||err.message||'Could not delete'); }
+  };
   const handleDeleteCounterparty = async (cp: (typeof counterparties)[number]) => {
     if (!window.confirm(`Delete ${cp.legalName}? Only works if no invoices/payments use it.`))
       return;
@@ -1233,13 +1238,13 @@ export default function InvoicesPage() {
                         </TableCell>
                         <TableCell>{getStatusBadge(inv.status)}</TableCell>
                         <TableCell className="text-right">
-                          <div className="flex items-center justify-end gap-1.5">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
                             {inv.type === 'ACCOUNTS_RECEIVABLE' && inv.status !== 'VOID' && (
                               <Button
                                 variant="outline"
                                 size="sm"
                                 onClick={() => handleOpenSendModal(inv)}
-                                className="h-7 text-xs text-primary hover:text-primary hover:bg-primary/10 cursor-pointer"
+                                className="min-h-11 text-xs text-primary hover:text-primary hover:bg-primary/10 cursor-pointer"
                                 title="Email invoice to customer"
                               >
                                 <Mail className="w-3.5 h-3.5 mr-1" />
@@ -1252,7 +1257,7 @@ export default function InvoicesPage() {
                                 size="sm"
                                 onClick={() => handlePostDraftInvoice(inv.id, inv.issueDate)}
                                 disabled={postingInvoiceId === inv.id}
-                                className="h-7 text-xs text-primary cursor-pointer"
+                                className="min-h-11 text-xs text-primary cursor-pointer"
                               >
                                 {postingInvoiceId === inv.id ? (
                                   <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
@@ -1262,7 +1267,7 @@ export default function InvoicesPage() {
                                 Save to books
                               </Button>
                             ) : inv.status === 'POSTED' || inv.status === 'OVERDUE' ? (
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="text-xs text-muted-foreground flex items-center gap-1">
                                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                                   Saved ✓
@@ -1281,7 +1286,7 @@ export default function InvoicesPage() {
                                   size="sm"
                                   onClick={() => handleOpenVoidModal(inv.id, inv.invoiceNumber)}
                                   disabled={voidingInvoiceId === inv.id}
-                                  className="h-7 text-xs text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                                  className="min-h-11 text-xs text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
                                   title="Void invoice to create reversing general ledger entry"
                                 >
                                   {voidingInvoiceId === inv.id ? (
@@ -1293,13 +1298,9 @@ export default function InvoicesPage() {
                                 </Button>
                               </div>
                             ) : (
-                              <span className="text-xs text-muted-foreground">
-                                {inv.status === 'PAID'
-                                  ? 'Paid ✓'
-                                  : inv.status === 'VOID'
-                                    ? 'Cancelled'
-                                    : 'Draft'}
-                              </span>
+                              inv.status === 'VOID' ? (
+                                <Button variant="outline" size="sm" onClick={() => handleDeleteCancelled(inv)} className="min-h-11 text-xs cursor-pointer">Delete cancelled</Button>
+                              ) : (<span className="text-xs text-muted-foreground">{inv.status === 'PAID' ? 'Paid ✓' : 'Draft'}</span>)
                             )}
                           </div>
                         </TableCell>
@@ -1338,7 +1339,7 @@ export default function InvoicesPage() {
                               variant="outline"
                               size="sm"
                               onClick={() => handleOpenSendModal(inv)}
-                              className="h-7 text-xs text-primary hover:text-primary hover:bg-primary/10 cursor-pointer px-2"
+                              className="min-h-11 text-xs text-primary hover:text-primary hover:bg-primary/10 cursor-pointer px-2"
                               title="Email invoice to customer"
                             >
                               <Mail className="w-3.5 h-3.5 mr-1" />
@@ -1351,7 +1352,7 @@ export default function InvoicesPage() {
                               size="sm"
                               onClick={() => handlePostDraftInvoice(inv.id, inv.issueDate)}
                               disabled={postingInvoiceId === inv.id}
-                              className="h-7 text-xs text-primary cursor-pointer px-2.5"
+                              className="min-h-11 text-xs text-primary cursor-pointer px-2.5"
                             >
                               {postingInvoiceId === inv.id ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
@@ -1380,7 +1381,7 @@ export default function InvoicesPage() {
                                 size="sm"
                                 onClick={() => handleOpenVoidModal(inv.id, inv.invoiceNumber)}
                                 disabled={voidingInvoiceId === inv.id}
-                                className="h-7 px-2 text-xs text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                                className="min-h-11 px-2 text-xs text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
                               >
                                 {voidingInvoiceId === inv.id ? (
                                   <Loader2 className="w-3 h-3 animate-spin mr-1" />
@@ -1391,13 +1392,9 @@ export default function InvoicesPage() {
                               </Button>
                             </div>
                           ) : (
-                            <span className="text-xs text-muted-foreground">
-                              {inv.status === 'PAID'
-                                ? 'Paid ✓'
-                                : inv.status === 'VOID'
-                                  ? 'Cancelled'
-                                  : 'Draft'}
-                            </span>
+                            inv.status === 'VOID' ? (
+                              <Button variant="outline" size="sm" onClick={() => handleDeleteCancelled(inv)} className="min-h-11 text-xs cursor-pointer">Delete cancelled</Button>
+                            ) : (<span className="text-xs text-muted-foreground">{inv.status === 'PAID' ? 'Paid ✓' : 'Draft'}</span>)
                           )}
                         </div>
                       </div>
@@ -1574,7 +1571,7 @@ export default function InvoicesPage() {
                           {filteredSavedCounterparties.length > 0 && (
                             <div>
                               <div className="px-3 py-1.5 bg-muted/50 text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-                                <span className="flex items-center gap-1.5">
+                                <span className="flex flex-wrap items-center gap-1.5">
                                   <Building className="w-3.5 h-3.5 text-emerald-500" />
                                   Saved {formType === 'INVOICE' ? 'Clients' : 'Vendors'} (
                                   {filteredSavedCounterparties.length})
@@ -1654,7 +1651,7 @@ export default function InvoicesPage() {
                           {filteredBankSuggestions.length > 0 && (
                             <div>
                               <div className="px-3 py-1.5 bg-muted/50 text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-                                <span className="flex items-center gap-1.5">
+                                <span className="flex flex-wrap items-center gap-1.5">
                                   <Landmark className="w-3.5 h-3.5 text-blue-500" />
                                   From Bank Statement ({filteredBankSuggestions.length})
                                 </span>
@@ -1943,7 +1940,7 @@ export default function InvoicesPage() {
                 {/* Totals & Summary */}
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4 pt-2 border-t border-border/50">
                   <div className="space-y-1 max-w-sm text-xs text-muted-foreground">
-                    <span className="font-semibold text-foreground flex items-center gap-1.5">
+                    <span className="font-semibold text-foreground flex flex-wrap items-center gap-1.5">
                       <ShieldCheck className="w-4 h-4 text-emerald-500" />
                       Books stay balanced
                     </span>

@@ -3967,10 +3967,7 @@ export class BankProcessingService {
     if (!proposal) {
       throw new NotFoundError('Proposal', transactionId);
     }
-    const exceptions = await this.bankingRepo.listExceptionItems(tenantId, { limit: 500 });
-    const exc = exceptions.find(
-      (e) => e.entityType === 'PROPOSAL' && e.entityId === proposal.id && e.status !== 'OPEN',
-    );
+    const exc = await this.bankingRepo.findExceptionByEntity?.(tenantId, 'PROPOSAL', proposal.id);
     if (!exc) {
       throw new UnprocessableEntityError('This row has no approval to undo.');
     }

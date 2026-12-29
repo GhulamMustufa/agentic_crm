@@ -1071,6 +1071,13 @@ export class PrismaBankingRepository implements IBankingRepository {
     });
   }
 
+  async findExceptionByEntity(tenantId: string, entityType: string, entityId: string) {
+    const item = await this.prisma.bankingExceptionItem.findFirst({
+      where: { tenantId, entityType: entityType as never, entityId, status: { not: 'OPEN' } },
+      orderBy: { createdAt: 'desc' },
+    });
+    return item ? this.toExceptionItemEntity(item) : null;
+  }
   async listExceptionItems(
     tenantId: string,
     options?: {
