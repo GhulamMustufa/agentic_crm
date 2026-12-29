@@ -157,6 +157,19 @@ export interface IBankingRepository {
     closingBalanceCents: bigint,
   ): Promise<BankStatementEntity>;
   deleteFailedBankStatementWithoutTransactions(tenantId: string, id: string): Promise<boolean>;
+  /**
+   * Delete a statement and its unapproved rows/review items, tenant-scoped.
+   * Refuses (deleted:false) when any row is approved/posted/reconciled.
+   */
+  deleteBankStatementCascade(
+    tenantId: string,
+    id: string,
+  ): Promise<{ deleted: boolean; transactionCount: number; approvedCount: number }>;
+  /** Delete a bank account only when it has no statements and no rows. */
+  deleteEmptyBankAccount(
+    tenantId: string,
+    id: string,
+  ): Promise<{ deleted: boolean; statementCount: number; transactionCount: number }>;
 
   // Bank Transactions
   createBankTransactions(inputs: CreateBankTransactionInput[]): Promise<BankTransactionEntity[]>;

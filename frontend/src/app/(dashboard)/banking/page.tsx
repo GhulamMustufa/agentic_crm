@@ -33,6 +33,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Layers,
+  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -51,6 +52,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { apiClient } from '@/lib/api-client';
+import { ConfirmModal } from '@/components/shared/confirm-modal';
 import { formatCurrency, formatIsoDate } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import {
@@ -134,6 +136,8 @@ interface BatchQueueItem {
   result?: UploadResult | null;
   startedAt: number;
   completedAt?: number;
+  /** Loaded from storage on a later visit: its review count may be stale. */
+  restoredFromStorage?: boolean;
 }
 
 const BATCH_QUEUE_STORAGE_KEY = 'agentic_os_active_batch_queue';
@@ -170,6 +174,12 @@ export default function BankingPage() {
   const { data: freeUsage } = useFreePlanUsageQuery();
   const { invalidateBanking } = useSmartInvalidate();
   const [retryingId, setRetryingId] = React.useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<
+    | { kind: 'statement'; id: string; label: string }
+    | { kind: 'account'; id: string; label: string }
+    | null
+  >(null);
+  const [isDeleting, setIsDeleting] = React.useState(false);
 
   // Account Creation Form State
   const [isAddingAccount, setIsAddingAccount] = React.useState(false);
@@ -205,16 +215,18 @@ export default function BankingPage() {
       if (!raw) return [];
       const parsed: BatchQueueItem[] = JSON.parse(raw);
       const now = Date.now();
-      return parsed.filter((item) => {
-        if (
-          item.status === 'COMPLETED' &&
-          item.completedAt &&
-          now - item.completedAt > 2 * 3600 * 1000
-        ) {
-          return false;
-        }
-        return true;
-      });
+      return parsed
+        .map((item) => ({ ...item, restoredFromStorage: true }))
+        .filter((item) => {
+          if (
+            item.status === 'COMPLETED' &&
+            item.completedAt &&
+            now - item.completedAt > 2 * 3600 * 1000
+          ) {
+            return false;
+          }
+          return true;
+        });
     } catch {
       return [];
     }
@@ -893,6 +905,35 @@ export default function BankingPage() {
     }
   };
 
+  const handleDeleteConfirmed = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    try {
+      if (deleteTarget.kind === 'statement') {
+        await apiClient.delete(`/banking/statements/${deleteTarget.id}`);
+        setBatchQueue((prev) =>
+          prev.filter(
+            (item) =>
+              item.statementId !== deleteTarget.id &&
+              item.result?.statement?.id !== deleteTarget.id,
+          ),
+        );
+        toast.success('Statement deleted. Its unapproved rows are gone.');
+      } else {
+        await apiClient.delete(`/banking/accounts/${deleteTarget.id}`);
+        if (selectedAccountId === deleteTarget.id) setSelectedAccountId('');
+        toast.success('Bank account deleted.');
+      }
+      setDeleteTarget(null);
+      invalidateBanking();
+      await Promise.all([refetchStatements(), refetchAccounts()]);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not delete. Nothing was changed.');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-8 max-w-7xl mx-auto w-full pb-12">
       {/* Header */}
@@ -1044,6 +1085,23 @@ export default function BankingPage() {
                               {formatCurrency(balanceNum, acc.currency)}
                             </span>
                           </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="mt-1 min-h-11 px-2 text-xs text-destructive hover:bg-destructive/10"
+                            aria-label={`Delete bank account ${acc.accountName}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeleteTarget({
+                                kind: 'account',
+                                id: acc.id,
+                                label: acc.accountName,
+                              });
+                            }}
+                          >
+                            <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete account
+                          </Button>
                         </div>
                       </div>
                     );
@@ -1425,21 +1483,24 @@ export default function BankingPage() {
                                 View Transactions <ArrowRight className="w-3 h-3 ml-1" />
                               </Link>
                             </Button>
-                            {(item.result?.exceptionsCount ??
-                              item.result?.exceptions?.length ??
-                              0) > 0 && (
-                              <Button
-                                asChild
-                                size="sm"
-                                variant="outline"
-                                className="h-7 text-xs border-amber-500/30 text-amber-800 dark:text-amber-200 bg-amber-500/10 hover:bg-amber-500/20"
-                              >
-                                <Link href="/exceptions">
-                                  Review now (
-                                  {item.result?.exceptionsCount ?? item.result?.exceptions?.length})
-                                </Link>
-                              </Button>
-                            )}
+                            {!item.restoredFromStorage &&
+                              (item.result?.exceptionsCount ??
+                                item.result?.exceptions?.length ??
+                                0) > 0 && (
+                                <Button
+                                  asChild
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 text-xs border-amber-500/30 text-amber-800 dark:text-amber-200 bg-amber-500/10 hover:bg-amber-500/20"
+                                >
+                                  <Link href="/exceptions">
+                                    Review now (
+                                    {item.result?.exceptionsCount ??
+                                      item.result?.exceptions?.length}
+                                    )
+                                  </Link>
+                                </Button>
+                              )}
                           </div>
                         </div>
                       )}
@@ -1807,9 +1868,29 @@ export default function BankingPage() {
                           <div className="flex items-center gap-2">
                             <FileText className="w-4 h-4 text-primary shrink-0" />
                             <div className="min-w-0">
-                              <span className="text-xs font-semibold text-foreground truncate block max-w-[200px] sm:max-w-xs">
-                                {stmt.fileName}
+                              <span className="flex items-center gap-1.5">
+                                <span className="text-xs font-semibold text-foreground truncate block max-w-[200px] sm:max-w-xs">
+                                  {stmt.fileName}
+                                </span>
+                                {/sample/i.test(stmt.fileName) && (
+                                  <Badge className="shrink-0 bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/40 text-[10px] font-bold">
+                                    SAMPLE
+                                  </Badge>
+                                )}
                               </span>
+                              {(stmt.metadata?.skippedRowCount ?? 0) > 0 && (
+                                <span className="text-xs text-amber-700 dark:text-amber-300 break-words block max-w-[260px]">
+                                  {stmt.metadata?.keptRowCount ?? 0} good rows kept,{' '}
+                                  {stmt.metadata?.skippedRowCount} bad rows skipped:{' '}
+                                  {(stmt.metadata?.skippedRows ?? [])
+                                    .slice(0, 5)
+                                    .map((r) => `Row ${r.row} (${r.reason})`)
+                                    .join('; ')}
+                                  {(stmt.metadata?.skippedRows?.length ?? 0) > 5
+                                    ? '; and more'
+                                    : ''}
+                                </span>
+                              )}
                               {stmt.errorMessage && (
                                 <span className="text-xs text-destructive break-words block max-w-[200px]">
                                   {plainUploadError(stmt.errorMessage)}
@@ -1877,6 +1958,22 @@ export default function BankingPage() {
                                 </Link>
                               </Button>
                             )}
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="min-h-11 px-2 text-xs text-destructive hover:bg-destructive/10"
+                              aria-label={`Delete statement ${stmt.fileName}`}
+                              onClick={() =>
+                                setDeleteTarget({
+                                  kind: 'statement',
+                                  id: stmt.id,
+                                  label: stmt.fileName,
+                                })
+                              }
+                            >
+                              <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete statement
+                            </Button>
                           </div>
                         </TableCell>
                       </TableRow>
@@ -1930,6 +2027,22 @@ export default function BankingPage() {
           )}
         </CardContent>
       </Card>
+      <ConfirmModal
+        open={deleteTarget !== null}
+        title={
+          deleteTarget?.kind === 'account' ? 'Delete this bank account?' : 'Delete this statement?'
+        }
+        description={
+          deleteTarget?.kind === 'account'
+            ? `"${deleteTarget.label}" will be deleted only if it is empty. If it still has statements, nothing will be deleted.`
+            : `"${deleteTarget?.label ?? ''}" and its unapproved rows will be deleted. If some rows are already approved and in your books, nothing will be deleted.`
+        }
+        confirmLabel={deleteTarget?.kind === 'account' ? 'Delete account' : 'Delete statement'}
+        danger
+        busy={isDeleting}
+        onConfirm={handleDeleteConfirmed}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

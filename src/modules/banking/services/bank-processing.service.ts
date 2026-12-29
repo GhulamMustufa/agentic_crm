@@ -257,6 +257,66 @@ export class BankProcessingService {
     return this.bankingRepo.findBankAccountById(tenantId, id);
   }
 
+  /** Delete an uploaded statement + its unapproved rows. Approved rows block it. */
+  async deleteStatement(
+    tenantId: string,
+    userId: string,
+    statementId: string,
+  ): Promise<{ deleted: boolean; transactionCount: number; fileName: string }> {
+    const statement = await this.bankingRepo.findBankStatementById(tenantId, statementId);
+    if (!statement) {
+      throw new NotFoundError('Statement', statementId);
+    }
+    const result = await this.bankingRepo.deleteBankStatementCascade(tenantId, statementId);
+    if (!result.deleted) {
+      throw new ConflictError(
+        'This statement cannot be deleted because some rows are already approved and in your books. Undo those rows first, then delete.',
+      );
+    }
+    await this.auditService.recordEvent({
+      tenantId,
+      action: 'STATEMENT_DELETED',
+      entityType: 'BANK_STATEMENT',
+      entityId: statementId,
+      actorType: 'USER',
+      actorId: userId,
+      oldState: { fileName: statement.fileName, transactionCount: result.transactionCount },
+    });
+    return {
+      deleted: true,
+      transactionCount: result.transactionCount,
+      fileName: statement.fileName,
+    };
+  }
+
+  /** Delete a bank account only when empty (no statements, no rows). */
+  async deleteBankAccount(
+    tenantId: string,
+    userId: string,
+    accountId: string,
+  ): Promise<{ deleted: boolean; accountName: string }> {
+    const account = await this.bankingRepo.findBankAccountById(tenantId, accountId);
+    if (!account) {
+      throw new NotFoundError('Bank Account', accountId);
+    }
+    const result = await this.bankingRepo.deleteEmptyBankAccount(tenantId, accountId);
+    if (!result.deleted) {
+      throw new ConflictError(
+        'This bank account still has statements. Delete those statements first, then delete the account.',
+      );
+    }
+    await this.auditService.recordEvent({
+      tenantId,
+      action: 'BANK_ACCOUNT_DELETED',
+      entityType: 'BANK_ACCOUNT',
+      entityId: accountId,
+      actorType: 'USER',
+      actorId: userId,
+      oldState: { accountName: account.accountName },
+    });
+    return { deleted: true, accountName: account.accountName };
+  }
+
   // --- Bank Statement Ingestion & Pipeline Orchestration ---
   async processStatementUpload(
     tenantId: string,

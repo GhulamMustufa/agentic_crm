@@ -144,6 +144,76 @@ export class InMemoryBankingRepository implements IBankingRepository {
     return this.statements.delete(id);
   }
 
+  async deleteBankStatementCascade(
+    tenantId: string,
+    id: string,
+  ): Promise<{ deleted: boolean; transactionCount: number; approvedCount: number }> {
+    const stmt = this.statements.get(id);
+    if (!stmt || stmt.tenantId !== tenantId) {
+      return { deleted: false, transactionCount: 0, approvedCount: 0 };
+    }
+    const txs = [...this.transactions.values()].filter(
+      (row) => row.tenantId === tenantId && row.bankStatementId === id,
+    );
+    const txIds = new Set(txs.map((row) => row.id));
+    const approvedCount =
+      [...this.proposals.values()].filter(
+        (row) =>
+          row.tenantId === tenantId &&
+          txIds.has(row.bankTransactionId) &&
+          (row.status === 'APPROVED' || row.postedJournalEntryId),
+      ).length +
+      [...this.reconciliations.values()].filter(
+        (row) => row.tenantId === tenantId && txIds.has(row.bankTransactionId),
+      ).length +
+      txs.filter((row) => row.status === 'RECONCILED' || row.status === 'MATCHED').length;
+    if (approvedCount > 0) {
+      return { deleted: false, transactionCount: txs.length, approvedCount };
+    }
+    const proposalIds = new Set(
+      [...this.proposals.values()]
+        .filter((row) => txIds.has(row.bankTransactionId))
+        .map((row) => row.id),
+    );
+    for (const [key, row] of this.exceptions) {
+      if (
+        row.tenantId === tenantId &&
+        (row.entityId === id || txIds.has(row.entityId) || proposalIds.has(row.entityId))
+      ) {
+        this.exceptions.delete(key);
+      }
+    }
+    for (const pid of proposalIds) {
+      this.proposals.delete(pid);
+    }
+    for (const txId of txIds) {
+      this.transactions.delete(txId);
+    }
+    this.statements.delete(id);
+    return { deleted: true, transactionCount: txs.length, approvedCount: 0 };
+  }
+
+  async deleteEmptyBankAccount(
+    tenantId: string,
+    id: string,
+  ): Promise<{ deleted: boolean; statementCount: number; transactionCount: number }> {
+    const acc = this.accounts.get(id);
+    if (!acc || acc.tenantId !== tenantId) {
+      return { deleted: false, statementCount: 0, transactionCount: 0 };
+    }
+    const statementCount = [...this.statements.values()].filter(
+      (row) => row.tenantId === tenantId && row.bankAccountId === id,
+    ).length;
+    const transactionCount = [...this.transactions.values()].filter(
+      (row) => row.tenantId === tenantId && row.bankAccountId === id,
+    ).length;
+    if (statementCount > 0 || transactionCount > 0) {
+      return { deleted: false, statementCount, transactionCount };
+    }
+    this.accounts.delete(id);
+    return { deleted: true, statementCount: 0, transactionCount: 0 };
+  }
+
   async findBankStatementById(tenantId: string, id: string): Promise<BankStatementEntity | null> {
     const stmt = this.statements.get(id);
     if (!stmt || stmt.tenantId !== tenantId) {

@@ -329,6 +329,77 @@ export class PrismaBankingRepository implements IBankingRepository {
     return deleted.count === 1;
   }
 
+  async deleteBankStatementCascade(
+    tenantId: string,
+    id: string,
+  ): Promise<{ deleted: boolean; transactionCount: number; approvedCount: number }> {
+    return this.prisma.$transaction(async (tx) => {
+      const statement = await tx.bankStatement.findFirst({ where: { id, tenantId } });
+      if (!statement) {
+        return { deleted: false, transactionCount: 0, approvedCount: 0 };
+      }
+      const transactions = await tx.bankTransaction.findMany({
+        where: { tenantId, bankStatementId: id },
+        select: { id: true, status: true },
+      });
+      const txIds = transactions.map((row) => row.id);
+      const [approvedProposals, reconciled] = await Promise.all([
+        tx.proposal.count({
+          where: {
+            tenantId,
+            bankTransactionId: { in: txIds },
+            OR: [{ status: 'APPROVED' }, { postedJournalEntryId: { not: null } }],
+          },
+        }),
+        tx.reconciledTransaction.count({
+          where: { tenantId, bankTransactionId: { in: txIds } },
+        }),
+      ]);
+      const approvedCount =
+        approvedProposals +
+        reconciled +
+        transactions.filter((row) => row.status === 'RECONCILED' || row.status === 'MATCHED')
+          .length;
+      if (approvedCount > 0) {
+        return { deleted: false, transactionCount: transactions.length, approvedCount };
+      }
+      const proposals = await tx.proposal.findMany({
+        where: { tenantId, bankTransactionId: { in: txIds } },
+        select: { id: true },
+      });
+      await tx.bankingExceptionItem.deleteMany({
+        where: {
+          tenantId,
+          entityId: { in: [id, ...txIds, ...proposals.map((row) => row.id)] },
+        },
+      });
+      // Proposals + transactions cascade from the statement delete.
+      await tx.bankStatement.delete({ where: { id } });
+      return { deleted: true, transactionCount: transactions.length, approvedCount: 0 };
+    });
+  }
+
+  async deleteEmptyBankAccount(
+    tenantId: string,
+    id: string,
+  ): Promise<{ deleted: boolean; statementCount: number; transactionCount: number }> {
+    return this.prisma.$transaction(async (tx) => {
+      const account = await tx.bankAccount.findFirst({ where: { id, tenantId } });
+      if (!account) {
+        return { deleted: false, statementCount: 0, transactionCount: 0 };
+      }
+      const [statementCount, transactionCount] = await Promise.all([
+        tx.bankStatement.count({ where: { tenantId, bankAccountId: id } }),
+        tx.bankTransaction.count({ where: { tenantId, bankAccountId: id } }),
+      ]);
+      if (statementCount > 0 || transactionCount > 0) {
+        return { deleted: false, statementCount, transactionCount };
+      }
+      await tx.bankAccount.delete({ where: { id } });
+      return { deleted: true, statementCount: 0, transactionCount: 0 };
+    });
+  }
+
   async findBankStatementById(tenantId: string, id: string): Promise<BankStatementEntity | null> {
     const item = await this.prisma.bankStatement.findUnique({
       where: { id },

@@ -228,6 +228,8 @@ All error responses return a standardized, machine-readable envelope:
   - **Auth:** Bearer JWT (Requires `OWNER` or `ADMIN` role in target tenant)
   - **Behavior:** Retrieves all active `PENDING` invitations for tenant `:id`.
 - `DELETE /api/v1/organizations/:id/invitations/:inviteId`
+- `DELETE /api/v1/banking/statements/:id` — delete own statement + unapproved rows; refused (409) when any row is approved/posted/reconciled.
+- `DELETE /api/v1/banking/accounts/:id` — delete own bank account only when empty; refused (409) when statements/rows remain.
   - **Auth:** Bearer JWT (Requires `OWNER` or `ADMIN` role in target tenant)
   - **Behavior:** Marks the invitation as `REVOKED` and invalidates onboarding tokens.
 - `GET /api/v1/auth/invite?token=<token>`

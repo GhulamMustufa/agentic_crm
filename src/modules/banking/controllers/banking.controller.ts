@@ -3,6 +3,7 @@ import {
   Controller,
   Post,
   Get,
+  Delete,
   Param,
   Body,
   Query,
@@ -106,6 +107,9 @@ export function plainStatementError(message: string): string {
   if (lower.includes('object not found') || lower.includes('upload the statement')) {
     return 'The file did not finish uploading. Please try uploading it again.';
   }
+  if (lower.includes('no good rows') || lower.includes('bad rows')) {
+    return message.length > 900 ? `${message.slice(0, 900)}…` : message;
+  }
   const cleaned = message
     .replace(/\b[0-9a-f]{32,}\b/gi, '')
     .replace(/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/gi, '')
@@ -150,6 +154,14 @@ export class BankingController {
     const tenantId = this.requireTenant(user);
     const accounts = await this.bankProcessingService.listBankAccounts(tenantId);
     return { data: serializeBigInt(accounts) };
+  }
+
+  @Delete('accounts/:id')
+  @HttpCode(HttpStatus.OK)
+  async deleteBankAccount(@CurrentUser() user: TenantSessionContext, @Param('id') id: string) {
+    const tenantId = this.requireTenant(user);
+    const result = await this.bankProcessingService.deleteBankAccount(tenantId, user.userId, id);
+    return { data: result };
   }
 
   // --- Bank Statements ---
@@ -348,6 +360,14 @@ export class BankingController {
   }
 
   // --- Transactions ---
+  @Delete('statements/:id')
+  @HttpCode(HttpStatus.OK)
+  async deleteStatement(@CurrentUser() user: TenantSessionContext, @Param('id') id: string) {
+    const tenantId = this.requireTenant(user);
+    const result = await this.bankProcessingService.deleteStatement(tenantId, user.userId, id);
+    return { data: result };
+  }
+
   @Get('transactions')
   @HttpCode(HttpStatus.OK)
   async listTransactions(

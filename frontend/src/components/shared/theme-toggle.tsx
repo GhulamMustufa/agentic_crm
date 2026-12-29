@@ -15,7 +15,7 @@ export function ThemeToggle() {
 
   if (!mounted) {
     return (
-      <Button variant="ghost" size="icon" aria-label="Toggle theme">
+      <Button variant="ghost" size="icon" className="min-h-11 min-w-11" aria-label="Toggle theme">
         <Sun className="h-4 w-4 text-muted-foreground" />
       </Button>
     );
@@ -27,7 +27,7 @@ export function ThemeToggle() {
     <Button
       variant="ghost"
       size="icon"
-      className="cursor-pointer text-muted-foreground hover:text-foreground"
+      className="min-h-11 min-w-11 cursor-pointer text-muted-foreground hover:text-foreground"
       onClick={() => setTheme(isDark ? 'light' : 'dark')}
       title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
       aria-label="Toggle theme"
