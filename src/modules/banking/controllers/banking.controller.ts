@@ -378,6 +378,7 @@ export class BankingController {
     @Query('pageSize') pageSizeStr?: string,
     @Query('limit') limitStr?: string,
     @Query('offset') offsetStr?: string,
+    @Query('search') search?: string,
   ) {
     const tenantId = this.requireTenant(user);
     const page = pageStr ? Math.max(1, parseInt(pageStr, 10)) : 1;
@@ -395,10 +396,12 @@ export class BankingController {
         status,
         limit,
         offset,
+        search,
       }),
       this.bankProcessingService.countTransactions(tenantId, {
         bankAccountId,
         status,
+        search,
       }),
     ]);
 
@@ -413,6 +416,21 @@ export class BankingController {
         },
       },
     };
+  }
+
+  @Post('transactions/:id/undo-approval')
+  @HttpCode(HttpStatus.OK)
+  async undoTransactionApproval(
+    @CurrentUser() user: TenantSessionContext,
+    @Param('id') id: string,
+  ) {
+    const tenantId = this.requireTenant(user);
+    const result = await this.bankProcessingService.undoTransactionApproval(
+      tenantId,
+      user.userId,
+      id,
+    );
+    return { data: serializeBigInt(result) };
   }
 
   // --- Proposals ---
@@ -480,6 +498,7 @@ export class BankingController {
     @Query('pageSize') pageSizeStr?: string,
     @Query('limit') limitStr?: string,
     @Query('offset') offsetStr?: string,
+    @Query('search') search?: string,
   ) {
     const tenantId = this.requireTenant(user);
     const page = pageStr ? Math.max(1, parseInt(pageStr, 10)) : 1;
@@ -497,10 +516,12 @@ export class BankingController {
         severity,
         limit,
         offset,
+        search,
       }),
       this.bankProcessingService.countExceptions(tenantId, {
         status,
         severity,
+        search,
       }),
     ]);
 

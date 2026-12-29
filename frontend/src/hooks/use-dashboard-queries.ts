@@ -116,6 +116,8 @@ export interface InvoiceRecord {
   issueDate: string;
   dueDate: string;
   totalAmount: number;
+  amountDue: number;
+  counterpartyId?: string;
   currency: string;
   status: 'DRAFT' | 'POSTED' | 'PAID' | 'OVERDUE' | 'VOID';
 }
@@ -225,6 +227,7 @@ export interface BankTransactionsQueryOptions {
   pageSize?: number;
   status?: string;
   fallbackCurrency?: string;
+  search?: string;
 }
 
 /**
@@ -247,7 +250,7 @@ export function useBankTransactionsQuery(
   const status = options.status && options.status !== 'ALL' ? options.status : undefined;
 
   return useQuery<BankTransactionsQueryResult>({
-    queryKey: queryKeys.transactions(tenantId, page, pageSize, status),
+    queryKey: [...queryKeys.transactions(tenantId, page, pageSize, status), options.search || ''],
     queryFn: async () => {
       const params: Record<string, string | number> = {
         page,
@@ -255,6 +258,9 @@ export function useBankTransactionsQuery(
       };
       if (status) {
         params.status = status;
+      }
+      if (options.search?.trim()) {
+        params.search = options.search.trim();
       }
 
       const res = await apiClient.get<RawBankTransactionEnvelope>('/banking/transactions', {
@@ -390,12 +396,15 @@ export function useInvoicesQuery() {
           issueDate: inv.issueDate,
           dueDate: inv.dueDate,
           totalAmount: Number(inv.totalCents || 0) / 100,
-          currency: inv.currency || 'USD',
+          amountDue: Number(inv.amountDueCents ?? inv.totalCents ?? 0) / 100,
+          counterpartyId: inv.counterpartyId,
+          currency: inv.currency || getActiveTenantCurrency(),
           status: mappedStatus,
         };
       });
     },
-    staleTime: 5 * 60 * 1000,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 }
 
@@ -411,7 +420,8 @@ export function useCounterpartiesQuery() {
       const res = await apiClient.get<{ data: Counterparty[] }>('/counterparties');
       return res.data || [];
     },
-    staleTime: 5 * 60 * 1000,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 }
 
@@ -500,7 +510,7 @@ export function useDashboardOverviewQuery() {
         primaryCurrency,
       };
     },
-    staleTime: 15 * 1000,
+    staleTime: 0,
     refetchOnMount: 'always',
   });
 }

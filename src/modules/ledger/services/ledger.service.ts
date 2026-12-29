@@ -120,6 +120,12 @@ export class LedgerService {
         subClassification: 'OPERATING_EXPENSE',
       },
       {
+        accountCode: '6030',
+        name: 'Bank Fees & Charges',
+        classification: 'EXPENSE' as const,
+        subClassification: 'OPERATING_EXPENSE',
+      },
+      {
         accountCode: '6020',
         name: 'Payroll Expense',
         classification: 'EXPENSE' as const,

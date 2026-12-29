@@ -118,6 +118,7 @@ export interface PendingExceptionsOptions {
   pageSize?: number;
   status?: string;
   fallbackCurrency?: string;
+  search?: string;
 }
 
 export async function getPendingExceptions(
@@ -139,6 +140,9 @@ export async function getPendingExceptions(
     };
     if (status !== 'ALL') {
       params.status = status;
+    }
+    if (options.search?.trim()) {
+      params.search = options.search.trim();
     }
 
     const res = await apiClient.get<{

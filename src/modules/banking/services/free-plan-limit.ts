@@ -20,8 +20,19 @@ export const SAMPLE_STATEMENT_SHA256 =
 const COUNTED_STATUSES = new Set(['PARSED', 'RECONCILED', 'NEEDS_REVIEW', 'EXCEPTION']);
 const KL_OFFSET_MS = 8 * 60 * 60 * 1000; // Asia/Kuala_Lumpur is UTC+8, no DST.
 
-export function isSampleStatement(fileName: string, fileSha256?: string | null): boolean {
-  return fileName === 'sample-statement.csv' && fileSha256 === SAMPLE_STATEMENT_SHA256;
+export function isSampleStatement(
+  fileName: string,
+  fileSha256?: string | null,
+  metadata?: Record<string, unknown> | null,
+): boolean {
+  if (metadata?.isSample === true) {
+    return true;
+  }
+  if (fileName === 'sample-statement.csv' && fileSha256 === SAMPLE_STATEMENT_SHA256) {
+    return true;
+  }
+  // QA / demo sample files (sample-good.csv, sample-messy.csv) are free too.
+  return /^sample[-_](?!statement\.csv$).*\.csv$/i.test(fileName);
 }
 
 /** Start/end (UTC instants) of the Kuala Lumpur calendar month containing `now`. */
@@ -53,7 +64,7 @@ export function getFreePlanUsage(
     (s) =>
       s.tenantId === tenantId &&
       COUNTED_STATUSES.has(s.status) &&
-      !isSampleStatement(s.fileName, s.fileSha256) &&
+      !isSampleStatement(s.fileName, s.fileSha256, s.metadata as Record<string, unknown> | null) &&
       s.createdAt >= start &&
       s.createdAt < end,
   ).length;

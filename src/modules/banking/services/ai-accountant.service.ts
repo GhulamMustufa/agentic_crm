@@ -74,8 +74,10 @@ export class AiAccountantService {
     const arAcc = knowledge.accounts.find((a) => a.accountCode === '1200')?.id || operatingCashAcc;
     const apAcc = knowledge.accounts.find((a) => a.accountCode === '2010')?.id || operatingCashAcc;
     const generalExpenseAcc =
-      knowledge.accounts.find((a) => a.accountCode === '5010' || a.classification === 'EXPENSE')
-        ?.id || apAcc;
+      knowledge.accounts.find((a) => a.accountCode === '6010')?.id ||
+      knowledge.accounts.find((a) => a.classification === 'EXPENSE' && a.accountCode !== '5010')
+        ?.id ||
+      apAcc;
     const generalRevenueAcc =
       knowledge.accounts.find((a) => a.accountCode === '4010' || a.classification === 'REVENUE')
         ?.id || arAcc;
@@ -84,6 +86,31 @@ export class AiAccountantService {
       generalExpenseAcc;
     const suspenseAcc =
       knowledge.accounts.find((a) => a.accountCode === '3999')?.id || generalExpenseAcc;
+
+    // --- RULE A0: Bank fees/charges (deterministic, never cash/COGS) ---
+    if (
+      !isCredit &&
+      /(BANK FEE|BANK CHARGE|SERVICE CHARGE|ACCOUNT FEE|MAINTENANCE FEE|CAJ BANK|YURAN BANK)/.test(
+        descUpper,
+      )
+    ) {
+      return {
+        proposalType: 'EXPENSE_CLASSIFICATION',
+        confidenceScore: 0.98,
+        evidence: [
+          {
+            source: 'BANK_FEE_KEYWORD',
+            matchedValue: transaction.rawDescription,
+            reason: 'Bank fee/charge wording on money-out row',
+          },
+        ],
+        rationale: 'Bank fee expense. Money out of bank, into Bank Fees & Charges.',
+        suggestedDebitAccountId: feeAcc,
+        suggestedCreditAccountId: operatingCashAcc,
+        isAmbiguous: false,
+        autoPostEligible: true,
+      };
+    }
 
     // --- RULE A: Internal Bank Transfer Detection ---
     const isTransferPattern =
@@ -192,9 +219,14 @@ export class AiAccountantService {
     for (const inv of knowledge.openInvoices) {
       const invNorm = normalizeAlphanumeric(inv.invoiceNumber);
       const descNorm = normalizeAlphanumeric(descUpper);
+      const invNumeric = inv.invoiceNumber.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+      const descInvoiceNumeric = descUpper
+        .match(/INV(?:OICE)?[-#\s]*(\d+)/)?.[1]
+        ?.replace(/^0+(?=\d)/, '');
       const invNumInDesc =
         descUpper.includes(inv.invoiceNumber.toUpperCase()) ||
-        (invNorm.length >= 4 && descNorm.includes(invNorm));
+        (invNorm.length >= 4 && descNorm.includes(invNorm)) ||
+        (!!invNumeric && !!descInvoiceNumeric && invNumeric === descInvoiceNumeric);
       const exactAmountMatch = inv.amountDueCents === absAmount;
 
       if (invNumInDesc && exactAmountMatch) {

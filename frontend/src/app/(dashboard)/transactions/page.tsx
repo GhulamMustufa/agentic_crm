@@ -36,6 +36,8 @@ import {
 import { formatCurrency, formatIsoDate } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import { useBankTransactionsQuery, type TransactionItem } from '@/hooks/use-dashboard-queries';
+import { apiClient } from '@/lib/api-client';
+import { toast } from 'sonner';
 
 export default function TransactionsPage() {
   const tenantCurrency = useTenantCurrency();
@@ -46,6 +48,21 @@ export default function TransactionsPage() {
   const [sortOrder, setSortOrder] = React.useState<'STATEMENT_ASC' | 'DESC'>('STATEMENT_ASC');
   const [currentPage, setCurrentPage] = React.useState(1);
   const pageSize = 50;
+  const [undoingId, setUndoingId] = React.useState<string | null>(null);
+  const handleUndoApproval = async (tx: TransactionItem) => {
+    if (!window.confirm(`Undo approval for "${tx.cleanPayee}"? It goes back to review.`)) return;
+    setUndoingId(tx.id);
+    try {
+      await apiClient.post(`/banking/transactions/${tx.id}/undo-approval`, {});
+      toast.success('Undone. Row is back in review.');
+      await refetch();
+    } catch (e) {
+      const err = e as { data?: { message?: string }; message?: string };
+      toast.error(err.data?.message || err.message || 'Could not undo');
+    } finally {
+      setUndoingId(null);
+    }
+  };
 
   const {
     data: transactionData,
@@ -58,6 +75,7 @@ export default function TransactionsPage() {
     pageSize,
     status: statusFilter,
     fallbackCurrency: tenantCurrency,
+    search: searchTerm,
   });
 
   const transactions = React.useMemo(() => transactionData?.items || [], [transactionData?.items]);
@@ -631,7 +649,22 @@ export default function TransactionsPage() {
                           <span className="text-muted-foreground">—</span>
                         )}
                       </TableCell>
-                      <TableCell>{getStatusBadge(tx.status)}</TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          {getStatusBadge(tx.status)}
+                          {tx.status === 'RECONCILED' && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="min-h-11 text-xs"
+                              disabled={undoingId === tx.id}
+                              onClick={() => handleUndoApproval(tx)}
+                            >
+                              Undo approval
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -677,7 +710,20 @@ export default function TransactionsPage() {
                         Category {tx.accountCode}
                       </span>
                     </div>
-                    <div>{getStatusBadge(tx.status)}</div>
+                    <div className="flex items-center gap-2">
+                      {getStatusBadge(tx.status)}
+                      {tx.status === 'RECONCILED' && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="min-h-11 text-xs"
+                          disabled={undoingId === tx.id}
+                          onClick={() => handleUndoApproval(tx)}
+                        >
+                          Undo approval
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 </div>
               ))}

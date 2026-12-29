@@ -499,6 +499,22 @@ export class PrismaBankingRepository implements IBankingRepository {
     return this.toBankStatementEntity(updated);
   }
 
+  async updateBankStatementMetadata(
+    tenantId: string,
+    id: string,
+    metadata: Record<string, unknown>,
+  ): Promise<BankStatementEntity> {
+    const existing = await this.findBankStatementById(tenantId, id);
+    if (!existing) {
+      throw new NotFoundError('Bank Statement', id);
+    }
+    const updated = await this.prisma.bankStatement.update({
+      where: { id },
+      data: { metadata: metadata as never, version: { increment: 1 } },
+    });
+    return this.toBankStatementEntity(updated);
+  }
+
   async incrementStatementRetryCount(tenantId: string, id: string): Promise<BankStatementEntity> {
     const existing = await this.findBankStatementById(tenantId, id);
     if (!existing) {
@@ -651,13 +667,22 @@ export class PrismaBankingRepository implements IBankingRepository {
 
   async countTransactions(
     tenantId: string,
-    options?: { bankAccountId?: string; status?: BankTransactionStatus },
+    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
   ): Promise<number> {
     return this.prisma.bankTransaction.count({
       where: {
         tenantId,
         ...(options?.bankAccountId ? { bankAccountId: options.bankAccountId } : {}),
         ...(options?.status ? { status: options.status } : {}),
+        ...(options?.search
+          ? {
+              OR: [
+                { rawDescription: { contains: options.search, mode: 'insensitive' as const } },
+                { normalizedPayee: { contains: options.search, mode: 'insensitive' as const } },
+                { referenceNumber: { contains: options.search, mode: 'insensitive' as const } },
+              ],
+            }
+          : {}),
       },
     });
   }
@@ -671,6 +696,7 @@ export class PrismaBankingRepository implements IBankingRepository {
       offset?: number;
       page?: number;
       pageSize?: number;
+      search?: string;
     },
   ): Promise<BankTransactionEntity[]> {
     const limit = options?.limit ?? (options?.pageSize ? Number(options.pageSize) : undefined);
@@ -682,6 +708,15 @@ export class PrismaBankingRepository implements IBankingRepository {
         tenantId,
         ...(options?.bankAccountId ? { bankAccountId: options.bankAccountId } : {}),
         ...(options?.status ? { status: options.status } : {}),
+        ...(options?.search
+          ? {
+              OR: [
+                { rawDescription: { contains: options.search, mode: 'insensitive' as const } },
+                { normalizedPayee: { contains: options.search, mode: 'insensitive' as const } },
+                { referenceNumber: { contains: options.search, mode: 'insensitive' as const } },
+              ],
+            }
+          : {}),
       },
       ...(limit !== undefined ? { take: limit } : {}),
       ...(offset !== undefined ? { skip: offset } : {}),
@@ -1022,13 +1057,16 @@ export class PrismaBankingRepository implements IBankingRepository {
 
   async countExceptionItems(
     tenantId: string,
-    options?: { status?: ExceptionStatus; severity?: ExceptionSeverity },
+    options?: { status?: ExceptionStatus; severity?: ExceptionSeverity; search?: string },
   ): Promise<number> {
     return this.prisma.bankingExceptionItem.count({
       where: {
         tenantId,
         ...(options?.status ? { status: options.status } : {}),
         ...(options?.severity ? { severity: options.severity } : {}),
+        ...(options?.search
+          ? { reason: { contains: options.search, mode: 'insensitive' as const } }
+          : {}),
       },
     });
   }
@@ -1042,17 +1080,40 @@ export class PrismaBankingRepository implements IBankingRepository {
       offset?: number;
       page?: number;
       pageSize?: number;
+      search?: string;
     },
   ): Promise<ExceptionItemEntity[]> {
     const limit = options?.limit ?? (options?.pageSize ? Number(options.pageSize) : undefined);
     const page = options?.page ? Number(options.page) : 1;
     const offset = options?.offset ?? (options?.page && limit ? (page - 1) * limit : undefined);
 
+    let searchEntityIds: string[] = [];
+    if (options?.search) {
+      const props = await this.prisma.proposal.findMany({
+        where: {
+          tenantId,
+          bankTransaction: {
+            rawDescription: { contains: options.search, mode: 'insensitive' },
+          },
+        },
+        select: { id: true },
+        take: 500,
+      });
+      searchEntityIds = props.map((x) => x.id);
+    }
     const items = await this.prisma.bankingExceptionItem.findMany({
       where: {
         tenantId,
         ...(options?.status ? { status: options.status } : {}),
         ...(options?.severity ? { severity: options.severity } : {}),
+        ...(options?.search
+          ? {
+              OR: [
+                { reason: { contains: options.search, mode: 'insensitive' as const } },
+                ...(searchEntityIds.length ? [{ entityId: { in: searchEntityIds } }] : []),
+              ],
+            }
+          : {}),
       },
       ...(limit !== undefined ? { take: limit } : {}),
       ...(offset !== undefined ? { skip: offset } : {}),

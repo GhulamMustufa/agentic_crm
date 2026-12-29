@@ -154,7 +154,7 @@ export default function InvoicesPage() {
     invoiceNumber: '',
     counterpartyName: '',
     totalAmount: 0,
-    currency: 'USD',
+    currency: 'MYR',
     dueDate: '',
     recipientEmail: '',
     paymentInstructions: '',
@@ -597,43 +597,105 @@ export default function InvoicesPage() {
 
   const primaryCurrency = invoices[0]?.currency || tenantCurrency || 'MYR';
 
-  // Open Create Modal - Instantly opens popup (0ms) without blocking network roundtrips
-  const handleOpenCreateInvoice = React.useCallback(() => {
-    setIsCreatingInvoice(true);
-    setShowMoreFields(false);
-    setEditingInvoiceId(null);
-    setFormType('INVOICE');
-    setLineMode('simple');
-    setCounterpartyMode('new');
-    setSelectedCounterpartyId('');
-    setNewCounterpartyName('');
-    setIsCounterpartyDropdownOpen(false);
-    setInvoiceNumber(getNextInvoiceNumber('INVOICE', invoices));
-    setIssueDate(getTodayDate());
-    setDueDate(addDaysToDate(getTodayDate(), 30));
-    setFormCurrency(tenantCurrency || primaryCurrency || 'MYR');
-    setTaxAmount(0);
-    setPostImmediately(true);
+  const [payingInvoiceId, setPayingInvoiceId] = React.useState<string | null>(null);
+  const handleMarkPaid = async (inv: (typeof invoices)[number]) => {
+    const cash = ledgerAccounts.find((a) => a.accountCode === '1010');
+    const cpId =
+      inv.counterpartyId ||
+      counterparties.find(
+        (c) => c.legalName.trim().toLowerCase() === inv.counterpartyName.trim().toLowerCase(),
+      )?.id;
+    if (!cash || !cpId) {
+      toast.error('Cannot mark paid yet: customer or cash account not found.');
+      return;
+    }
+    const due = inv.amountDue > 0 ? inv.amountDue : inv.totalAmount;
+    const warn =
+      tenantCurrency && inv.currency !== tenantCurrency
+        ? ` Warning: this is ${inv.currency}, your books are ${tenantCurrency}. No conversion will be done.`
+        : '';
+    if (
+      !window.confirm(
+        `Mark ${inv.invoiceNumber} paid (${formatCurrency(due, inv.currency)})?${warn}`,
+      )
+    )
+      return;
+    setPayingInvoiceId(inv.id);
+    try {
+      await apiClient.post('/invoices/payments', {
+        counterpartyId: cpId,
+        paymentAccountId: cash.id,
+        paymentType: inv.type === 'ACCOUNTS_RECEIVABLE' ? 'RECEIPT' : 'DISBURSEMENT',
+        paymentDate: getTodayDate(),
+        amountCents: Math.round(due * 100),
+        paymentMethod: 'CASH',
+        referenceNumber: inv.invoiceNumber,
+        allocations: [{ invoiceId: inv.id, allocatedAmountCents: Math.round(due * 100) }],
+      });
+      toast.success('Marked paid and linked to this invoice.');
+      invalidateInvoices();
+      await fetchInvoices();
+    } catch (e) {
+      const err = e as { data?: { message?: string }; message?: string };
+      toast.error(err.data?.message || err.message || 'Could not mark paid');
+    } finally {
+      setPayingInvoiceId(null);
+    }
+  };
 
-    const defaultRevenue = getSuggestedAccountForType('INVOICE', ledgerAccounts);
-    setFormLines([
-      {
-        id: 'line-1',
-        description: '',
-        accountId: defaultRevenue?.id || '',
-        quantity: 1,
-        unitPrice: 0,
-      },
-    ]);
-  }, [
-    invoices,
-    tenantCurrency,
-    primaryCurrency,
-    ledgerAccounts,
-    getNextInvoiceNumber,
-    getSuggestedAccountForType,
-    setShowMoreFields,
-  ]);
+  const handleDeleteCounterparty = async (cp: (typeof counterparties)[number]) => {
+    if (!window.confirm(`Delete ${cp.legalName}? Only works if no invoices/payments use it.`))
+      return;
+    try {
+      await apiClient.delete(`/counterparties/${cp.id}`);
+      toast.success('Deleted.');
+      await refetchCounterparties();
+    } catch (e) {
+      const err = e as { data?: { message?: string }; message?: string };
+      toast.error(err.data?.message || err.message || 'Cannot delete yet');
+    }
+  };
+
+  // Open Create Modal - Instantly opens popup (0ms) without blocking network roundtrips
+  const handleOpenCreateInvoice = React.useCallback(
+    (type: 'INVOICE' | 'BILL' = 'INVOICE') => {
+      setIsCreatingInvoice(true);
+      setShowMoreFields(false);
+      setEditingInvoiceId(null);
+      setFormType(type);
+      setLineMode('simple');
+      setCounterpartyMode('new');
+      setSelectedCounterpartyId('');
+      setNewCounterpartyName('');
+      setIsCounterpartyDropdownOpen(false);
+      setInvoiceNumber(getNextInvoiceNumber(type, invoices));
+      setIssueDate(getTodayDate());
+      setDueDate(addDaysToDate(getTodayDate(), 30));
+      setFormCurrency(tenantCurrency || primaryCurrency || 'MYR');
+      setTaxAmount(0);
+      setPostImmediately(true);
+
+      const defaultRevenue = getSuggestedAccountForType(type, ledgerAccounts);
+      setFormLines([
+        {
+          id: 'line-1',
+          description: '',
+          accountId: defaultRevenue?.id || '',
+          quantity: 1,
+          unitPrice: 0,
+        },
+      ]);
+    },
+    [
+      invoices,
+      tenantCurrency,
+      primaryCurrency,
+      ledgerAccounts,
+      getNextInvoiceNumber,
+      getSuggestedAccountForType,
+      setShowMoreFields,
+    ],
+  );
 
   // Submit Handler: Create or Update Invoice
   const handleCreateInvoice = async (e?: React.FormEvent, shouldPostOverride?: boolean) => {
@@ -966,10 +1028,23 @@ export default function InvoicesPage() {
               Refresh
             </Button>
             {!loading && invoices.length > 0 ? (
-              <Button onClick={handleOpenCreateInvoice} className="min-h-11 font-semibold">
-                <Plus className="w-4 h-4 mr-2" />
-                Create invoice
-              </Button>
+              <>
+                <Button
+                  variant="outline"
+                  onClick={() => handleOpenCreateInvoice('BILL')}
+                  className="min-h-11 font-semibold"
+                >
+                  <Plus className="w-4 h-4 mr-2" />
+                  Create supplier bill
+                </Button>
+                <Button
+                  onClick={() => handleOpenCreateInvoice('INVOICE')}
+                  className="min-h-11 font-semibold"
+                >
+                  <Plus className="w-4 h-4 mr-2" />
+                  Create invoice
+                </Button>
+              </>
             ) : null}
           </>
         }
@@ -1042,7 +1117,7 @@ export default function InvoicesPage() {
                 title="No invoices yet"
                 description="Create your first invoice in under a minute."
                 actionLabel="Create invoice"
-                onAction={handleOpenCreateInvoice}
+                onAction={() => handleOpenCreateInvoice('INVOICE')}
               />
             </div>
           ) : sortedInvoices.length === 0 ? (
@@ -1193,6 +1268,15 @@ export default function InvoicesPage() {
                                   Saved ✓
                                 </span>
                                 <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleMarkPaid(inv)}
+                                  disabled={payingInvoiceId === inv.id}
+                                  className="min-h-11 text-xs cursor-pointer"
+                                >
+                                  Mark paid
+                                </Button>
+                                <Button
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => handleOpenVoidModal(inv.id, inv.invoiceNumber)}
@@ -1282,6 +1366,15 @@ export default function InvoicesPage() {
                                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                                 Saved ✓
                               </span>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleMarkPaid(inv)}
+                                disabled={payingInvoiceId === inv.id}
+                                className="min-h-11 text-xs cursor-pointer"
+                              >
+                                Mark paid
+                              </Button>
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -1537,6 +1630,18 @@ export default function InvoicesPage() {
                                         {isSelected && (
                                           <Check className="w-3.5 h-3.5 text-primary ml-1 shrink-0" />
                                         )}
+                                        <span
+                                          role="button"
+                                          tabIndex={0}
+                                          aria-label={`Delete ${cp.legalName}`}
+                                          className="ml-1 inline-flex min-h-11 items-center px-2 text-xs text-rose-500"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            void handleDeleteCounterparty(cp);
+                                          }}
+                                        >
+                                          Delete
+                                        </span>
                                       </div>
                                     </button>
                                   );
@@ -1712,6 +1817,12 @@ export default function InvoicesPage() {
                       <option value="GBP">GBP (£) - British Pound</option>
                       <option value="SGD">SGD ($) - Singapore Dollar</option>
                     </select>
+                    {tenantCurrency && formCurrency !== tenantCurrency && (
+                      <p className="text-xs text-amber-600 dark:text-amber-400">
+                        Warning: your books are {tenantCurrency}. This {formCurrency} amount will
+                        not be converted.
+                      </p>
+                    )}
                   </div>
                 </div>
 
