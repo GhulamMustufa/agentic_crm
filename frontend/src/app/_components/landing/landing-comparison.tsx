@@ -30,10 +30,10 @@ interface ComparisonRow {
 const COMPARISON_DATA: ComparisonRow[] = [
   {
     feature: 'Payment Processor Fees (Stripe, PayPal)',
-    description: 'When $1,000 invoice pays out as $970.70 after $29.30 gateway fee.',
-    agentic: 'Auto-books $29.30 fee (6030) & marks invoice 100% PAID',
+    description: 'When US$1,000 invoice pays out as US$970.70 after US$29.30 gateway fee.',
+    agentic: 'Auto-books US$29.30 fee  & marks invoice 100% PAID',
     agenticGood: true,
-    quickbooks: 'Leaves unpaid $29.30 phantom balance; requires manual entry',
+    quickbooks: 'Leaves unpaid US$29.30 phantom balance; requires manual entry',
     quickbooksGood: false,
     xero: 'Fails without complex manual bank rules',
     xeroGood: false,
@@ -50,7 +50,7 @@ const COMPARISON_DATA: ComparisonRow[] = [
   },
   {
     feature: 'Multi-Invoice Batch Settlements',
-    description: 'A single $10,000 wire clearing 3 separate milestone invoices ($5k + $3k + $2k).',
+    description: 'A single US$10,000 wire clearing 3 separate milestone invoices (US$5k + US$3k + US$2k).',
     agentic: 'Automated subset-sum solver clears all 3 in 1 click',
     agenticGood: true,
     quickbooks: 'Manual search & tedious multi-checkbox selection',
@@ -135,12 +135,12 @@ const COMPARISON_DATA: ComparisonRow[] = [
 const QUICKBOOKS_TRAPS = [
   {
     icon: Receipt,
-    title: 'The Stripe "$29.30 Fee Trap"',
+    title: 'The Stripe "US$29.30 Fee Trap"',
     subtitle: 'Where QuickBooks leaves phantom invoice balances',
     legacy:
-      'Customer pays a $1,000 invoice via Stripe. Bank receives $970.70. QuickBooks gets confused by the $29.30 difference and leaves the invoice open with an unpaid balance.',
+      'Customer pays a US$1,000 invoice via Stripe. Bank receives US$970.70. QuickBooks gets confused by the US$29.30 difference and leaves the invoice open with an unpaid balance.',
     agentic:
-      'Agentic OS detects the merchant fee, auto-books $29.30 to Account 6030 (Merchant Processing Fees), and marks the $1,000 invoice as 100% PAID automatically.',
+      'Agentic OS detects the merchant fee, auto-books US$29.30 to merchant fees, and marks the US$1,000 invoice as 100% PAID automatically.',
     badge: 'Auto-Fee Accounting',
   },
   {
@@ -148,9 +148,9 @@ const QUICKBOOKS_TRAPS = [
     title: 'The Single-Letter "Typo Trap"',
     subtitle: 'Where QuickBooks strands wire transfers',
     legacy:
-      'You invoice "Staright Corp". The client wires $5,000 from "Starlight Corp". QuickBooks exact match fails. The wire sits stranded in bank feeds for weeks.',
+      'You invoice "Staright Corp". The client wires US$5,000 from "Starlight Corp". QuickBooks exact match fails. The wire sits stranded in bank feeds for weeks.',
     agentic:
-      'Our Levenshtein engine strips corporate suffixes, identifies 89% similarity, verifies the unique $5,000 amount, and auto-settles the payment in seconds.',
+      'Our Levenshtein engine strips corporate suffixes, identifies 89% similarity, verifies the unique US$5,000 amount, and auto-settles the payment in seconds.',
     badge: 'Typo-Tolerant Matching',
   },
   {
@@ -158,7 +158,7 @@ const QUICKBOOKS_TRAPS = [
     title: 'The Mixed Receipt "Costco Trap"',
     subtitle: 'Where QuickBooks forces mental arithmetic',
     legacy:
-      'You spend $650 at Costco on office paper and team snacks. In QuickBooks, you have to create a complex multi-line journal entry and manually do the math.',
+      'You spend US$650 at Costco on office paper and team snacks. In QuickBooks, you have to create a complex multi-line journal entry and manually do the math.',
     agentic:
       'Our interactive Split Modal lets you divide charges across categories with live real-time math balancing. Zero manual journal entry required.',
     badge: '1-Click Split Modal',

@@ -31,7 +31,7 @@ export function LandingPricing() {
       priceAnnual: 0,
       description: 'Try it with real monthly statements. No card needed.',
       features: [
-        `${pub.freeMonthlyLimit} statements / month`,
+        `${pub.freeMonthlyLimit} statements / month (US dollars)`,
         `Up to ${pub.freeMaxPdfPages} pages each`,
         'Upload PDF, CSV or photo statements',
         'Sample statement does not count',
@@ -132,9 +132,9 @@ export function LandingPricing() {
 
                   <div className="flex items-baseline gap-1 mb-6">
                     <span className="text-4xl font-extrabold font-mono text-foreground">
-                      ${price}
+                      US${price}
                     </span>
-                    <span className="text-xs text-muted-foreground font-medium">/ month</span>
+                    <span className="text-xs text-muted-foreground font-medium">/ month (US dollars)</span>
                   </div>
 
                   <div className="space-y-3 pt-6 border-t border-border/60 mb-8">

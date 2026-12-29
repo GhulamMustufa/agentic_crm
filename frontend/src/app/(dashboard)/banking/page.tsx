@@ -57,6 +57,7 @@ import { formatCurrency, formatIsoDate } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import {
   formatProgressDetail,
+  isRetryableUploadError,
   plainUploadError,
   type UploadProgressFields,
 } from '@/lib/upload-progress';
@@ -463,6 +464,7 @@ export default function BankingPage() {
             refetchStatements();
             toast.error(
               `"${item.fileName}": ${plainUploadError(failedReason || 'Statement parsing failed')}`,
+              { id: 'upload-error' },
             );
             completed = true;
             break;
@@ -639,7 +641,7 @@ export default function BankingPage() {
           errorMessage: errorMsg,
         });
         invalidateBanking();
-        toast.error(`"${item.fileName}": ${errorMsg}`);
+        toast.error(`"${item.fileName}": ${errorMsg}`, { id: 'upload-error' });
       } finally {
         inFlightIdsRef.current.delete(item.id);
       }
@@ -798,16 +800,27 @@ export default function BankingPage() {
     });
 
     if (validFiles.length === 0) {
-      toast.error('Please select valid .PDF, .CSV, or image (.PNG, .JPG, .WebP) statement files.');
+      toast.error(
+        'We cannot read this kind of file. Please upload a PDF, CSV, or photo (PNG/JPG) of your bank statement.',
+        { id: 'upload-error' },
+      );
       return;
     }
+    const nonEmpty = validFiles.filter((f) => f.size > 0);
+    if (nonEmpty.length < validFiles.length) {
+      toast.error(
+        'This file is empty, so there is nothing to sort. Please download the statement again from your bank, or upload a CSV instead.',
+        { id: 'upload-error' },
+      );
+      if (nonEmpty.length === 0) return;
+    }
 
-    const uploadable = validFiles.filter((file) => {
+    const uploadable = nonEmpty.filter((file) => {
       const isImage = resolveStatementMimeType(file).startsWith('image/');
       return file.size <= (isImage ? 10 : 25) * 1024 * 1024;
     });
-    if (uploadable.length < validFiles.length) {
-      toast.error('Some files were skipped: limit is 25 MB (10 MB for images).');
+    if (uploadable.length < nonEmpty.length) {
+      toast.error('Some files were skipped: limit is 25 MB (10 MB for photos). A CSV from your bank is much smaller.', { id: 'upload-error' });
     }
     if (uploadable.length === 0) return;
 
@@ -990,7 +1003,7 @@ export default function BankingPage() {
                 <div>
                   <CardTitle className="text-base font-semibold">Your bank accounts</CardTitle>
                   <CardDescription className="text-xs mt-0.5">
-                    Select an account to associate with statement uploads.
+                    Pick which account your uploads belong to. Optional — we can find it from the statement.
                   </CardDescription>
                 </div>
                 <Badge
@@ -1190,7 +1203,7 @@ export default function BankingPage() {
                     </div>
                     <div className="space-y-1">
                       <Label htmlFor="manualLast4" className="text-xs">
-                        Last 4 Digits
+                        Last 4 digits (needed if you save)
                       </Label>
                       <Input
                         id="manualLast4"
@@ -1433,8 +1446,8 @@ export default function BankingPage() {
                             size="icon"
                             className="min-h-11 min-w-11 text-muted-foreground hover:text-foreground rounded-md"
                             onClick={() => handleRemoveQueueItem(item.id)}
-                            title="Remove from list"
-                            aria-label={`Remove ${item.fileName || 'this file'} from list`}
+                            title={isDone || isFail ? 'Remove from list' : 'Cancel upload'}
+                            aria-label={`${isDone || isFail ? 'Remove' : 'Cancel upload of'} ${item.fileName || 'this file'}`}
                           >
                             <X className="w-3.5 h-3.5" />
                           </Button>
@@ -1511,10 +1524,11 @@ export default function BankingPage() {
                           <span className="text-destructive font-medium break-words min-w-0">
                             {item.errorMessage || 'Statement processing failed'}
                           </span>
+                          {isRetryableUploadError(item.errorMessage || '') ? (
                           <Button
                             size="sm"
                             variant="outline"
-                            className="h-7 text-xs px-2.5 font-medium"
+                            className="min-h-11 text-xs px-2.5 font-medium"
                             onClick={() => {
                               if (item.file) {
                                 setBatchQueue((prev) =>
@@ -1537,6 +1551,11 @@ export default function BankingPage() {
                           >
                             Retry
                           </Button>
+                          ) : (
+                            <span className="text-muted-foreground shrink-0">
+                              Fix the file, then upload again.
+                            </span>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1558,8 +1577,8 @@ export default function BankingPage() {
                   Add account name (optional)
                 </CardTitle>
                 <CardDescription className="text-xs mt-0.5">
-                  This only saves a name for sorting statements. It does not connect to your bank or
-                  pull transactions automatically.
+                  Opening this form is optional. If you save, the name, bank and last 4 digits are
+                  needed. This only saves a name for sorting — it does not connect to your bank.
                 </CardDescription>
               </div>
               <Badge
@@ -1575,7 +1594,7 @@ export default function BankingPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="accountName" className="text-xs font-medium">
-                    Account Nickname
+                    Account name (needed if you save)
                   </Label>
                   <Input
                     id="accountName"
@@ -1588,7 +1607,7 @@ export default function BankingPage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="institution" className="text-xs font-medium">
-                    Bank / Institution
+                    Bank name (needed if you save)
                   </Label>
                   <Input
                     id="institution"
@@ -1626,7 +1645,7 @@ export default function BankingPage() {
                     value={newCurrency}
                     onChange={(e) => setNewCurrency(e.target.value)}
                   >
-                    <option value="USD">USD ($ - US Dollar)</option>
+                    <option value="USD">USD (US$ - US Dollar)</option>
                     <option value="MYR">MYR (RM - Malaysian Ringgit)</option>
                     <option value="SGD">SGD (S$ - Singapore Dollar)</option>
                     <option value="EUR">EUR (€ - Euro)</option>
@@ -1638,7 +1657,7 @@ export default function BankingPage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="last4" className="text-xs font-medium">
-                    Last 4 Digits
+                    Last 4 digits (needed if you save)
                   </Label>
                   <Input
                     id="last4"
@@ -1686,7 +1705,7 @@ export default function BankingPage() {
                 Statement Upload & Processing History
               </CardTitle>
               <CardDescription className="text-xs mt-0.5">
-                All uploaded statements, matching checks, and processing records.
+                Every statement you uploaded, and what happened to it.
               </CardDescription>
             </div>
             <div className="flex items-center gap-2">
@@ -1719,7 +1738,7 @@ export default function BankingPage() {
               <FileText className="w-8 h-8 mx-auto text-muted-foreground" aria-hidden="true" />
               <p className="text-sm font-medium text-foreground">No statements uploaded yet</p>
               <p className="text-xs max-w-sm mx-auto">
-                Upload your first bank statement above to see automated extraction and matching
+                Upload your first bank statement above and we will sort the rows for you
                 history.
               </p>
             </div>

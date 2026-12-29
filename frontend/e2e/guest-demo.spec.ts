@@ -11,7 +11,7 @@ test('guest demo works with sample data and no login', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Approve Sample client payment', exact: true }).click();
   await expect(page.getByText('Approved by you')).toBeVisible();
-  await expect(page.getByText('$1,250.00').first()).toBeVisible();
+  await expect(page.getByText('US$1,250.00').first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Reject Sample office rent' }).click();
   await expect(page.getByText('Rejected by you')).toBeVisible();

@@ -69,6 +69,12 @@ export function formatProgressDetail(progress?: UploadProgressFields | null): st
 /** Plain words for users: no hashes, IDs or raw server text. */
 export function plainUploadError(message: string): string {
   const lower = (message || '').toLowerCase();
+  if (lower.includes('empty') || lower.includes('no rows') || lower.includes('no transactions')) {
+    return 'This file is empty, so there is nothing to sort. Please download the statement again from your bank, or upload a CSV instead.';
+  }
+  if (lower.includes('unsupported') || lower.includes('file type') || lower.includes('invalid request') || lower.includes('bad request')) {
+    return 'We cannot read this kind of file. Please upload a PDF, CSV, or photo (PNG/JPG) of your bank statement.';
+  }
   if (lower.includes('duplicate') || lower.includes('already uploaded')) {
     return 'This statement was already uploaded. Check Statement History below.';
   }
@@ -207,4 +213,12 @@ export function chunkIds(ids: string[], size = 200): string[][] {
   const chunks: string[][] = [];
   for (let i = 0; i < ids.length; i += size) chunks.push(ids.slice(i, i + size));
   return chunks;
+}
+
+const NON_RETRYABLE = ['empty','already uploaded','duplicate','damaged','corrupt','password','scanned','too big','too many rows','cannot read this kind','do not add up','free statements'];
+/** Retry only helps for network/server hiccups, never for a bad file. */
+export function isRetryableUploadError(message: string): boolean {
+  const lower = (message || '').toLowerCase();
+  if (NON_RETRYABLE.some((m) => lower.includes(m))) return false;
+  return true;
 }
