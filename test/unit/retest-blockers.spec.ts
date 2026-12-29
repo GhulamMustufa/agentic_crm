@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
+
 import { createTenantSchema } from '../../src/modules/organization/dto/organization.dto';
 const read = (p: string) => readFileSync(p, 'utf8');
 describe('retest blockers + tables', () => {
