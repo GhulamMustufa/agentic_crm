@@ -280,7 +280,7 @@ export class BankProcessingService {
       entityId: statementId,
       actorType: 'USER',
       actorId: userId,
-      oldState: { fileName: statement.fileName, transactionCount: result.transactionCount },
+      previousState: { fileName: statement.fileName, transactionCount: result.transactionCount },
     });
     return {
       deleted: true,
@@ -312,7 +312,7 @@ export class BankProcessingService {
       entityId: accountId,
       actorType: 'USER',
       actorId: userId,
-      oldState: { accountName: account.accountName },
+      previousState: { accountName: account.accountName },
     });
     return { deleted: true, accountName: account.accountName };
   }
