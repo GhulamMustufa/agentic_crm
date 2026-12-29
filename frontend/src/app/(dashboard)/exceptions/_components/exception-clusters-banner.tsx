@@ -348,7 +348,7 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
           <Button
             variant={isExpanded ? 'ghost' : 'outline'}
             size="sm"
-            className={`h-7 sm:h-8 px-2.5 sm:px-3 text-xs font-medium ${
+            className={`min-h-11 sm:min-h-11 px-2.5 sm:px-3 text-xs font-medium ${
               isExpanded
                 ? 'text-muted-foreground hover:text-foreground'
                 : 'border-primary/30 text-primary hover:bg-primary/10'

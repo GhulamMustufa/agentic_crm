@@ -58,6 +58,7 @@ export interface IInvoiceRepository {
     options?: { counterpartyId?: string; type?: InvoiceType; status?: InvoiceStatus },
   ): Promise<InvoiceEntity[]>;
   updateInvoiceStatus(tenantId: string, id: string, status: InvoiceStatus): Promise<InvoiceEntity>;
+  deleteInvoice?(tenantId: string, id: string): Promise<boolean>;
   updateInvoiceAmountDue(
     tenantId: string,
     id: string,

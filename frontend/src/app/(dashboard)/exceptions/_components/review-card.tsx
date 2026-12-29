@@ -116,7 +116,7 @@ export function ReviewCard({
             <Button
               size="sm"
               variant="outline"
-              className="h-7 shrink-0 px-2 text-xs"
+              className="min-h-11 shrink-0 px-2 text-xs"
               onClick={onUndo}
               disabled={undoBusy}
             >
@@ -255,7 +255,8 @@ export function ReviewCard({
             </Button>
           </div>
           <p className="text-center text-xs text-muted-foreground">
-            Approving records this in your books. Made a mistake? Use Undo after recording — it reverses the entry and brings the card back.
+            Approving records this in your books. Made a mistake? Use Undo after recording — it
+            reverses the entry and brings the card back.
           </p>
         </CardContent>
       </Card>

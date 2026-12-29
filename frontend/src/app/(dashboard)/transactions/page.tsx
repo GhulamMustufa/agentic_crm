@@ -291,7 +291,7 @@ export default function TransactionsPage() {
           </CardHeader>
           <CardContent className="p-3.5 sm:p-5 pt-0 sm:pt-0">
             {isLoading ? (
-              <div className="h-7 w-28 bg-muted animate-pulse rounded my-0.5" />
+              <div className="min-h-11 w-28 bg-muted animate-pulse rounded my-0.5" />
             ) : (
               <div className="text-lg sm:text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400 truncate font-mono">
                 +{formatCurrency(totalInflows, primaryCurrency)}
@@ -312,7 +312,7 @@ export default function TransactionsPage() {
           </CardHeader>
           <CardContent className="p-3.5 sm:p-5 pt-0 sm:pt-0">
             {isLoading ? (
-              <div className="h-7 w-28 bg-muted animate-pulse rounded my-0.5" />
+              <div className="min-h-11 w-28 bg-muted animate-pulse rounded my-0.5" />
             ) : (
               <div className="text-lg sm:text-2xl font-bold tabular-nums text-foreground truncate font-mono">
                 -{formatCurrency(totalOutflows, primaryCurrency)}
@@ -333,7 +333,7 @@ export default function TransactionsPage() {
           </CardHeader>
           <CardContent className="p-3.5 sm:p-5 pt-0 sm:pt-0">
             {isLoading ? (
-              <div className="h-7 w-20 bg-muted animate-pulse rounded my-0.5" />
+              <div className="min-h-11 w-20 bg-muted animate-pulse rounded my-0.5" />
             ) : (
               <div className="text-lg sm:text-2xl font-bold text-primary tabular-nums truncate">
                 {reconciliationRate}%
@@ -358,7 +358,7 @@ export default function TransactionsPage() {
           </CardHeader>
           <CardContent className="p-3.5 sm:p-5 pt-0 sm:pt-0">
             {isLoading ? (
-              <div className="h-7 w-28 bg-muted animate-pulse rounded my-0.5" />
+              <div className="min-h-11 w-28 bg-muted animate-pulse rounded my-0.5" />
             ) : (
               <div className="text-lg sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 truncate">
                 Balanced ✓
@@ -621,7 +621,7 @@ export default function TransactionsPage() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                        <div className="text-xs font-semibold text-foreground flex flex-wrap items-center gap-1.5">
                           <Badge
                             variant="outline"
                             className="text-xs font-mono px-2 py-0.5 bg-muted font-medium"
@@ -676,7 +676,7 @@ export default function TransactionsPage() {
               {paginatedList.map((tx) => (
                 <div key={tx.id} className="p-4 space-y-2">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
+                    <div className="min-w-0 break-words whitespace-normal">
                       <div className="font-semibold text-sm text-foreground truncate">
                         {tx.cleanPayee}
                       </div>
@@ -747,7 +747,7 @@ export default function TransactionsPage() {
                   </span>{' '}
                   rows
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <Button
                     variant="outline"
                     size="sm"

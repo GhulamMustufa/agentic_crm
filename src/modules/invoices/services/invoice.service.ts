@@ -303,6 +303,23 @@ export class InvoiceService {
     return updated;
   }
 
+  async deleteInvoice(tenantId: string, userId: string, id: string) {
+    const inv = await this.invoiceRepo.findInvoiceById(tenantId, id);
+    if (!inv) {
+      throw new NotFoundError('Invoice', id);
+    }
+    if (inv.status !== 'VOID' && inv.status !== 'DRAFT') {
+      throw new UnprocessableEntityError(
+        'Only cancelled or draft invoices/bills can be deleted. Cancel it first.',
+      );
+    }
+    const deleted = await this.invoiceRepo.deleteInvoice?.(tenantId, id);
+    if (!deleted) {
+      throw new UnprocessableEntityError('Could not delete this invoice.');
+    }
+    void userId;
+    return { deleted: true };
+  }
   async recordPayment(
     tenantId: string,
     userId: string,
@@ -336,7 +353,11 @@ export class InvoiceService {
         if (!inv) {
           throw new NotFoundError('Invoice', alloc.invoiceId);
         }
-        if (inv.status !== 'POSTED' && inv.status !== 'PARTIALLY_PAID') {
+        if (
+          inv.status !== 'POSTED' &&
+          inv.status !== 'PARTIALLY_PAID' &&
+          inv.status !== 'APPROVED'
+        ) {
           throw new UnprocessableEntityError(
             `Invoice ${inv.invoiceNumber} is in status '${inv.status}' and cannot receive payments.`,
           );

@@ -368,6 +368,17 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
     return this.toInvoiceEntity(updated);
   }
 
+  async deleteInvoice(tenantId: string, id: string): Promise<boolean> {
+    const existing = await this.findInvoiceById(tenantId, id);
+    if (!existing) {
+      return false;
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.invoiceLine.deleteMany({ where: { invoiceId: id } });
+      await tx.invoice.delete({ where: { id } });
+    });
+    return true;
+  }
   async updateInvoiceAmountDue(
     tenantId: string,
     id: string,

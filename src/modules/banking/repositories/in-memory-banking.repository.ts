@@ -699,6 +699,16 @@ export class InMemoryBankingRepository implements IBankingRepository {
     return { ...e };
   }
 
+  async findExceptionByEntity(tenantId: string, entityType: string, entityId: string) {
+    const e = [...this.exceptions.values()].find(
+      (x) =>
+        x.tenantId === tenantId &&
+        x.entityType === entityType &&
+        x.entityId === entityId &&
+        x.status !== 'OPEN',
+    );
+    return e ? { ...e } : null;
+  }
   async countExceptionItems(
     tenantId: string,
     options?: { status?: ExceptionStatus; severity?: ExceptionSeverity; search?: string },

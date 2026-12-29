@@ -923,7 +923,7 @@ export function ExceptionListClient({
             variant={statusFilter === 'ALL' ? 'default' : 'ghost'}
             size="sm"
             onClick={() => setStatusFilter('ALL')}
-            className="h-7 text-xs font-semibold rounded-lg shrink-0"
+            className="min-h-11 text-xs font-semibold rounded-lg shrink-0"
           >
             All Items (
             {serverTotalCount > exceptions.length
@@ -935,7 +935,7 @@ export function ExceptionListClient({
             variant={statusFilter === 'NEW_PAYEE' ? 'default' : 'ghost'}
             size="sm"
             onClick={() => setStatusFilter('NEW_PAYEE')}
-            className="h-7 text-xs font-semibold rounded-lg shrink-0"
+            className="min-h-11 text-xs font-semibold rounded-lg shrink-0"
           >
             👤 New Payees
           </Button>
@@ -943,7 +943,7 @@ export function ExceptionListClient({
             variant={statusFilter === 'NEEDS_CATEGORY' ? 'default' : 'ghost'}
             size="sm"
             onClick={() => setStatusFilter('NEEDS_CATEGORY')}
-            className="h-7 text-xs font-semibold rounded-lg shrink-0"
+            className="min-h-11 text-xs font-semibold rounded-lg shrink-0"
           >
             ⚡ Category Needed
           </Button>
@@ -956,7 +956,7 @@ export function ExceptionListClient({
               variant={viewMode === 'cards' ? 'secondary' : 'ghost'}
               size="sm"
               onClick={() => setViewMode('cards')}
-              className="h-7 text-xs px-2.5 gap-1.5 rounded-md font-medium"
+              className="min-h-11 text-xs px-2.5 gap-1.5 rounded-md font-medium"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               One by one
@@ -965,7 +965,7 @@ export function ExceptionListClient({
               variant={viewMode === 'split' ? 'secondary' : 'ghost'}
               size="sm"
               onClick={() => setViewMode('split')}
-              className="h-7 text-xs px-2.5 gap-1.5 rounded-md font-medium"
+              className="min-h-11 text-xs px-2.5 gap-1.5 rounded-md font-medium"
             >
               <LayoutList className="w-3.5 h-3.5" />
               Split
@@ -974,7 +974,7 @@ export function ExceptionListClient({
               variant={viewMode === 'table' ? 'secondary' : 'ghost'}
               size="sm"
               onClick={() => setViewMode('table')}
-              className="h-7 text-xs px-2.5 gap-1.5 rounded-md font-medium"
+              className="min-h-11 text-xs px-2.5 gap-1.5 rounded-md font-medium"
             >
               <Table2 className="w-3.5 h-3.5" />
               Table View
@@ -1012,14 +1012,14 @@ export function ExceptionListClient({
             <Button
               size="sm"
               variant="outline"
-              className="h-7 text-xs px-2.5 border-primary/30 text-primary hover:bg-primary/20"
+              className="min-h-11 text-xs px-2.5 border-primary/30 text-primary hover:bg-primary/20"
               onClick={selectAllHighConfidence}
             >
               Select High Confidence ({highConfidenceExceptions.length})
             </Button>
             <Button
               size="sm"
-              className="h-7 text-xs px-3 bg-primary text-primary-foreground font-medium shadow-xs"
+              className="min-h-11 text-xs px-3 bg-primary text-primary-foreground font-medium shadow-xs"
               onClick={handleBatchApproveHighConfidence}
               disabled={batchResolveMutation.isPending}
             >
@@ -1234,7 +1234,7 @@ export function ExceptionListClient({
                                 });
                               }}
                               disabled={resolveMutation.isPending}
-                              className="h-7 text-xs px-2 text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 font-medium cursor-pointer"
+                              className="min-h-11 text-xs px-2 text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 font-medium cursor-pointer"
                               title="1-Click Owner Draw (Account 3020)"
                             >
                               <Wallet className="w-3 h-3 mr-1" />
@@ -1247,7 +1247,7 @@ export function ExceptionListClient({
                             onClick={() => {
                               setSplittingItem(exc);
                             }}
-                            className="h-7 text-xs px-2 text-indigo-600 dark:text-indigo-400 border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 font-medium cursor-pointer"
+                            className="min-h-11 text-xs px-2 text-indigo-600 dark:text-indigo-400 border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 font-medium cursor-pointer"
                             title="Split into multiple  allocations"
                           >
                             <Split className="w-3 h-3 mr-1" />
@@ -1260,7 +1260,7 @@ export function ExceptionListClient({
                               setSelectedId(exc.id);
                               setViewMode('split');
                             }}
-                            className="h-7 text-xs px-2.5 cursor-pointer"
+                            className="min-h-11 text-xs px-2.5 cursor-pointer"
                           >
                             Review
                           </Button>
@@ -1273,7 +1273,7 @@ export function ExceptionListClient({
                               });
                             }}
                             disabled={resolveMutation.isPending}
-                            className="h-7 text-xs px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                            className="min-h-11 text-xs px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
                           >
                             <Check className="w-3 h-3 mr-1" />
                             Approve
@@ -1311,7 +1311,7 @@ export function ExceptionListClient({
                   size="sm"
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                   disabled={currentPage === 1}
-                  className="h-7 px-2.5 text-xs"
+                  className="min-h-11 px-2.5 text-xs"
                 >
                   <ChevronLeft className="w-3.5 h-3.5 mr-1" />
                   Previous
@@ -1324,7 +1324,7 @@ export function ExceptionListClient({
                   size="sm"
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                   disabled={currentPage >= totalPages}
-                  className="h-7 px-2.5 text-xs"
+                  className="min-h-11 px-2.5 text-xs"
                 >
                   Next
                   <ChevronRight className="w-3.5 h-3.5 ml-1" />
@@ -1523,7 +1523,7 @@ export function ExceptionListClient({
                     variant="ghost"
                     size="sm"
                     onClick={() => setMobileView('list')}
-                    className="md:hidden self-start -ml-2 text-muted-foreground hover:text-foreground h-7 px-2 mb-2 text-xs"
+                    className="md:hidden self-start -ml-2 text-muted-foreground hover:text-foreground min-h-11 px-2 mb-2 text-xs"
                   >
                     <ArrowLeft className="w-3.5 h-3.5 mr-1" /> Back to review list
                   </Button>

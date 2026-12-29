@@ -119,7 +119,7 @@ export interface InvoiceRecord {
   amountDue: number;
   counterpartyId?: string;
   currency: string;
-  status: 'DRAFT' | 'POSTED' | 'PAID' | 'OVERDUE' | 'VOID';
+  status: 'DRAFT' | 'APPROVED' | 'POSTED' | 'PARTIALLY_PAID' | 'PAID' | 'OVERDUE' | 'VOID';
 }
 
 export interface Counterparty {
