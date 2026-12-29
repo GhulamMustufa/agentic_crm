@@ -168,14 +168,14 @@ export default function LoginPage() {
           </form>
         </CardContent>
         <CardFooter className="flex flex-col gap-4 text-center text-sm">
-          <Link href="/forgot-password" className="text-primary hover:underline underline-offset-4">
+          <Link href="/forgot-password" className="inline-flex min-h-11 items-center text-primary hover:underline underline-offset-4">
             Forgot your password?
           </Link>
           <div className="text-muted-foreground">
             Don&apos;t have an account?{' '}
             <Link
               href="/register"
-              className="text-primary font-medium hover:underline underline-offset-4"
+              className="inline-flex min-h-11 items-center text-primary font-medium hover:underline underline-offset-4"
             >
               Sign up
             </Link>

@@ -28,7 +28,7 @@ export function LandingNav() {
     <header className="sticky top-0 z-50 w-full border-b border-border/60 bg-background/80 backdrop-blur-md transition-all">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
         {/* Brand Logo & Name */}
-        <Link href="/" className="flex min-w-0 items-center gap-2.5 group">
+        <Link href="/" className="flex min-h-11 min-w-0 items-center gap-2.5 group">
           <BrandLogo size={30} className="shadow-xs group-hover:scale-105 transition-transform" />
           <div className="flex items-center gap-2">
             <span className="whitespace-nowrap font-bold text-base sm:text-lg tracking-tight text-foreground">
