@@ -135,6 +135,8 @@ export function parseDemoState(raw: string | null): DemoState {
       const v = parsed[id];
       if (v === 'approved' || v === 'rejected' || v === 'pending') state[id] = v;
     }
-  } catch { /* keep fresh state */ }
+  } catch {
+    /* keep fresh state */
+  }
   return state;
 }
