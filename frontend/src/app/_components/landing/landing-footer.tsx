@@ -6,6 +6,7 @@ import { ArrowRight, Sparkles, ShieldCheck, Heart } from 'lucide-react';
 import { BrandLogo } from '@/components/brand/brand-logo';
 import { Button } from '@/components/ui/button';
 import { authStorage } from '@/lib/auth-storage';
+import { ThemeToggle } from '@/components/shared/theme-toggle';
 
 export function LandingFooter() {
   const [isLoggedIn, setIsLoggedIn] = React.useState(false);
@@ -110,6 +111,11 @@ export function LandingFooter() {
             </Link>
           </div>
 
+          {/* Small phones: nav theme hides to save space, footer carries it.
+              Wider screens use nav one — only one visible at a time. */}
+          <div className="flex items-center gap-3 min-[420px]:hidden">
+            <ThemeToggle />
+          </div>
         </div>
       </div>
     </footer>
