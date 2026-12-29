@@ -153,7 +153,7 @@ export function LandingPricing() {
                 </div>
 
                 <div>
-                  <Link href={`/register?plan=${tier.id}`}>
+                  <Link href={`/register?plan=${tier.id}`} className="block min-h-11">
                     <Button
                       variant={tier.popular ? 'default' : 'outline'}
                       className="w-full h-11 text-xs sm:text-sm font-semibold shadow-xs gap-1.5 cursor-pointer"

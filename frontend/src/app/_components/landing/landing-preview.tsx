@@ -96,16 +96,16 @@ export function LandingPreview() {
         {/* Mockup Window Container */}
         <div className="rounded-2xl border border-border/80 bg-card shadow-2xl overflow-hidden max-w-5xl mx-auto">
           {/* Mockup Window Titlebar */}
-          <div className="h-10 bg-muted/50 border-b border-border/70 px-4 flex items-center justify-between">
+          <div className="min-h-10 bg-muted/50 border-b border-border/70 px-4 py-2 flex flex-wrap items-center gap-x-3 gap-y-1">
             <div className="flex items-center gap-1.5">
               <div className="w-3 h-3 rounded-full bg-rose-500/80" />
               <div className="w-3 h-3 rounded-full bg-amber-500/80" />
               <div className="w-3 h-3 rounded-full bg-emerald-500/80" />
             </div>
-            <div className="text-xs font-mono text-muted-foreground font-medium truncate">
+            <div className="text-xs font-mono text-muted-foreground font-medium">
               Sample picture — tap Approve to try it
             </div>
-            <div className="w-12" />
+            
           </div>
 
           {/* Window Body */}
@@ -120,7 +120,7 @@ export function LandingPreview() {
                     Bank_Statement_October_2026.pdf
                   </h4>
                   <p className="text-xs text-muted-foreground mt-1 max-w-md">
-                    We read 452 rows from this sample PDF. Opening US$124,590.20, closing USUS$188,310.45 — totals match.
+                    We read 452 rows from this sample PDF. Opening US$124,590.20, closing US$188,310.45 — totals match.
                   </p>
                   <div className="mt-4 flex items-center gap-2">
                     <Badge
@@ -170,7 +170,7 @@ export function LandingPreview() {
 
             {activeTab === 'clustering' && (
               <div className="space-y-4 animate-in fade-in duration-200">
-                <div className="p-3.5 rounded-xl border border-primary/20 bg-primary/5 flex items-center justify-between">
+                <div className="p-3.5 rounded-xl border border-primary/20 bg-primary/5 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-2.5">
                     <div className="p-1.5 rounded-lg bg-primary text-primary-foreground">
                       <Sparkles className="w-4 h-4" />

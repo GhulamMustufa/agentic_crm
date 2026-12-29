@@ -196,11 +196,11 @@ export default function RegisterPage() {
         <CardFooter className="flex flex-col gap-4 text-center text-sm">
           <div className="text-xs text-muted-foreground">
             By creating an account, you agree to our{' '}
-            <Link href="/terms" className="text-primary hover:underline underline-offset-4">
+            <Link href="/terms" className="inline-flex min-h-11 items-center text-primary hover:underline underline-offset-4">
               Terms of Service
             </Link>{' '}
             and{' '}
-            <Link href="/privacy" className="text-primary hover:underline underline-offset-4">
+            <Link href="/privacy" className="inline-flex min-h-11 items-center text-primary hover:underline underline-offset-4">
               Privacy Policy
             </Link>
             .
@@ -209,7 +209,7 @@ export default function RegisterPage() {
             Already have an account?{' '}
             <Link
               href="/login"
-              className="text-primary font-medium hover:underline underline-offset-4"
+              className="inline-flex min-h-11 items-center text-primary font-medium hover:underline underline-offset-4"
             >
               Sign in
             </Link>

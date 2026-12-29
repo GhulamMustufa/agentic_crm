@@ -155,23 +155,15 @@ export function DemoClient() {
               key={transaction.id}
               className="rounded-2xl border border-border bg-card p-4 sm:p-5"
             >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="outline" className="font-bold uppercase">
-                      Sample
-                    </Badge>
-                    <span className="text-xs text-muted-foreground">{transaction.dateLabel}</span>
-                    <Badge variant="outline">{transaction.category}</Badge>
-                  </div>
-                  <p className="mt-2 font-bold break-words">{transaction.name}</p>
-                  <p className="mt-1 text-sm text-muted-foreground">{transaction.note}</p>
-                  <p className="mt-2 text-sm font-semibold" aria-live="polite">
-                    {STATUS_LABEL[decision]}
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="font-bold uppercase">
+                  Sample
+                </Badge>
+                <span className="text-xs text-muted-foreground">{transaction.dateLabel}</span>
+                <Badge variant="outline">{transaction.category}</Badge>
                 <p
-                  className={`text-lg font-extrabold whitespace-nowrap ${
+                  data-demo-amount
+                  className={`ml-auto text-lg font-extrabold whitespace-nowrap ${
                     transaction.amountCents > 0 ? 'text-emerald-600' : 'text-foreground'
                   }`}
                 >
@@ -179,6 +171,11 @@ export function DemoClient() {
                   {formatDemoAmount(transaction.amountCents)}
                 </p>
               </div>
+              <p className="mt-2 font-bold break-words">{transaction.name}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{transaction.note}</p>
+              <p className="mt-2 text-sm font-semibold" aria-live="polite">
+                {STATUS_LABEL[decision]}
+              </p>
 
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button
