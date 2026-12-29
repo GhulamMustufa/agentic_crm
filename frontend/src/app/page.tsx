@@ -40,7 +40,7 @@ const HOME_SCHEMA = {
       url: 'https://crm.ghulam-mustafa.com/',
       image: 'https://crm.ghulam-mustafa.com/opengraph-image',
       description:
-        'AI bookkeeping from bank statements. Upload a statement (PDF, CSV or photo), approve only the rows that need your OK, and get sorted books and a profit report. Early access free now; founding pricing Free, Pro $19/month, Firm $49/month.',
+        'AI bookkeeping from bank statements. Upload a statement (PDF, CSV or photo), approve only the rows that need your OK, and get sorted books and a profit report. Early access free now; founding pricing Free, Pro US$19/month, Firm US$49/month.',
       offers: [
         { '@type': 'Offer', name: 'Free', price: '0', priceCurrency: 'USD' },
         { '@type': 'Offer', name: 'Pro', price: '19', priceCurrency: 'USD' },
@@ -51,7 +51,7 @@ const HOME_SCHEMA = {
       '@type': 'FAQPage',
       mainEntity: [
         ['What does Agentic Business OS do?', 'Upload a bank statement (PDF, CSV or photo). We sort the rows and suggest categories. You check only the rows that need your OK, then see a clear profit report.'],
-        ['Is it free?', 'Early access is free now and no card is charged. Founding pricing is Free, Pro $19/month and Firm $49/month; billing is not enforced yet. Free limit is 5 statements per month, up to 100 pages each.'],
+        ['Is it free?', 'Early access is free now and no card is charged. Founding pricing is Free, Pro US$19/month and Firm US$49/month; billing is not enforced yet. Free limit is 5 statements per month, up to 100 pages each.'],
         ['Does AI record entries without asking?', 'No. Unsure rows wait for your OK as review cards. Nothing is recorded from a card until you tap Yes, and Undo can reverse a record.'],
         ['How is my data protected?', 'Each business workspace is isolated. Statement text or images may be processed by AI providers to extract and sort rows. See the Privacy Policy for details.'],
       ].map(([question, answer]) => ({

@@ -116,7 +116,7 @@ test.describe('Dashboard & Navigation Flow', () => {
     // 2. Verify Key Metric Cards with exact match
     await expect(page.getByText('Workspace', { exact: true })).toBeVisible();
     await expect(page.getByText('Total Cash Balance', { exact: true })).toBeVisible();
-    await expect(page.getByText('42 Processed')).toBeVisible();
+    await expect(page.getByText('42 rows sorted')).toBeVisible();
 
     // 3. Test Sidebar Navigation: Approvals
     await page.getByRole('link', { name: 'Need your OK' }).click();

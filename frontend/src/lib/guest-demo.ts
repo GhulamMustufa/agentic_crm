@@ -122,5 +122,21 @@ export function formatDemoAmount(amountCents: number): string {
   const absolute = Math.abs(amountCents);
   const dollars = Math.floor(absolute / 100).toLocaleString('en-US');
   const cents = String(absolute % 100).padStart(2, '0');
-  return `${sign}$${dollars}.${cents}`;
+  return `${sign}US$${dollars}.${cents}`;
+}
+
+/** Restore demo choices saved in this browser only. Junk is dropped. */
+export function parseDemoState(raw: string | null): DemoState {
+  const state = createDemoState();
+  if (!raw) return state;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    for (const id of Object.keys(state)) {
+      const v = parsed[id];
+      if (v === 'approved' || v === 'rejected' || v === 'pending') state[id] = v;
+    }
+  } catch {
+    /* keep fresh state */
+  }
+  return state;
 }

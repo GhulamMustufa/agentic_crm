@@ -132,10 +132,10 @@ describe('summarizeDemo', () => {
 
 describe('formatDemoAmount', () => {
   it('formats money in and money out', () => {
-    expect(formatDemoAmount(125000)).toBe('$1,250.00');
-    expect(formatDemoAmount(-4205)).toBe('-$42.05');
-    expect(formatDemoAmount(0)).toBe('$0.00');
-    expect(formatDemoAmount(5)).toBe('$0.05');
-    expect(formatDemoAmount(-5)).toBe('-$0.05');
+    expect(formatDemoAmount(125000)).toBe('US$1,250.00');
+    expect(formatDemoAmount(-4205)).toBe('-US$42.05');
+    expect(formatDemoAmount(0)).toBe('US$0.00');
+    expect(formatDemoAmount(5)).toBe('US$0.05');
+    expect(formatDemoAmount(-5)).toBe('-US$0.05');
   });
 });

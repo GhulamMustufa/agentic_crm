@@ -97,7 +97,7 @@ export default function DashboardPage() {
 
   return (
     <div className="flex flex-col gap-6 max-w-7xl mx-auto w-full">
-      {/* Dynamic Action Required Top Banner */}
+      {/* Dynamic When you are ready Top Banner */}
       {exceptionsCount > 0 && (
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-200 shadow-sm animate-in fade-in duration-300">
           <div className="flex items-center gap-3.5">
@@ -107,19 +107,19 @@ export default function DashboardPage() {
             <div>
               <div className="font-semibold text-sm flex items-center gap-2">
                 <span>
-                  {exceptionsCount}{' '}
-                  {exceptionsCount === 1 ? 'Transaction Needs' : 'Transactions Need'} Your Quick
-                  Approval
+                  {exceptionsCount.toLocaleString()}{' '}
+                  {exceptionsCount === 1 ? 'row needs' : 'rows need'} your OK — no rush, do a few
+                  at a time
                 </span>
                 <Badge
                   variant="outline"
                   className="text-amber-700 dark:text-amber-300 border-amber-400/40 text-xs font-semibold px-2.5 py-0.5"
                 >
-                  Action Required
+                  When you are ready
                 </Badge>
               </div>
               <p className="text-xs text-amber-700/90 dark:text-amber-300/80 mt-0.5">
-                Confirm the suggested categories or vendors to keep your books up to date.
+                We grouped similar rows, so one OK can clear many. Start with the biggest groups.
               </p>
             </div>
           </div>
@@ -129,7 +129,7 @@ export default function DashboardPage() {
             className="bg-amber-600 hover:bg-amber-700 text-white shadow-sm shrink-0"
           >
             <Link href="/exceptions">
-              Review Approvals ({exceptionsCount}) <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+              Review rows ({exceptionsCount.toLocaleString()}) <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
             </Link>
           </Button>
         </div>
@@ -212,7 +212,7 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent className="p-3.5 sm:p-5 pt-0 sm:pt-0">
             <div className="text-lg sm:text-2xl font-bold tracking-tight tabular-nums font-mono truncate">
-              {loading ? '...' : formattedBalance}
+              {loading ? 'Loading your books…' : formattedBalance}
             </div>
             <p className="text-xs text-muted-foreground mt-1 sm:mt-1.5 flex items-center gap-1 truncate">
               <TrendingUp className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
@@ -237,7 +237,7 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent className="p-3.5 sm:p-5 pt-0 sm:pt-0">
             <div className="text-lg sm:text-2xl font-bold tracking-tight tabular-nums truncate">
-              {loading ? '...' : `${transactionCount} Processed`}
+              {loading ? 'Loading…' : `${transactionCount.toLocaleString()} rows sorted`}
             </div>
             <p className="text-xs text-muted-foreground mt-1 sm:mt-1.5 flex items-center gap-1.5 truncate">
               <Badge
@@ -246,7 +246,7 @@ export default function DashboardPage() {
               >
                 {exceptionsCount}
               </Badge>
-              <span className="truncate">need review</span>
+              <span className="truncate">need your OK</span>
             </p>
           </CardContent>
         </Card>
@@ -285,7 +285,7 @@ export default function DashboardPage() {
                 exceptionsCount > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-foreground'
               }`}
             >
-              {loading ? '...' : exceptionsCount > 0 ? `${exceptionsCount} Pending` : '0 Pending'}
+              {loading ? 'Loading…' : exceptionsCount > 0 ? `${exceptionsCount.toLocaleString()} waiting` : 'All clear'}
             </div>
             <p
               className={`text-xs mt-1 sm:mt-1.5 truncate ${
@@ -383,7 +383,7 @@ export default function DashboardPage() {
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-semibold text-amber-900 dark:text-amber-200">
-                        {exceptionsCount} Items Awaiting Review
+                        {exceptionsCount.toLocaleString()} rows waiting for your OK
                       </span>
                     </div>
                     <p className="text-xs text-amber-700/90 dark:text-amber-300/80">
@@ -403,7 +403,7 @@ export default function DashboardPage() {
                   <div className="space-y-0.5">
                     <p className="text-sm font-semibold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
                       <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                      Zero Items Awaiting Review
+                      Nothing waiting for your OK
                     </p>
                     <p className="text-xs text-muted-foreground">
                       Nothing is waiting for your review.
@@ -429,7 +429,7 @@ export default function DashboardPage() {
                     Transactions & Payees
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Inspect normalized transaction details & memos.
+                    See every row and note.
                   </p>
                 </div>
                 <ArrowUpRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
@@ -446,7 +446,7 @@ export default function DashboardPage() {
                     Customer Invoices & Vendor Bills
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Track receivables, payables, and reversing entries.
+                    Money customers owe you, and bills you owe.
                   </p>
                 </div>
                 <ArrowUpRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />

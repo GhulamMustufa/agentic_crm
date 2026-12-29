@@ -11,6 +11,7 @@ import {
   decideDemo,
   formatDemoAmount,
   summarizeDemo,
+  parseDemoState,
   type DemoDecision,
 } from '@/lib/guest-demo';
 
@@ -20,8 +21,29 @@ const STATUS_LABEL: Record<DemoDecision, string> = {
   rejected: 'Rejected by you',
 };
 
+const DEMO_STORAGE_KEY = 'crm-guest-demo-progress';
+
 export function DemoClient() {
   const [state, setState] = React.useState(createDemoState);
+  const [restored, setRestored] = React.useState(false);
+
+  React.useEffect(() => {
+    try {
+      setState(parseDemoState(window.localStorage.getItem(DEMO_STORAGE_KEY)));
+    } catch { /* fresh start */ }
+    setRestored(true);
+  }, []);
+
+  React.useEffect(() => {
+    if (!restored) return;
+    try { window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(state)); } catch { /* ignore */ }
+  }, [state, restored]);
+
+  const startAgain = () => {
+    setState(createDemoState());
+    try { window.localStorage.removeItem(DEMO_STORAGE_KEY); } catch { /* ignore */ }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   const summary = summarizeDemo(SAMPLE_TRANSACTIONS, state);
 
   const decide = (id: string, decision: DemoDecision) =>
@@ -48,8 +70,7 @@ export function DemoClient() {
         Try the sample demo
       </h1>
       <p className="mt-3 max-w-2xl text-base leading-relaxed text-muted-foreground">
-        These rows are made up. They are not real money and not a real business. Nothing you tap
-        here is saved or sent anywhere.
+        These rows are made up, in US dollars (US$). They are not real money. Your taps are kept only in this browser, so refresh does not lose your place. Nothing is sent anywhere.
       </p>
 
       <section
@@ -119,7 +140,7 @@ export function DemoClient() {
           type="button"
           variant="outline"
           className="min-h-11"
-          onClick={() => setState(createDemoState())}
+          onClick={startAgain}
         >
           <RotateCcw className="h-4 w-4" />
           Start again
@@ -215,6 +236,13 @@ export function DemoClient() {
           </p>
         </section>
       )}
+
+      <div className="mt-6 flex justify-center">
+        <Button type="button" variant="outline" className="min-h-11" onClick={startAgain}>
+          <RotateCcw className="h-4 w-4" />
+          Start again
+        </Button>
+      </div>
 
       <section className="mt-8 rounded-3xl border border-border bg-muted/30 p-5 text-center sm:p-8">
         <h2 className="text-xl font-bold">Want to try with your own statement?</h2>

@@ -37,7 +37,7 @@ const FAQS: FaqItem[] = [
   {
     question: 'Is it free?',
     answer:
-      'Early access is free now: no card is charged and billing is not enforced yet. Founding pricing: Free, Pro $19/month, Firm $49/month.',
+      'Early access is free now: no card is charged and billing is not enforced yet. Founding pricing: Free, Pro US$19/month, Firm US$49/month.',
   },
   {
     question: 'How is my data protected?',

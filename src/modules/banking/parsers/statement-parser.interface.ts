@@ -21,7 +21,14 @@ export interface ParsedTransactionLine {
   sourceEvidence?: Record<string, unknown>;
 }
 
+export interface SkippedStatementRow {
+  row: number;
+  reason: string;
+}
+
 export interface ParsedStatementResult {
+  /** Bad rows skipped while good rows were kept (CSV). Easy-words reasons. */
+  skippedRows?: SkippedStatementRow[];
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD
   openingBalanceCents: bigint;

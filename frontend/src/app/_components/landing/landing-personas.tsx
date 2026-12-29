@@ -9,7 +9,7 @@ const PERSONAS = [
     role: 'Founders & CEOs',
     tagline: 'Always know your true runway without doing accounting.',
     description:
-      'Stop spending your weekends categorizing transactions or paying $5,000/month for slow bookkeeping agencies. Upload your statements and get instant financial peace of mind.',
+      'Stop spending your weekends categorizing transactions or paying US$5,000/month for slow bookkeeping agencies. Upload your statements and get instant financial peace of mind.',
     benefits: [
       'Real-time cash balance & burn runway updates',
       'Zero bookkeeping jargon or manual entry',

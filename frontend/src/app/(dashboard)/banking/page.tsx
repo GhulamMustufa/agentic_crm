@@ -33,6 +33,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Layers,
+  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -51,10 +52,12 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { apiClient } from '@/lib/api-client';
+import { ConfirmModal } from '@/components/shared/confirm-modal';
 import { formatCurrency, formatIsoDate } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import {
   formatProgressDetail,
+  isRetryableUploadError,
   plainUploadError,
   type UploadProgressFields,
 } from '@/lib/upload-progress';
@@ -134,6 +137,8 @@ interface BatchQueueItem {
   result?: UploadResult | null;
   startedAt: number;
   completedAt?: number;
+  /** Loaded from storage on a later visit: its review count may be stale. */
+  restoredFromStorage?: boolean;
 }
 
 const BATCH_QUEUE_STORAGE_KEY = 'agentic_os_active_batch_queue';
@@ -170,6 +175,12 @@ export default function BankingPage() {
   const { data: freeUsage } = useFreePlanUsageQuery();
   const { invalidateBanking } = useSmartInvalidate();
   const [retryingId, setRetryingId] = React.useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<
+    | { kind: 'statement'; id: string; label: string }
+    | { kind: 'account'; id: string; label: string }
+    | null
+  >(null);
+  const [isDeleting, setIsDeleting] = React.useState(false);
 
   // Account Creation Form State
   const [isAddingAccount, setIsAddingAccount] = React.useState(false);
@@ -205,16 +216,18 @@ export default function BankingPage() {
       if (!raw) return [];
       const parsed: BatchQueueItem[] = JSON.parse(raw);
       const now = Date.now();
-      return parsed.filter((item) => {
-        if (
-          item.status === 'COMPLETED' &&
-          item.completedAt &&
-          now - item.completedAt > 2 * 3600 * 1000
-        ) {
-          return false;
-        }
-        return true;
-      });
+      return parsed
+        .map((item) => ({ ...item, restoredFromStorage: true }))
+        .filter((item) => {
+          if (
+            item.status === 'COMPLETED' &&
+            item.completedAt &&
+            now - item.completedAt > 2 * 3600 * 1000
+          ) {
+            return false;
+          }
+          return true;
+        });
     } catch {
       return [];
     }
@@ -451,6 +464,7 @@ export default function BankingPage() {
             refetchStatements();
             toast.error(
               `"${item.fileName}": ${plainUploadError(failedReason || 'Statement parsing failed')}`,
+              { id: 'upload-error' },
             );
             completed = true;
             break;
@@ -627,7 +641,7 @@ export default function BankingPage() {
           errorMessage: errorMsg,
         });
         invalidateBanking();
-        toast.error(`"${item.fileName}": ${errorMsg}`);
+        toast.error(`"${item.fileName}": ${errorMsg}`, { id: 'upload-error' });
       } finally {
         inFlightIdsRef.current.delete(item.id);
       }
@@ -786,16 +800,27 @@ export default function BankingPage() {
     });
 
     if (validFiles.length === 0) {
-      toast.error('Please select valid .PDF, .CSV, or image (.PNG, .JPG, .WebP) statement files.');
+      toast.error(
+        'We cannot read this kind of file. Please upload a PDF, CSV, or photo (PNG/JPG) of your bank statement.',
+        { id: 'upload-error' },
+      );
       return;
     }
+    const nonEmpty = validFiles.filter((f) => f.size > 0);
+    if (nonEmpty.length < validFiles.length) {
+      toast.error(
+        'This file is empty, so there is nothing to sort. Please download the statement again from your bank, or upload a CSV instead.',
+        { id: 'upload-error' },
+      );
+      if (nonEmpty.length === 0) return;
+    }
 
-    const uploadable = validFiles.filter((file) => {
+    const uploadable = nonEmpty.filter((file) => {
       const isImage = resolveStatementMimeType(file).startsWith('image/');
       return file.size <= (isImage ? 10 : 25) * 1024 * 1024;
     });
-    if (uploadable.length < validFiles.length) {
-      toast.error('Some files were skipped: limit is 25 MB (10 MB for images).');
+    if (uploadable.length < nonEmpty.length) {
+      toast.error('Some files were skipped: limit is 25 MB (10 MB for photos). A CSV from your bank is much smaller.', { id: 'upload-error' });
     }
     if (uploadable.length === 0) return;
 
@@ -893,6 +918,35 @@ export default function BankingPage() {
     }
   };
 
+  const handleDeleteConfirmed = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    try {
+      if (deleteTarget.kind === 'statement') {
+        await apiClient.delete(`/banking/statements/${deleteTarget.id}`);
+        setBatchQueue((prev) =>
+          prev.filter(
+            (item) =>
+              item.statementId !== deleteTarget.id &&
+              item.result?.statement?.id !== deleteTarget.id,
+          ),
+        );
+        toast.success('Statement deleted. Its unapproved rows are gone.');
+      } else {
+        await apiClient.delete(`/banking/accounts/${deleteTarget.id}`);
+        if (selectedAccountId === deleteTarget.id) setSelectedAccountId('');
+        toast.success('Bank account deleted.');
+      }
+      setDeleteTarget(null);
+      invalidateBanking();
+      await Promise.all([refetchStatements(), refetchAccounts()]);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not delete. Nothing was changed.');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-8 max-w-7xl mx-auto w-full pb-12">
       {/* Header */}
@@ -949,7 +1003,7 @@ export default function BankingPage() {
                 <div>
                   <CardTitle className="text-base font-semibold">Your bank accounts</CardTitle>
                   <CardDescription className="text-xs mt-0.5">
-                    Select an account to associate with statement uploads.
+                    Pick which account your uploads belong to. Optional — we can find it from the statement.
                   </CardDescription>
                 </div>
                 <Badge
@@ -1044,6 +1098,23 @@ export default function BankingPage() {
                               {formatCurrency(balanceNum, acc.currency)}
                             </span>
                           </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="mt-1 min-h-11 px-2 text-xs text-destructive hover:bg-destructive/10"
+                            aria-label={`Delete bank account ${acc.accountName}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeleteTarget({
+                                kind: 'account',
+                                id: acc.id,
+                                label: acc.accountName,
+                              });
+                            }}
+                          >
+                            <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete account
+                          </Button>
                         </div>
                       </div>
                     );
@@ -1132,7 +1203,7 @@ export default function BankingPage() {
                     </div>
                     <div className="space-y-1">
                       <Label htmlFor="manualLast4" className="text-xs">
-                        Last 4 Digits
+                        Last 4 digits (needed if you save)
                       </Label>
                       <Input
                         id="manualLast4"
@@ -1375,8 +1446,8 @@ export default function BankingPage() {
                             size="icon"
                             className="min-h-11 min-w-11 text-muted-foreground hover:text-foreground rounded-md"
                             onClick={() => handleRemoveQueueItem(item.id)}
-                            title="Remove from list"
-                            aria-label={`Remove ${item.fileName || 'this file'} from list`}
+                            title={isDone || isFail ? 'Remove from list' : 'Cancel upload'}
+                            aria-label={`${isDone || isFail ? 'Remove' : 'Cancel upload of'} ${item.fileName || 'this file'}`}
                           >
                             <X className="w-3.5 h-3.5" />
                           </Button>
@@ -1425,21 +1496,24 @@ export default function BankingPage() {
                                 View Transactions <ArrowRight className="w-3 h-3 ml-1" />
                               </Link>
                             </Button>
-                            {(item.result?.exceptionsCount ??
-                              item.result?.exceptions?.length ??
-                              0) > 0 && (
-                              <Button
-                                asChild
-                                size="sm"
-                                variant="outline"
-                                className="h-7 text-xs border-amber-500/30 text-amber-800 dark:text-amber-200 bg-amber-500/10 hover:bg-amber-500/20"
-                              >
-                                <Link href="/exceptions">
-                                  Review now (
-                                  {item.result?.exceptionsCount ?? item.result?.exceptions?.length})
-                                </Link>
-                              </Button>
-                            )}
+                            {!item.restoredFromStorage &&
+                              (item.result?.exceptionsCount ??
+                                item.result?.exceptions?.length ??
+                                0) > 0 && (
+                                <Button
+                                  asChild
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 text-xs border-amber-500/30 text-amber-800 dark:text-amber-200 bg-amber-500/10 hover:bg-amber-500/20"
+                                >
+                                  <Link href="/exceptions">
+                                    Review now (
+                                    {item.result?.exceptionsCount ??
+                                      item.result?.exceptions?.length}
+                                    )
+                                  </Link>
+                                </Button>
+                              )}
                           </div>
                         </div>
                       )}
@@ -1450,10 +1524,11 @@ export default function BankingPage() {
                           <span className="text-destructive font-medium break-words min-w-0">
                             {item.errorMessage || 'Statement processing failed'}
                           </span>
+                          {isRetryableUploadError(item.errorMessage || '') ? (
                           <Button
                             size="sm"
                             variant="outline"
-                            className="h-7 text-xs px-2.5 font-medium"
+                            className="min-h-11 text-xs px-2.5 font-medium"
                             onClick={() => {
                               if (item.file) {
                                 setBatchQueue((prev) =>
@@ -1476,6 +1551,11 @@ export default function BankingPage() {
                           >
                             Retry
                           </Button>
+                          ) : (
+                            <span className="text-muted-foreground shrink-0">
+                              Fix the file, then upload again.
+                            </span>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1497,8 +1577,8 @@ export default function BankingPage() {
                   Add account name (optional)
                 </CardTitle>
                 <CardDescription className="text-xs mt-0.5">
-                  This only saves a name for sorting statements. It does not connect to your bank or
-                  pull transactions automatically.
+                  Opening this form is optional. If you save, the name, bank and last 4 digits are
+                  needed. This only saves a name for sorting — it does not connect to your bank.
                 </CardDescription>
               </div>
               <Badge
@@ -1514,7 +1594,7 @@ export default function BankingPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="accountName" className="text-xs font-medium">
-                    Account Nickname
+                    Account name (needed if you save)
                   </Label>
                   <Input
                     id="accountName"
@@ -1527,7 +1607,7 @@ export default function BankingPage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="institution" className="text-xs font-medium">
-                    Bank / Institution
+                    Bank name (needed if you save)
                   </Label>
                   <Input
                     id="institution"
@@ -1565,7 +1645,7 @@ export default function BankingPage() {
                     value={newCurrency}
                     onChange={(e) => setNewCurrency(e.target.value)}
                   >
-                    <option value="USD">USD ($ - US Dollar)</option>
+                    <option value="USD">USD (US$ - US Dollar)</option>
                     <option value="MYR">MYR (RM - Malaysian Ringgit)</option>
                     <option value="SGD">SGD (S$ - Singapore Dollar)</option>
                     <option value="EUR">EUR (€ - Euro)</option>
@@ -1577,7 +1657,7 @@ export default function BankingPage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="last4" className="text-xs font-medium">
-                    Last 4 Digits
+                    Last 4 digits (needed if you save)
                   </Label>
                   <Input
                     id="last4"
@@ -1625,7 +1705,7 @@ export default function BankingPage() {
                 Statement Upload & Processing History
               </CardTitle>
               <CardDescription className="text-xs mt-0.5">
-                All uploaded statements, matching checks, and processing records.
+                Every statement you uploaded, and what happened to it.
               </CardDescription>
             </div>
             <div className="flex items-center gap-2">
@@ -1658,7 +1738,7 @@ export default function BankingPage() {
               <FileText className="w-8 h-8 mx-auto text-muted-foreground" aria-hidden="true" />
               <p className="text-sm font-medium text-foreground">No statements uploaded yet</p>
               <p className="text-xs max-w-sm mx-auto">
-                Upload your first bank statement above to see automated extraction and matching
+                Upload your first bank statement above and we will sort the rows for you
                 history.
               </p>
             </div>
@@ -1807,9 +1887,29 @@ export default function BankingPage() {
                           <div className="flex items-center gap-2">
                             <FileText className="w-4 h-4 text-primary shrink-0" />
                             <div className="min-w-0">
-                              <span className="text-xs font-semibold text-foreground truncate block max-w-[200px] sm:max-w-xs">
-                                {stmt.fileName}
+                              <span className="flex items-center gap-1.5">
+                                <span className="text-xs font-semibold text-foreground truncate block max-w-[200px] sm:max-w-xs">
+                                  {stmt.fileName}
+                                </span>
+                                {/sample/i.test(stmt.fileName) && (
+                                  <Badge className="shrink-0 bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/40 text-[10px] font-bold">
+                                    SAMPLE
+                                  </Badge>
+                                )}
                               </span>
+                              {(stmt.metadata?.skippedRowCount ?? 0) > 0 && (
+                                <span className="text-xs text-amber-700 dark:text-amber-300 break-words block max-w-[260px]">
+                                  {stmt.metadata?.keptRowCount ?? 0} good rows kept,{' '}
+                                  {stmt.metadata?.skippedRowCount} bad rows skipped:{' '}
+                                  {(stmt.metadata?.skippedRows ?? [])
+                                    .slice(0, 5)
+                                    .map((r) => `Row ${r.row} (${r.reason})`)
+                                    .join('; ')}
+                                  {(stmt.metadata?.skippedRows?.length ?? 0) > 5
+                                    ? '; and more'
+                                    : ''}
+                                </span>
+                              )}
                               {stmt.errorMessage && (
                                 <span className="text-xs text-destructive break-words block max-w-[200px]">
                                   {plainUploadError(stmt.errorMessage)}
@@ -1877,6 +1977,22 @@ export default function BankingPage() {
                                 </Link>
                               </Button>
                             )}
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="min-h-11 px-2 text-xs text-destructive hover:bg-destructive/10"
+                              aria-label={`Delete statement ${stmt.fileName}`}
+                              onClick={() =>
+                                setDeleteTarget({
+                                  kind: 'statement',
+                                  id: stmt.id,
+                                  label: stmt.fileName,
+                                })
+                              }
+                            >
+                              <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete statement
+                            </Button>
                           </div>
                         </TableCell>
                       </TableRow>
@@ -1930,6 +2046,22 @@ export default function BankingPage() {
           )}
         </CardContent>
       </Card>
+      <ConfirmModal
+        open={deleteTarget !== null}
+        title={
+          deleteTarget?.kind === 'account' ? 'Delete this bank account?' : 'Delete this statement?'
+        }
+        description={
+          deleteTarget?.kind === 'account'
+            ? `"${deleteTarget.label}" will be deleted only if it is empty. If it still has statements, nothing will be deleted.`
+            : `"${deleteTarget?.label ?? ''}" and its unapproved rows will be deleted. If some rows are already approved and in your books, nothing will be deleted.`
+        }
+        confirmLabel={deleteTarget?.kind === 'account' ? 'Delete account' : 'Delete statement'}
+        danger
+        busy={isDeleting}
+        onConfirm={handleDeleteConfirmed}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

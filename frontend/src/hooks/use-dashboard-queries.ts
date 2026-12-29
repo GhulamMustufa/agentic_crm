@@ -85,6 +85,12 @@ export interface BankStatementRecord {
   status:
     'UPLOADED' | 'PROCESSING' | 'PARSED' | 'RECONCILED' | 'FAILED' | 'EXCEPTION' | 'NEEDS_REVIEW';
   errorMessage?: string;
+  metadata?: {
+    keptRowCount?: number;
+    skippedRowCount?: number;
+    skippedRows?: Array<{ row: number; reason: string }>;
+    [key: string]: unknown;
+  };
   createdAt: string;
 }
 

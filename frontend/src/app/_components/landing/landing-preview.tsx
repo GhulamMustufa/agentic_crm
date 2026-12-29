@@ -19,6 +19,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
 export function LandingPreview() {
+  const [approved, setApproved] = React.useState<Record<string, boolean>>({});
   const [activeTab, setActiveTab] = React.useState<'ingestion' | 'clustering' | 'ledger'>(
     'clustering',
   );
@@ -102,7 +103,7 @@ export function LandingPreview() {
               <div className="w-3 h-3 rounded-full bg-emerald-500/80" />
             </div>
             <div className="text-xs font-mono text-muted-foreground font-medium truncate">
-              Sample preview (example data) / {activeTab}
+              Sample picture — tap Approve to try it
             </div>
             <div className="w-12" />
           </div>
@@ -119,49 +120,48 @@ export function LandingPreview() {
                     Bank_Statement_October_2026.pdf
                   </h4>
                   <p className="text-xs text-muted-foreground mt-1 max-w-md">
-                    Multi-page PDF extracted: 452 transactions identified. Checksums balanced:
-                    $124,590.20 opening = $188,310.45 closing.
+                    We read 452 rows from this sample PDF. Opening US$124,590.20, closing USUS$188,310.45 — totals match.
                   </p>
                   <div className="mt-4 flex items-center gap-2">
                     <Badge
                       variant="outline"
                       className="border-emerald-500/30 text-emerald-600 bg-emerald-500/5 text-xs"
                     >
-                      ✓ Mathematical Integrity Validated
+                      ✓ Totals checked
                     </Badge>
                     <Badge
                       variant="outline"
                       className="border-primary/30 text-primary bg-primary/5 text-xs"
                     >
-                      ✓ 0 Duplicates Detected
+                      ✓ No repeat rows
                     </Badge>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div className="p-3 rounded-lg border border-border/70 bg-card">
-                    <div className="text-muted-foreground">Extracted Lines</div>
+                    <div className="text-muted-foreground">Rows read</div>
                     <div className="text-lg font-bold font-mono text-foreground mt-1">452 Rows</div>
                     <div className="text-xs text-emerald-600 dark:text-emerald-400 mt-0.5 font-medium">
                       Rows read from the file
                     </div>
                   </div>
                   <div className="p-3 rounded-lg border border-border/70 bg-card">
-                    <div className="text-muted-foreground">Auto-Reconciled Invoices</div>
+                    <div className="text-muted-foreground">Matched for you</div>
                     <div className="text-lg font-bold font-mono text-foreground mt-1">
                       398 Items
                     </div>
                     <div className="text-xs text-emerald-600 dark:text-emerald-400 mt-0.5 font-medium">
-                      Matched with AR/AP
+                      Matched to invoices and bills
                     </div>
                   </div>
                   <div className="p-3 rounded-lg border border-border/70 bg-card">
-                    <div className="text-muted-foreground">Review Queue Items</div>
+                    <div className="text-muted-foreground">Rows needing your OK</div>
                     <div className="text-lg font-bold font-mono text-primary mt-1">
-                      54 Exceptions
+                      54 rows
                     </div>
                     <div className="text-xs text-muted-foreground mt-0.5 font-medium">
-                      Routed to Triage
+                      Waiting for your OK
                     </div>
                   </div>
                 </div>
@@ -180,13 +180,12 @@ export function LandingPreview() {
                         Rows grouped for fast OK
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        Instead of reviewing 54 transactions row-by-row, group them into 3 merchant
-                        clusters:
+                        Similar rows are grouped, so you can OK many at once:
                       </div>
                     </div>
                   </div>
                   <Badge variant="secondary" className="bg-primary/15 text-primary text-xs">
-                    3 Clusters · 54 Transactions
+                    3 groups · 54 rows
                   </Badge>
                 </div>
 
@@ -199,21 +198,21 @@ export function LandingPreview() {
                           18 items
                         </Badge>
                       </div>
-                      <div className="text-lg font-bold font-mono mt-2">$2,410.00</div>
+                      <div className="text-lg font-bold font-mono mt-2">US$2,410.00</div>
                       <div className="flex items-center gap-1.5 mt-2">
                         <Badge variant="secondary" className="text-xs font-medium px-2 py-0.5">
-                          6010 — Cloud Software
+                          Software
                         </Badge>
                         <Badge
                           variant="outline"
                           className="text-xs font-semibold text-emerald-600 border-emerald-500/30 px-2 py-0.5"
                         >
-                          99% Match
+                          Looks right
                         </Badge>
                       </div>
                     </div>
-                    <Button size="sm" className="mt-3.5 text-xs font-semibold gap-1">
-                      <Check className="w-3.5 h-3.5" /> Approve All (18)
+                    <Button size="sm" variant={approved['Google Cloud / Workspace'] ? 'outline' : 'default'} aria-pressed={!!approved['Google Cloud / Workspace']} onClick={() => setApproved((s) => ({ ...s, 'Google Cloud / Workspace': !s['Google Cloud / Workspace'] }))} className="mt-3.5 min-h-11 text-xs font-semibold gap-1">
+                      <Check className="w-3.5 h-3.5" /> {approved['Google Cloud / Workspace'] ? 'Approved ✓ — tap to undo' : 'Approve all (18)'}
                     </Button>
                   </div>
 
@@ -225,21 +224,21 @@ export function LandingPreview() {
                           24 items
                         </Badge>
                       </div>
-                      <div className="text-lg font-bold font-mono mt-2">$6,840.50</div>
+                      <div className="text-lg font-bold font-mono mt-2">US$6,840.50</div>
                       <div className="flex items-center gap-1.5 mt-2">
                         <Badge variant="secondary" className="text-xs font-medium px-2 py-0.5">
-                          6010 — Cloud Hosting
+                          Cloud hosting
                         </Badge>
                         <Badge
                           variant="outline"
                           className="text-xs font-semibold text-emerald-600 border-emerald-500/30 px-2 py-0.5"
                         >
-                          98% Match
+                          Looks right
                         </Badge>
                       </div>
                     </div>
-                    <Button size="sm" className="mt-3.5 text-xs font-semibold gap-1">
-                      <Check className="w-3.5 h-3.5" /> Approve All (24)
+                    <Button size="sm" variant={approved['Amazon Web Services'] ? 'outline' : 'default'} aria-pressed={!!approved['Amazon Web Services']} onClick={() => setApproved((s) => ({ ...s, 'Amazon Web Services': !s['Amazon Web Services'] }))} className="mt-3.5 min-h-11 text-xs font-semibold gap-1">
+                      <Check className="w-3.5 h-3.5" /> {approved['Amazon Web Services'] ? 'Approved ✓ — tap to undo' : 'Approve all (24)'}
                     </Button>
                   </div>
 
@@ -251,21 +250,21 @@ export function LandingPreview() {
                           12 items
                         </Badge>
                       </div>
-                      <div className="text-lg font-bold font-mono mt-2">$34,120.00</div>
+                      <div className="text-lg font-bold font-mono mt-2">US$34,120.00</div>
                       <div className="flex items-center gap-1.5 mt-2">
                         <Badge variant="secondary" className="text-xs font-medium px-2 py-0.5">
-                          4010 — Customer Revenue
+                          Customer sales
                         </Badge>
                         <Badge
                           variant="outline"
                           className="text-xs font-semibold text-emerald-600 border-emerald-500/30 px-2 py-0.5"
                         >
-                          99% Match
+                          Looks right
                         </Badge>
                       </div>
                     </div>
-                    <Button size="sm" className="mt-3.5 text-xs font-semibold gap-1">
-                      <Check className="w-3.5 h-3.5" /> Approve All (12)
+                    <Button size="sm" variant={approved['Stripe Merchant Payouts'] ? 'outline' : 'default'} aria-pressed={!!approved['Stripe Merchant Payouts']} onClick={() => setApproved((s) => ({ ...s, 'Stripe Merchant Payouts': !s['Stripe Merchant Payouts'] }))} className="mt-3.5 min-h-11 text-xs font-semibold gap-1">
+                      <Check className="w-3.5 h-3.5" /> {approved['Stripe Merchant Payouts'] ? 'Approved ✓ — tap to undo' : 'Approve all (12)'}
                     </Button>
                   </div>
                 </div>
@@ -277,27 +276,27 @@ export function LandingPreview() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="p-4 rounded-xl border border-border bg-card">
                     <div className="text-xs text-muted-foreground font-medium">
-                      Reconciled Cash Balance
+                      Cash balance (checked)
                     </div>
                     <div className="text-2xl font-bold font-mono text-foreground mt-1">
-                      $188,310.45
+                      US$188,310.45
                     </div>
                     <div className="text-xs text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1">
                       <ShieldCheck className="w-3.5 h-3.5" /> Checked against the bank statement
                     </div>
                   </div>
                   <div className="p-4 rounded-xl border border-border bg-card">
-                    <div className="text-xs text-muted-foreground font-medium">Verified Runway</div>
+                    <div className="text-xs text-muted-foreground font-medium">Money runway</div>
                     <div className="text-2xl font-bold font-mono text-primary mt-1">
                       14.2 Months
                     </div>
                     <div className="text-xs text-muted-foreground mt-1">
-                      Based on trailing 90-day burn
+                      Based on last 90 days of spending
                     </div>
                   </div>
                   <div className="p-4 rounded-xl border border-border bg-card">
                     <div className="text-xs text-muted-foreground font-medium">
-                      your books Status
+                      Your books
                     </div>
                     <div className="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">
                       Ready for your accountant
@@ -312,15 +311,14 @@ export function LandingPreview() {
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                     <span>
-                      Double-Entry Validation Invariant: Total Debits ($43,370.50) == Total Credits
-                      ($43,370.50). Net Imbalance: $0.00.
+                      Money in and money out match: US$43,370.50 both sides. Difference: US$0.00.
                     </span>
                   </div>
                   <Badge
                     variant="outline"
                     className="border-emerald-500/30 text-emerald-600 bg-background text-xs font-mono font-semibold"
                   >
-                    PROVABLY ACCURATE
+                    CHECKED
                   </Badge>
                 </div>
               </div>

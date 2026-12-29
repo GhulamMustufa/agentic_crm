@@ -116,6 +116,7 @@ export default function RegisterPage() {
       <Card>
         <CardContent className="pt-6">
           <form
+            noValidate
             onSubmit={handleSubmit(onSubmit)}
             onChange={() => formError && setFormError(null)}
             className="space-y-4"

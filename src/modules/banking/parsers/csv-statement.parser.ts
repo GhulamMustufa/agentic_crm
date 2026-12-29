@@ -126,6 +126,20 @@ export function resolveDateFormatPreference(
 }
 
 export function normalizeDate(dateStr: string, options?: DateParseOptions): string {
+  const iso = normalizeDateUnchecked(dateStr, options);
+  const [y, m, d] = iso.split('-').map(Number);
+  const check = new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== (m ?? 1) - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    throw new ValidationError(`'${dateStr}' is not a real calendar date`);
+  }
+  return iso;
+}
+
+function normalizeDateUnchecked(dateStr: string, options?: DateParseOptions): string {
   const trimmed = dateStr.trim();
   // Format YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
@@ -370,6 +384,7 @@ export class CsvStatementParser implements IStatementParser {
     }
 
     const transactions: ParsedTransactionLine[] = [];
+    const skippedRows: Array<{ row: number; reason: string }> = [];
     let totalDebitsCents = 0n;
     let totalCreditsCents = 0n;
 
@@ -378,56 +393,80 @@ export class CsvStatementParser implements IStatementParser {
       if (!line) {
         continue;
       }
-      const row = parseCsvLine(line);
-      if (row.length <= Math.max(dateColIdx, descColIdx)) {
-        continue; // Empty or incomplete line
-      }
-
-      const rawDate = row[dateColIdx];
-      const description = row[descColIdx];
-      if (!rawDate || !description) {
-        throw new ValidationError(`Row ${i + 1} has missing required date or description fields`);
-      }
-
-      const parsedDate = normalizeDate(rawDate, options);
-
-      let amountCents = 0n;
-      if (amountColIdx !== -1 && row[amountColIdx] !== undefined && row[amountColIdx] !== '') {
-        amountCents = parseMonetaryCents(row[amountColIdx] as string);
-      } else {
-        const debitStr = debitColIdx !== -1 ? row[debitColIdx] || '' : '';
-        const creditStr = creditColIdx !== -1 ? row[creditColIdx] || '' : '';
-        const debitCents = parseMonetaryCents(debitStr);
-        const creditCents = parseMonetaryCents(creditStr);
-        if (debitCents > 0n) {
-          amountCents = -debitCents;
-        } else if (creditCents > 0n) {
-          amountCents = creditCents;
+      const rowNumber = i + 1;
+      try {
+        const row = parseCsvLine(line);
+        const rawDate = row[dateColIdx];
+        const description = row[descColIdx];
+        if (!rawDate || !description) {
+          throw new ValidationError('date or description is missing or empty');
         }
+
+        let parsedDate: string;
+        try {
+          parsedDate = normalizeDate(rawDate, options);
+        } catch {
+          throw new ValidationError(`date '${rawDate}' is not a real date we can read`);
+        }
+
+        let amountCents = 0n;
+        try {
+          if (amountColIdx !== -1 && row[amountColIdx] !== undefined && row[amountColIdx] !== '') {
+            amountCents = parseMonetaryCents(row[amountColIdx] as string);
+          } else {
+            const debitStr = debitColIdx !== -1 ? row[debitColIdx] || '' : '';
+            const creditStr = creditColIdx !== -1 ? row[creditColIdx] || '' : '';
+            const debitCents = parseMonetaryCents(debitStr);
+            const creditCents = parseMonetaryCents(creditStr);
+            if (debitCents > 0n) {
+              amountCents = -debitCents;
+            } else if (creditCents > 0n) {
+              amountCents = creditCents;
+            }
+          }
+        } catch {
+          throw new ValidationError('amount is not a number we can read');
+        }
+
+        if (amountCents === 0n) {
+          throw new ValidationError('amount is zero or missing');
+        }
+
+        // Duplicate lines are kept here on purpose: the processing service
+        // flags them as DUPLICATE_TRANSACTION review exceptions, so a real
+        // repeated payment is never silently dropped at parse time.
+
+        if (amountCents < 0n) {
+          totalDebitsCents += -amountCents;
+        } else {
+          totalCreditsCents += amountCents;
+        }
+
+        const referenceNumber = refColIdx !== -1 && row[refColIdx] ? row[refColIdx] : undefined;
+
+        transactions.push({
+          date: parsedDate,
+          amountCents,
+          description,
+          referenceNumber,
+        });
+      } catch (err) {
+        skippedRows.push({
+          row: rowNumber,
+          reason: err instanceof Error ? err.message : 'row could not be read',
+        });
       }
-
-      if (amountCents === 0n) {
-        throw new ValidationError(`Row ${i + 1} has zero or missing monetary amount`);
-      }
-
-      if (amountCents < 0n) {
-        totalDebitsCents += -amountCents;
-      } else {
-        totalCreditsCents += amountCents;
-      }
-
-      const referenceNumber = refColIdx !== -1 && row[refColIdx] ? row[refColIdx] : undefined;
-
-      transactions.push({
-        date: parsedDate,
-        amountCents,
-        description,
-        referenceNumber,
-      });
     }
 
     if (transactions.length === 0) {
-      throw new ValidationError('CSV statement contained no valid transaction rows');
+      const listed = skippedRows
+        .slice(0, 20)
+        .map((r) => `Row ${r.row}: ${r.reason}`)
+        .join('; ');
+      const more = skippedRows.length > 20 ? `; and ${skippedRows.length - 20} more bad rows` : '';
+      throw new ValidationError(
+        `No good rows in this CSV. Please fix these rows and upload again. ${listed}${more}`,
+      );
     }
 
     // Sort by date ascending
@@ -454,6 +493,12 @@ export class CsvStatementParser implements IStatementParser {
       totalDebitsCents,
       totalCreditsCents,
       transactions,
+      skippedRows,
+      metadata: {
+        keptRowCount: transactions.length,
+        skippedRowCount: skippedRows.length,
+        skippedRows: skippedRows.slice(0, 100),
+      },
     };
   }
 }

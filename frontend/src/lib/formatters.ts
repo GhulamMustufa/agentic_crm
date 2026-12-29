@@ -90,7 +90,9 @@ export function getCurrencySymbol(currency?: string): string {
       return '¥';
     case 'AED':
       return 'AED';
+    case 'USD':
+      return 'US$';
     default:
-      return '$';
+      return curr;
   }
 }
