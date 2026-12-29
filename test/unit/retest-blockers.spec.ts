@@ -20,7 +20,7 @@ describe('retest blockers + tables', () => {
     expect(read('frontend/src/app/(dashboard)/invoices/page.tsx')).toMatch(/Delete cancelled/);
   });
   it('workspace currency default MYR not USD', () => {
-    const p = createTenantSchema.parse({ legalName: 'Test Co' });
+    const p = createTenantSchema.parse({ legalName: 'Test Co', slug: 'test-co' });
     expect(p.baseCurrency).toBe('MYR');
   });
   it('tables responsive safe, 44px actions', () => {
