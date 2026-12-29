@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { createOrganizationSchema } from '../../src/modules/organization/dto/organization.dto';
+import { createTenantSchema } from '../../src/modules/organization/dto/organization.dto';
 const read = (p: string) => readFileSync(p, 'utf8');
 describe('retest blockers + tables', () => {
   it('undo finds exception by entity, not first 500', () => {
@@ -18,7 +18,7 @@ describe('retest blockers + tables', () => {
     expect(read('frontend/src/app/(dashboard)/invoices/page.tsx')).toMatch(/Delete cancelled/);
   });
   it('workspace currency default MYR not USD', () => {
-    const p = createOrganizationSchema.parse({ legalName: 'Test Co' });
+    const p = createTenantSchema.parse({ legalName: 'Test Co' });
     expect(p.baseCurrency).toBe('MYR');
   });
   it('tables responsive safe, 44px actions', () => {
