@@ -665,7 +665,12 @@ export class BankProcessingService {
           bankAccount = accounts[0]!;
         }
         // Never silently attach an unidentified statement to a real account.
-        if (!bankAccount && !isSampleUpload && accounts.length > 0 && !(targetBankName && targetAcctLast4)) {
+        if (
+          !bankAccount &&
+          !isSampleUpload &&
+          accounts.length > 0 &&
+          !(targetBankName && targetAcctLast4)
+        ) {
           throw new ValidationError(
             'Choose which bank account this statement belongs to, then upload again. We will not guess and attach it to a real account.',
           );
@@ -701,7 +706,11 @@ export class BankProcessingService {
 
             bankAccount = await this.createBankAccount(tenantId, userId, {
               ledgerAccountId: cashAccount.id,
-              accountName: isSampleUpload ? 'Sample Bank Account' : targetBankName ? `${targetBankName} Account` : 'Main Bank Account',
+              accountName: isSampleUpload
+                ? 'Sample Bank Account'
+                : targetBankName
+                  ? `${targetBankName} Account`
+                  : 'Main Bank Account',
               institutionName: isSampleUpload ? 'Sample Bank' : targetBankName || 'Main Bank',
               accountType: (['CHECKING', 'SAVINGS', 'CREDIT_CARD'].includes(targetAcctType)
                 ? targetAcctType
@@ -988,7 +997,9 @@ export class BankProcessingService {
         const dupInputs: CreateExceptionInput[] = [];
         for (const dup of duplicateRows) {
           const originalId = dup.existingTxId || byHash.get(dup.txHash)?.id;
-          if (!originalId) {continue;}
+          if (!originalId) {
+            continue;
+          }
           dupInputs.push({
             tenantId,
             entityType: 'BANK_TRANSACTION',
@@ -3953,7 +3964,9 @@ export class BankProcessingService {
   /** Undo approval by bank transaction id (for All-rows Undo button). */
   async undoTransactionApproval(tenantId: string, userId: string, transactionId: string) {
     const proposal = await this.bankingRepo.findProposalByTransactionId(tenantId, transactionId);
-    if (!proposal) {throw new NotFoundError('Proposal', transactionId);}
+    if (!proposal) {
+      throw new NotFoundError('Proposal', transactionId);
+    }
     const exceptions = await this.bankingRepo.listExceptionItems(tenantId, { limit: 500 });
     const exc = exceptions.find(
       (e) => e.entityType === 'PROPOSAL' && e.entityId === proposal.id && e.status !== 'OPEN',

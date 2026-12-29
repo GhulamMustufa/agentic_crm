@@ -122,8 +122,12 @@ export class PrismaCounterpartyRepository implements ICounterpartyRepository {
       where: { id, tenantId },
       include: { _count: { select: { invoices: true, payments: true, proposals: true } } },
     });
-    if (!item) {return false;}
-    if (item._count.invoices + item._count.payments + item._count.proposals > 0) {return false;}
+    if (!item) {
+      return false;
+    }
+    if (item._count.invoices + item._count.payments + item._count.proposals > 0) {
+      return false;
+    }
     await this.prisma.counterparty.delete({ where: { id } });
     return true;
   }

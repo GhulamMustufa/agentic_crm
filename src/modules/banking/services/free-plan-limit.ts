@@ -25,8 +25,12 @@ export function isSampleStatement(
   fileSha256?: string | null,
   metadata?: Record<string, unknown> | null,
 ): boolean {
-  if (metadata?.isSample === true) {return true;}
-  if (fileName === 'sample-statement.csv' && fileSha256 === SAMPLE_STATEMENT_SHA256) {return true;}
+  if (metadata?.isSample === true) {
+    return true;
+  }
+  if (fileName === 'sample-statement.csv' && fileSha256 === SAMPLE_STATEMENT_SHA256) {
+    return true;
+  }
   // QA / demo sample files (sample-good.csv, sample-messy.csv) are free too.
   return /^sample[-_](?!statement\.csv$).*\.csv$/i.test(fileName);
 }

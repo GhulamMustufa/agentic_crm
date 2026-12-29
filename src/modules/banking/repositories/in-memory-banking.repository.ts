@@ -310,7 +310,9 @@ export class InMemoryBankingRepository implements IBankingRepository {
     metadata: Record<string, unknown>,
   ): Promise<BankStatementEntity> {
     const stmt = await this.findBankStatementById(tenantId, id);
-    if (!stmt) {throw new NotFoundError('Bank Statement', id);}
+    if (!stmt) {
+      throw new NotFoundError('Bank Statement', id);
+    }
     stmt.metadata = metadata;
     stmt.updatedAt = new Date();
     this.statements.set(stmt.id, { ...stmt });

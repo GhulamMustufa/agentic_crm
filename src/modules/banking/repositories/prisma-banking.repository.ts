@@ -505,7 +505,9 @@ export class PrismaBankingRepository implements IBankingRepository {
     metadata: Record<string, unknown>,
   ): Promise<BankStatementEntity> {
     const existing = await this.findBankStatementById(tenantId, id);
-    if (!existing) {throw new NotFoundError('Bank Statement', id);}
+    if (!existing) {
+      throw new NotFoundError('Bank Statement', id);
+    }
     const updated = await this.prisma.bankStatement.update({
       where: { id },
       data: { metadata: metadata as never, version: { increment: 1 } },
