@@ -3,6 +3,7 @@ import {
   Post,
   Get,
   Patch,
+  Delete,
   Param,
   Body,
   Query,
@@ -77,5 +78,11 @@ export class CounterpartyController {
     const tenantId = this.requireTenant(user);
     const item = await this.counterpartyService.updateCounterparty(tenantId, user.userId, id, dto);
     return { data: item };
+  }
+  @Delete(':id')
+  async deleteCounterparty(@CurrentUser() user: TenantSessionContext, @Param('id') id: string) {
+    const tenantId = this.requireTenant(user);
+    const result = await this.counterpartyService.deleteCounterparty(tenantId, user.userId, id);
+    return { data: result };
   }
 }

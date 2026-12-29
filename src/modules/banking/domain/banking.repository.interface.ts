@@ -156,6 +156,11 @@ export interface IBankingRepository {
     totalCreditsCents: bigint,
     closingBalanceCents: bigint,
   ): Promise<BankStatementEntity>;
+  updateBankStatementMetadata?(
+    tenantId: string,
+    id: string,
+    metadata: Record<string, unknown>,
+  ): Promise<BankStatementEntity>;
   deleteFailedBankStatementWithoutTransactions(tenantId: string, id: string): Promise<boolean>;
   /**
    * Delete a statement and its unapproved rows/review items, tenant-scoped.
@@ -197,11 +202,12 @@ export interface IBankingRepository {
       offset?: number;
       page?: number;
       pageSize?: number;
+      search?: string;
     },
   ): Promise<BankTransactionEntity[]>;
   countTransactions?(
     tenantId: string,
-    options?: { bankAccountId?: string; status?: BankTransactionStatus },
+    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
   ): Promise<number>;
   updateTransactionStatus(
     tenantId: string,
@@ -275,11 +281,12 @@ export interface IBankingRepository {
       offset?: number;
       page?: number;
       pageSize?: number;
+      search?: string;
     },
   ): Promise<ExceptionItemEntity[]>;
   countExceptionItems?(
     tenantId: string,
-    options?: { status?: ExceptionStatus; severity?: ExceptionSeverity },
+    options?: { status?: ExceptionStatus; severity?: ExceptionSeverity; search?: string },
   ): Promise<number>;
   updateExceptionStatus(
     tenantId: string,

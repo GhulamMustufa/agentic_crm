@@ -117,6 +117,17 @@ export class PrismaCounterpartyRepository implements ICounterpartyRepository {
     return items.map((item) => this.toDomainEntity(item));
   }
 
+  async deleteIfUnused(tenantId: string, id: string): Promise<boolean> {
+    const item = await this.prisma.counterparty.findFirst({
+      where: { id, tenantId },
+      include: { _count: { select: { invoices: true, payments: true, proposals: true } } },
+    });
+    if (!item) {return false;}
+    if (item._count.invoices + item._count.payments + item._count.proposals > 0) {return false;}
+    await this.prisma.counterparty.delete({ where: { id } });
+    return true;
+  }
+
   async update(
     tenantId: string,
     id: string,

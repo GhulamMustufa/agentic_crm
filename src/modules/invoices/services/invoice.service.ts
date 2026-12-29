@@ -89,7 +89,9 @@ export class InvoiceService {
       invoiceNumber: dto.invoiceNumber,
       issueDate: dto.issueDate,
       dueDate: dto.dueDate,
-      currency: dto.currency,
+      currency: (
+        dto.currency || (await this.ledgerService.getTenantBaseCurrency(tenantId))
+      ).toUpperCase(),
       subtotalCents,
       taxCents,
       totalCents,
@@ -156,7 +158,11 @@ export class InvoiceService {
       invoiceNumber: dto.invoiceNumber,
       issueDate: dto.issueDate,
       dueDate: dto.dueDate,
-      currency: dto.currency,
+      currency: (
+        dto.currency ||
+        existing.currency ||
+        (await this.ledgerService.getTenantBaseCurrency(tenantId))
+      ).toUpperCase(),
       subtotalCents,
       taxCents,
       totalCents,

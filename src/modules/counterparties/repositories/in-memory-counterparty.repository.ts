@@ -83,6 +83,13 @@ export class InMemoryCounterpartyRepository implements ICounterpartyRepository {
       .map((c) => ({ ...c }));
   }
 
+  async deleteIfUnused(tenantId: string, id: string): Promise<boolean> {
+    const item = this.counterparties.get(id);
+    if (!item || item.tenantId !== tenantId) {return false;}
+    this.counterparties.delete(id);
+    return true;
+  }
+
   async update(
     tenantId: string,
     id: string,

@@ -33,6 +33,7 @@ export interface ICounterpartyRepository {
     tenantId: string,
     updates: Array<{ id: string; defaultAccountId: string }>,
   ): Promise<void>;
+  deleteIfUnused?(tenantId: string, id: string): Promise<boolean>;
   update(
     tenantId: string,
     id: string,

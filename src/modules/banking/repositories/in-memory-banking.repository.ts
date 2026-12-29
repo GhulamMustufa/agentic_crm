@@ -304,6 +304,19 @@ export class InMemoryBankingRepository implements IBankingRepository {
     return { ...stmt };
   }
 
+  async updateBankStatementMetadata(
+    tenantId: string,
+    id: string,
+    metadata: Record<string, unknown>,
+  ): Promise<BankStatementEntity> {
+    const stmt = await this.findBankStatementById(tenantId, id);
+    if (!stmt) {throw new NotFoundError('Bank Statement', id);}
+    stmt.metadata = metadata;
+    stmt.updatedAt = new Date();
+    this.statements.set(stmt.id, { ...stmt });
+    return { ...stmt };
+  }
+
   async incrementStatementRetryCount(tenantId: string, id: string): Promise<BankStatementEntity> {
     const stmt = await this.findBankStatementById(tenantId, id);
     if (!stmt) {
@@ -422,7 +435,7 @@ export class InMemoryBankingRepository implements IBankingRepository {
 
   async countTransactions(
     tenantId: string,
-    options?: { bankAccountId?: string; status?: BankTransactionStatus },
+    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
   ): Promise<number> {
     return Array.from(this.transactions.values()).filter((t) => {
       if (t.tenantId !== tenantId) {
@@ -432,6 +445,14 @@ export class InMemoryBankingRepository implements IBankingRepository {
         return false;
       }
       if (options?.status && t.status !== options.status) {
+        return false;
+      }
+      if (
+        options?.search &&
+        !`${t.rawDescription} ${t.normalizedPayee || ''} ${t.referenceNumber || ''}`
+          .toLowerCase()
+          .includes(options.search.toLowerCase())
+      ) {
         return false;
       }
       return true;
@@ -447,6 +468,7 @@ export class InMemoryBankingRepository implements IBankingRepository {
       offset?: number;
       page?: number;
       pageSize?: number;
+      search?: string;
     },
   ): Promise<BankTransactionEntity[]> {
     const limit = options?.limit ?? (options?.pageSize ? Number(options.pageSize) : undefined);
@@ -462,6 +484,14 @@ export class InMemoryBankingRepository implements IBankingRepository {
           return false;
         }
         if (options?.status && t.status !== options.status) {
+          return false;
+        }
+        if (
+          options?.search &&
+          !`${t.rawDescription} ${t.normalizedPayee || ''} ${t.referenceNumber || ''}`
+            .toLowerCase()
+            .includes(options.search.toLowerCase())
+        ) {
           return false;
         }
         return true;
@@ -669,7 +699,7 @@ export class InMemoryBankingRepository implements IBankingRepository {
 
   async countExceptionItems(
     tenantId: string,
-    options?: { status?: ExceptionStatus; severity?: ExceptionSeverity },
+    options?: { status?: ExceptionStatus; severity?: ExceptionSeverity; search?: string },
   ): Promise<number> {
     return Array.from(this.exceptions.values()).filter((e) => {
       if (e.tenantId !== tenantId) {
@@ -694,6 +724,7 @@ export class InMemoryBankingRepository implements IBankingRepository {
       offset?: number;
       page?: number;
       pageSize?: number;
+      search?: string;
     },
   ): Promise<ExceptionItemEntity[]> {
     const limit = options?.limit ?? (options?.pageSize ? Number(options.pageSize) : undefined);
@@ -709,6 +740,12 @@ export class InMemoryBankingRepository implements IBankingRepository {
           return false;
         }
         if (options?.severity && e.severity !== options.severity) {
+          return false;
+        }
+        if (
+          options?.search &&
+          !`${e.reason} ${e.exceptionType}`.toLowerCase().includes(options.search.toLowerCase())
+        ) {
           return false;
         }
         return true;

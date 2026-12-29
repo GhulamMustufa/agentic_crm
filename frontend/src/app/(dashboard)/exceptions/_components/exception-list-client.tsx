@@ -139,12 +139,13 @@ export function ExceptionListClient({
     isPlaceholderData,
     isFetching,
   } = useQuery<PaginatedExceptionsResult>({
-    queryKey: [...exceptionKeys.lists(), tenantCurrency, currentPage, pageSize],
+    queryKey: [...exceptionKeys.lists(), tenantCurrency, currentPage, pageSize, searchTerm],
     queryFn: () =>
       getPendingExceptions({
         page: currentPage,
         pageSize,
         fallbackCurrency: tenantCurrency,
+        search: searchTerm,
       }),
     placeholderData: keepPreviousData,
   });

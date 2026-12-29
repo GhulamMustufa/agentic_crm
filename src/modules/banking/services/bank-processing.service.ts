@@ -637,15 +637,38 @@ export class BankProcessingService {
         const targetAcctType = dto.manualAccountType || parsedData.accountType || 'CHECKING';
         const accounts = await this.listBankAccounts(tenantId);
 
+        const isSampleUpload =
+          isSampleStatement(dto.fileName, fileSha256) ||
+          (parsedData.transactions.length > 0 &&
+            parsedData.transactions.every((t) => /\bSAMPLE\b/i.test(t.description || '')));
         // Keep detected-bank matching first when the statement identifies one.
-        if (targetBankName && targetAcctLast4) {
-          bankAccount = accounts.find((a) => a.accountNumberLast4 === targetAcctLast4) || null;
-        }
-
-        if (!bankAccount) {
+        // Last-4 alone is not proof: bank name must match too.
+        if (targetBankName && targetAcctLast4 && !isSampleUpload) {
           bankAccount =
-            accounts.find((a) => a.accountName === 'Main Bank Account') ||
-            (accounts.length === 1 ? accounts[0]! : null);
+            accounts.find(
+              (a) =>
+                a.accountNumberLast4 === targetAcctLast4 &&
+                a.institutionName.toLowerCase().includes(targetBankName.toLowerCase()),
+            ) || null;
+        }
+        if (!bankAccount && isSampleUpload) {
+          bankAccount = accounts.find((a) => a.accountName === 'Sample Bank Account') || null;
+        }
+        // Sole placeholder Main 0000 (auto-created, not a real bank) may be reused.
+        if (
+          !bankAccount &&
+          !isSampleUpload &&
+          accounts.length === 1 &&
+          accounts[0]!.accountName === 'Main Bank Account' &&
+          accounts[0]!.accountNumberLast4 === '0000'
+        ) {
+          bankAccount = accounts[0]!;
+        }
+        // Never silently attach an unidentified statement to a real account.
+        if (!bankAccount && !isSampleUpload && accounts.length > 0 && !(targetBankName && targetAcctLast4)) {
+          throw new ValidationError(
+            'Choose which bank account this statement belongs to, then upload again. We will not guess and attach it to a real account.',
+          );
         }
 
         if (!bankAccount) {
@@ -678,8 +701,8 @@ export class BankProcessingService {
 
             bankAccount = await this.createBankAccount(tenantId, userId, {
               ledgerAccountId: cashAccount.id,
-              accountName: 'Main Bank Account',
-              institutionName: targetBankName || 'Main Bank',
+              accountName: isSampleUpload ? 'Sample Bank Account' : targetBankName ? `${targetBankName} Account` : 'Main Bank Account',
+              institutionName: isSampleUpload ? 'Sample Bank' : targetBankName || 'Main Bank',
               accountType: (['CHECKING', 'SAVINGS', 'CREDIT_CARD'].includes(targetAcctType)
                 ? targetAcctType
                 : 'CHECKING') as 'CHECKING' | 'SAVINGS' | 'CREDIT_CARD',
@@ -743,6 +766,10 @@ export class BankProcessingService {
         parserVersion: parsedData.parserVersion || '2.0.0',
         metadata: {
           ...parsedData.metadata,
+          isSample:
+            isSampleStatement(dto.fileName, fileSha256) ||
+            (parsedData.transactions.length > 0 &&
+              parsedData.transactions.every((t) => /\bSAMPLE\b/i.test(t.description || ''))),
           validation: validation.auditEvidence,
           balanceProof: {
             status:
@@ -859,7 +886,12 @@ export class BankProcessingService {
           )
         : new Map<string, BankTransactionEntity>();
 
-      const duplicateExceptionInputs: CreateExceptionInput[] = [];
+      const duplicateRows: Array<{
+        line: (typeof parsedData.transactions)[number];
+        txHash: string;
+        existingTxId?: string;
+        sourceRowIndex: number;
+      }> = [];
 
       for (let idx = 0; idx < parsedData.transactions.length; idx++) {
         if (idx % 500 === 0 && idx > 0) {
@@ -877,14 +909,11 @@ export class BankProcessingService {
             : null);
 
         if (existingTx || seenHashesInBatch.has(txHash)) {
-          duplicateExceptionInputs.push({
-            tenantId,
-            entityType: 'BANK_TRANSACTION',
-            entityId: existingTx?.id || statement.id,
-            exceptionType: 'DUPLICATE_TRANSACTION',
-            severity: 'MEDIUM',
-            reason: `Transaction line duplicate: '${line.description}' on ${line.date} for $${Number(line.amountCents) / 100} already recorded`,
-            evidence: [{ transactionHash: txHash, existingTxId: existingTx?.id }],
+          duplicateRows.push({
+            line,
+            txHash,
+            existingTxId: existingTx?.id,
+            sourceRowIndex: line.sourceRowIndex ?? idx,
           });
           continue;
         }
@@ -920,22 +949,9 @@ export class BankProcessingService {
         });
       }
 
-      if (duplicateExceptionInputs.length > 0) {
-        if (this.bankingRepo.createExceptionItems) {
-          const createdDupExceptions =
-            await this.bankingRepo.createExceptionItems(duplicateExceptionInputs);
-          generatedExceptions.push(...createdDupExceptions);
-        } else {
-          for (const excInput of duplicateExceptionInputs) {
-            const exc = await this.bankingRepo.createExceptionItem(excInput);
-            generatedExceptions.push(exc);
-          }
-        }
-      }
-
       // Statement totals must match the rows actually saved: duplicate
       // lines skipped above must not be counted twice in the totals.
-      if (duplicateExceptionInputs.length > 0 && this.bankingRepo.updateBankStatementTotals) {
+      if (duplicateRows.length > 0 && this.bankingRepo.updateBankStatementTotals) {
         let savedCredits = 0n;
         let savedDebits = 0n;
         for (const line of validLinesToPersist) {
@@ -963,6 +979,47 @@ export class BankProcessingService {
         const chunk = validLinesToPersist.slice(i, i + 500);
         persistedTransactions.push(...(await this.bankingRepo.createBankTransactions(chunk)));
         await new Promise((resolve) => setImmediate(resolve));
+      }
+
+      // Duplicate warnings link to the real saved row (never a phantom
+      // statement-level $0 review item), and counts match saved rows.
+      if (duplicateRows.length > 0) {
+        const byHash = new Map(persistedTransactions.map((t) => [t.transactionHash, t]));
+        const dupInputs: CreateExceptionInput[] = [];
+        for (const dup of duplicateRows) {
+          const originalId = dup.existingTxId || byHash.get(dup.txHash)?.id;
+          if (!originalId) {continue;}
+          dupInputs.push({
+            tenantId,
+            entityType: 'BANK_TRANSACTION',
+            entityId: originalId,
+            exceptionType: 'DUPLICATE_TRANSACTION',
+            severity: 'MEDIUM',
+            reason: `Duplicate row skipped: '${dup.line.description}' on ${dup.line.date}. The first copy is kept; this copy was not saved again.`,
+            evidence: [{ transactionHash: dup.txHash, existingTxId: originalId }],
+          });
+        }
+        if (dupInputs.length > 0) {
+          const created = this.bankingRepo.createExceptionItems
+            ? await this.bankingRepo.createExceptionItems(dupInputs)
+            : await Promise.all(dupInputs.map((i) => this.bankingRepo.createExceptionItem(i)));
+          generatedExceptions.push(...created);
+        }
+        const meta = { ...((statement.metadata || {}) as Record<string, unknown>) };
+        const skipped = Array.isArray(meta.skippedRows) ? [...(meta.skippedRows as unknown[])] : [];
+        for (const dup of duplicateRows) {
+          skipped.push({
+            row: dup.sourceRowIndex + 2,
+            reason: 'duplicate row — first copy kept, this copy skipped',
+          });
+        }
+        meta.keptRowCount = persistedTransactions.length;
+        meta.skippedRows = skipped;
+        meta.skippedRowCount = skipped.length;
+        statement.metadata = meta;
+        if (this.bankingRepo.updateBankStatementMetadata) {
+          await this.bankingRepo.updateBankStatementMetadata(tenantId, statement.id, meta);
+        }
       }
 
       // 7. Load Tenant Knowledge Base for AI Evaluation
@@ -1868,6 +1925,7 @@ export class BankProcessingService {
       offset?: number;
       page?: number;
       pageSize?: number;
+      search?: string;
     },
   ): Promise<ExceptionItemEntity[]> {
     return this.bankingRepo.listExceptionItems(tenantId, options);
@@ -1878,6 +1936,7 @@ export class BankProcessingService {
     options?: {
       status?: 'OPEN' | 'RESOLVED' | 'DISMISSED';
       severity?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+      search?: string;
     },
   ): Promise<number> {
     if (this.bankingRepo.countExceptionItems) {
@@ -3867,7 +3926,7 @@ export class BankProcessingService {
 
   async countTransactions(
     tenantId: string,
-    options?: { bankAccountId?: string; status?: BankTransactionStatus },
+    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
   ): Promise<number> {
     if (this.bankingRepo.countTransactions) {
       return this.bankingRepo.countTransactions(tenantId, options);
@@ -3885,9 +3944,24 @@ export class BankProcessingService {
       offset?: number;
       page?: number;
       pageSize?: number;
+      search?: string;
     },
   ): Promise<BankTransactionEntity[]> {
     return this.bankingRepo.listTransactions(tenantId, options);
+  }
+
+  /** Undo approval by bank transaction id (for All-rows Undo button). */
+  async undoTransactionApproval(tenantId: string, userId: string, transactionId: string) {
+    const proposal = await this.bankingRepo.findProposalByTransactionId(tenantId, transactionId);
+    if (!proposal) {throw new NotFoundError('Proposal', transactionId);}
+    const exceptions = await this.bankingRepo.listExceptionItems(tenantId, { limit: 500 });
+    const exc = exceptions.find(
+      (e) => e.entityType === 'PROPOSAL' && e.entityId === proposal.id && e.status !== 'OPEN',
+    );
+    if (!exc) {
+      throw new UnprocessableEntityError('This row has no approval to undo.');
+    }
+    return this.undoExceptionResolution(tenantId, userId, exc.id);
   }
 
   async getStatementUploadResult(

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 
-import { ValidationError, NotFoundError } from '../../../core/errors/app-error';
+import { ValidationError, NotFoundError, ConflictError } from '../../../core/errors/app-error';
 import { AuditService } from '../../audit/services/audit.service';
 import {
   COUNTERPARTY_REPOSITORY_TOKEN,
@@ -120,5 +120,26 @@ export class CounterpartyService {
     });
 
     return updated;
+  }
+  async deleteCounterparty(tenantId: string, userId: string, id: string) {
+    const existing = await this.findById(tenantId, id);
+    const deleted = this.counterpartyRepo.deleteIfUnused
+      ? await this.counterpartyRepo.deleteIfUnused(tenantId, id)
+      : false;
+    if (!deleted) {
+      throw new ConflictError(
+        'This customer/supplier has invoices or payments in your books, so it cannot be deleted. Cancel those first.',
+      );
+    }
+    await this.auditService.recordEvent({
+      tenantId,
+      action: 'COUNTERPARTY_DELETED',
+      entityType: 'COUNTERPARTY',
+      entityId: id,
+      actorType: 'USER',
+      actorId: userId,
+      previousState: { legalName: existing.legalName },
+    });
+    return { deleted: true };
   }
 }
