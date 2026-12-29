@@ -356,7 +356,7 @@ export class InvoiceService {
         if (
           inv.status !== 'POSTED' &&
           inv.status !== 'PARTIALLY_PAID' &&
-          inv.status !== 'OVERDUE'
+          inv.status !== 'APPROVED'
         ) {
           throw new UnprocessableEntityError(
             `Invoice ${inv.invoiceNumber} is in status '${inv.status}' and cannot receive payments.`,

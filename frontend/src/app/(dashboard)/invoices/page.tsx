@@ -1279,7 +1279,7 @@ export default function InvoicesPage() {
                                 )}
                                 Save to books
                               </Button>
-                            ) : inv.status === 'POSTED' || inv.status === 'OVERDUE' ? (
+                            ) : inv.status === 'POSTED' || inv.status === 'APPROVED' || inv.status === 'PARTIALLY_PAID' || inv.status === 'OVERDUE' ? (
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="text-xs text-muted-foreground flex items-center gap-1">
                                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
@@ -1383,7 +1383,7 @@ export default function InvoicesPage() {
                               )}
                               Save to books
                             </Button>
-                          ) : inv.status === 'POSTED' || inv.status === 'OVERDUE' ? (
+                          ) : inv.status === 'POSTED' || inv.status === 'APPROVED' || inv.status === 'PARTIALLY_PAID' || inv.status === 'OVERDUE' ? (
                             <div className="flex items-center gap-2">
                               <span className="text-xs text-muted-foreground flex items-center gap-1 font-medium">
                                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />

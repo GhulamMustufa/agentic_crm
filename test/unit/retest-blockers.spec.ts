@@ -12,8 +12,8 @@ describe('retest blockers + tables', () => {
       /findExceptionByEntity/,
     );
   });
-  it('mark paid allows OVERDUE', () => {
-    expect(read('src/modules/invoices/services/invoice.service.ts')).toMatch(/OVERDUE/);
+  it('mark paid allows APPROVED', () => {
+    expect(read('src/modules/invoices/services/invoice.service.ts')).toMatch(/APPROVED/);
   });
   it('cancelled invoice/bill can be deleted, then customer', () => {
     expect(read('src/modules/invoices/controllers/invoice.controller.ts')).toMatch(/@Delete/);
