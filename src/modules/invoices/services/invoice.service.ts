@@ -303,21 +303,106 @@ export class InvoiceService {
     return updated;
   }
 
+  /**
+   * True when a bank row settled (part of) this invoice. That
+   * settlement has no payment allocation, so it shows up only as
+   * amount settled beyond the allocated total, or as an approved
+   * bank proposal still linked to the invoice. Delete and void
+   * share this check so neither can bypass the other.
+   */
+  private async isBankPaid(
+    tenantId: string,
+    invoice: InvoiceEntity,
+    allocatedCents: bigint,
+  ): Promise<boolean> {
+    const settledCents = invoice.totalCents - invoice.amountDueCents;
+    if (settledCents > allocatedCents) {
+      return true;
+    }
+    if (!this.prisma) {
+      return false;
+    }
+    const proposal = await this.prisma.proposal
+      .findFirst({
+        where: { tenantId, invoiceId: invoice.id, status: 'APPROVED' },
+        select: { id: true },
+      })
+      .catch(() => null);
+    return !!proposal;
+  }
+
   async deleteInvoice(tenantId: string, userId: string, id: string) {
     const inv = await this.invoiceRepo.findInvoiceById(tenantId, id);
     if (!inv) {
       throw new NotFoundError('Invoice', id);
     }
-    if (inv.status !== 'VOID' && inv.status !== 'DRAFT') {
+    // Paid/posted invoices can be deleted too, but books must be
+    // reversed first so profit/balance return to what they were.
+    // History stays: reversal entries are added, nothing is erased
+    // from the ledger.
+    const allocations = await this.invoiceRepo.listAllocationsForInvoice(tenantId, id);
+    const payments = await this.invoiceRepo.listPayments(tenantId, inv.counterpartyId);
+    const linkedPayments = payments.filter((pay) =>
+      allocations.some((a) => a.paymentId === pay.id),
+    );
+    for (const pay of linkedPayments) {
+      const otherAllocations = (pay.allocations ?? []).filter((a) => a.invoiceId !== id);
+      if (otherAllocations.length > 0) {
+        throw new UnprocessableEntityError(
+          'This payment also pays another invoice, so this invoice cannot be deleted alone. Nothing was changed.',
+        );
+      }
+    }
+    const allocatedCents = allocations.reduce((sum, a) => sum + a.allocatedAmountCents, 0n);
+    if (await this.isBankPaid(tenantId, inv, allocatedCents)) {
       throw new UnprocessableEntityError(
-        'Only cancelled or draft invoices/bills can be deleted. Cancel it first.',
+        'This invoice was paid by a bank row. Undo that bank row in Review first, then delete this invoice. Nothing was changed.',
       );
+    }
+    // One bulk reversal: entries already REVERSED are skipped, so
+    // retrying after a mid-delete failure cannot double-reverse
+    // or get stuck.
+    const reversals = [
+      ...linkedPayments
+        .filter((pay) => pay.journalEntryId)
+        .map((pay) => ({
+          entryId: pay.journalEntryId!,
+          reason: `Invoice ${inv.invoiceNumber} deleted: payment reversed`,
+          reversalDate: pay.paymentDate,
+        })),
+      ...(inv.journalEntryId && inv.status !== 'VOID'
+        ? [
+            {
+              entryId: inv.journalEntryId,
+              reason: `Invoice ${inv.invoiceNumber} deleted`,
+              reversalDate: inv.issueDate,
+            },
+          ]
+        : []),
+    ];
+    if (reversals.length > 0) {
+      await this.ledgerService.reverseJournalEntries(tenantId, userId, reversals);
     }
     const deleted = await this.invoiceRepo.deleteInvoice?.(tenantId, id);
     if (!deleted) {
-      throw new UnprocessableEntityError('Could not delete this invoice.');
+      throw new UnprocessableEntityError('Could not delete this invoice. Please try again.');
     }
-    void userId;
+    // Audit is best-effort after the delete: failing here must not
+    // report failure for an invoice that is already gone.
+    try {
+      await this.auditService.recordEvent({
+        tenantId,
+        action: 'INVOICE_DELETED',
+        entityType: 'INVOICE',
+        entityId: id,
+        actorType: 'USER',
+        actorId: userId,
+        previousState: { status: inv.status, invoiceNumber: inv.invoiceNumber },
+      });
+    } catch {
+      // Books and delete already done; audit retry is not worth
+      // telling the user the delete failed.
+    }
     return { deleted: true };
   }
   async recordPayment(
@@ -501,6 +586,17 @@ export class InvoiceService {
     }
 
     const allocations = await this.invoiceRepo.listAllocationsForInvoice(tenantId, invoiceId);
+    // Bank check first: a bank row settles with no allocation, so
+    // allocations alone miss it, and in a mixed manual + bank case
+    // undoing the bank row is the first step the user must take.
+    // Voiding now would reverse the invoice but leave the bank
+    // entry recorded against a cancelled invoice.
+    const allocatedCents = allocations.reduce((sum, a) => sum + a.allocatedAmountCents, 0n);
+    if (await this.isBankPaid(tenantId, invoice, allocatedCents)) {
+      throw new UnprocessableEntityError(
+        'This invoice was paid by a bank row. Undo that bank row in Review first, then cancel this invoice. Nothing was changed.',
+      );
+    }
     if (allocations.length > 0) {
       throw new UnprocessableEntityError(
         'Cannot void invoice with existing payments. Reverse allocations first.',
@@ -509,10 +605,15 @@ export class InvoiceService {
 
     // If posted, reverse the ledger journal entry
     if (invoice.journalEntryId) {
-      await this.ledgerService.reverseJournalEntry(tenantId, userId, invoice.journalEntryId, {
-        reason: `Invoice ${invoice.invoiceNumber} voided: ${dto.reason}`,
-        reversalDate: invoice.issueDate,
-      });
+      // Bulk reversal skips already-REVERSED entries: void retry
+      // after a mid-void failure cannot get stuck or double-reverse.
+      await this.ledgerService.reverseJournalEntries(tenantId, userId, [
+        {
+          entryId: invoice.journalEntryId,
+          reason: `Invoice ${invoice.invoiceNumber} voided: ${dto.reason}`,
+          reversalDate: invoice.issueDate,
+        },
+      ]);
     }
 
     const updated = await this.invoiceRepo.updateInvoiceStatus(tenantId, invoice.id, 'VOID');

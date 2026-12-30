@@ -51,6 +51,7 @@ import { formatCurrency, formatIsoDate } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import { ExceptionClustersBanner } from './exception-clusters-banner';
 import { stableButtonCount } from '@/lib/group-list';
+import { allDoneState, shouldApproveOnEnter } from '@/lib/qa-gate';
 import { PatternBulkCard } from './pattern-bulk-card';
 import { ReviewCard, type LastApproved } from './review-card';
 import {
@@ -78,6 +79,16 @@ const STANDARD_CATEGORIES = [
   { code: '4010', name: 'Direct Customer Revenue', type: 'REVENUE' },
 ];
 
+/** Categories that fit money direction (same guard as server). */
+function categoriesForDirection(direction?: 'INFLOW' | 'OUTFLOW') {
+  return STANDARD_CATEGORIES.filter((cat) => {
+    if (cat.code === '3020') return true;
+    if (direction === 'INFLOW') return cat.type === 'REVENUE' || cat.code === '1200';
+    if (direction === 'OUTFLOW') return cat.type === 'EXPENSE';
+    return true;
+  });
+}
+
 export function ExceptionListClient({
   initialData,
   searchTerm = '',
@@ -91,6 +102,7 @@ export function ExceptionListClient({
   const [mobileView, setMobileView] = React.useState<'list' | 'detail'>('list');
   const [showRawMemo, setShowRawMemo] = React.useState(false);
   const [selectedCategoryCode, setSelectedCategoryCode] = React.useState<string>('5020');
+  const [categoryForId, setCategoryForId] = React.useState<string | null>(null);
   const [rememberRule, setRememberRule] = React.useState(false);
   const [statusFilter, setStatusFilter] = React.useState<'ALL' | 'NEW_PAYEE' | 'NEEDS_CATEGORY'>(
     'ALL',
@@ -139,6 +151,8 @@ export function ExceptionListClient({
     isLoading,
     isPlaceholderData,
     isFetching,
+    isError,
+    refetch,
   } = useQuery<PaginatedExceptionsResult>({
     queryKey: [...exceptionKeys.lists(), tenantCurrency, currentPage, pageSize, searchTerm],
     queryFn: () =>
@@ -233,15 +247,21 @@ export function ExceptionListClient({
   React.useEffect(() => {
     if (selectedException) {
       setSelectedCategoryCode(selectedException.suggestedAccountCode || '5020');
+      setCategoryForId(selectedException.id);
       setShowRawMemo(false);
     }
   }, [selectedException?.id]);
 
   React.useEffect(() => {
     if (splittingItem) {
+      const allowed = categoriesForDirection(splittingItem.direction);
+      const suggested = allowed.some((c) => c.code === splittingItem.suggestedAccountCode)
+        ? splittingItem.suggestedAccountCode
+        : allowed[0]?.code || '3020';
+      const second = allowed.find((c) => c.code !== suggested)?.code || suggested;
       setSplitRows([
-        { accountCode: splittingItem.suggestedAccountCode || '6010', amountStr: '', memo: '' },
-        { accountCode: '6020', amountStr: '', memo: '' },
+        { accountCode: suggested, amountStr: '', memo: '' },
+        { accountCode: second, amountStr: '', memo: '' },
       ]);
     }
   }, [splittingItem?.id]);
@@ -729,6 +749,10 @@ export function ExceptionListClient({
   });
 
   const handleApprove = () => {
+    if (isPlaceholderData || isFetching) {
+      toast.info('Still loading the latest rows — please wait a moment.');
+      return;
+    }
     if (selectedId && !resolveMutation.isPending) {
       resolveMutation.mutate({ id: selectedId, category: selectedCategoryCode });
     }
@@ -752,21 +776,53 @@ export function ExceptionListClient({
     toast.info(`Skipped to next item (${nextIndex + 1} of ${filteredExceptions.length})`);
   };
 
-  // Keyboard shortcut listener (Enter = Approve, S = Skip)
+  // Keyboard shortcut listener (Enter = Approve, S = Skip).
+  // Enter on a button/link/input does that control's job only; a
+  // stale category from the previous card never approves backwards.
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
+      const target = e.target as HTMLElement | null;
+      const modalOpen =
+        confirmBatchModalOpen ||
+        !!splittingItem ||
+        !!document.querySelector('[role="dialog"], [aria-modal="true"]');
+      if (e.key === 'Enter') {
+        if (
+          shouldApproveOnEnter({
+            key: e.key,
+            shiftKey: e.shiftKey,
+            ctrlKey: e.ctrlKey,
+            metaKey: e.metaKey,
+            altKey: e.altKey,
+            repeat: e.repeat,
+            targetTag: target?.tagName,
+            targetRole: target?.getAttribute?.('role'),
+            targetInteractive: !!target?.closest?.(
+              'button, a, input, textarea, select, summary, label, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="option"], [tabindex]:not([tabindex="-1"])',
+            ),
+            targetIsContentEditable: !!target?.isContentEditable,
+            modalOpen,
+            pending: resolveMutation.isPending,
+            staleData: isPlaceholderData || isFetching || isLoading,
+            selectedId,
+            categoryCode: selectedCategoryCode,
+            categoryForId,
+            direction: selectedException?.direction,
+          })
+        ) {
+          e.preventDefault();
+          handleApprove();
+        }
+      } else if (
+        (e.key === 's' || e.key === 'S') &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !modalOpen &&
+        !(target instanceof HTMLInputElement) &&
+        !(target instanceof HTMLTextAreaElement) &&
+        !(target instanceof HTMLSelectElement) &&
+        !target?.isContentEditable
       ) {
-        return;
-      }
-
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        handleApprove();
-      } else if (e.key === 's' || e.key === 'S') {
         e.preventDefault();
         handleSkip();
       }
@@ -774,7 +830,7 @@ export function ExceptionListClient({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedId, selectedCategoryCode, filteredExceptions]);
+  });
 
   const getConfidenceBadge = (confidence: number) => {
     if (confidence >= 80) {
@@ -883,6 +939,66 @@ export function ExceptionListClient({
       );
     }
 
+    const emptyKind = allDoneState({
+      loadError: isError,
+      search: searchTerm,
+      overallCount: exceptionData?.overallCount,
+      filteredCount: 0,
+    });
+    if (emptyKind === 'error') {
+      return (
+        <div className="flex flex-col h-full pt-12">
+          <EmptyState
+            icon={AlertTriangle}
+            title="Could not load your review list"
+            description="The server did not answer. Your rows are still there — nothing was approved or lost. Please try again."
+            actionLabel="Try again"
+            onAction={() => void refetch()}
+          />
+        </div>
+      );
+    }
+    if (emptyKind === 'search-empty') {
+      return (
+        <div className="flex flex-col h-full pt-12">
+          <EmptyState
+            icon={CheckCircle2}
+            title={`No rows match “${searchTerm.trim()}”`}
+            description={
+              (exceptionData?.overallCount ?? 0) > 0
+                ? `${(exceptionData?.overallCount ?? 0).toLocaleString()} rows still need your OK. Clear the top search to see them.`
+                : 'Clear the top search to see all rows.'
+            }
+          />
+        </div>
+      );
+    }
+    if (emptyKind === 'more-left') {
+      return (
+        <div className="flex flex-col h-full pt-12">
+          <EmptyState
+            icon={Loader2}
+            title="Loading more rows…"
+            description={`${(exceptionData?.overallCount ?? 0).toLocaleString()} rows still need your OK.`}
+            actionLabel="Refresh"
+            onAction={() => void refetch()}
+          />
+        </div>
+      );
+    }
+    if (emptyKind === 'unknown') {
+      return (
+        <div className="flex flex-col h-full pt-12">
+          <EmptyState
+            icon={Loader2}
+            title="Checking your review list…"
+            description="We do not know yet if rows are left. Nothing was approved or lost."
+            actionLabel="Refresh"
+            onAction={() => void refetch()}
+          />
+        </div>
+      );
+    }
     return (
       <div className="flex flex-col h-full pt-12">
         <EmptyState
@@ -906,7 +1022,7 @@ export function ExceptionListClient({
   return (
     <div className="flex flex-col flex-1 min-h-0 space-y-3">
       {/* Approve by pattern first: many new names on a first statement */}
-      <PatternBulkCard />
+      <PatternBulkCard topSearch={searchTerm} />
 
       {/* Smart Payee Clusters Banner for bulk approvals */}
       <ExceptionClustersBanner items={filteredExceptions} topSearch={searchTerm} />
@@ -1054,9 +1170,12 @@ export function ExceptionListClient({
           item={selectedException}
           position={sessionReviewed + 1}
           total={sessionReviewed + Math.max(serverTotalCount, sortedExceptions.length)}
-          categories={STANDARD_CATEGORIES}
+          categories={categoriesForDirection(selectedException.direction)}
           selectedCategoryCode={selectedCategoryCode}
-          onCategoryChange={setSelectedCategoryCode}
+          onCategoryChange={(code) => {
+            setSelectedCategoryCode(code);
+            setCategoryForId(selectedException.id);
+          }}
           onApprove={handleApprove}
           onPersonal={() =>
             resolveMutation.mutate({
@@ -1404,6 +1523,13 @@ export function ExceptionListClient({
                     setSelectedId(exc.id);
                     setMobileView('detail');
                   }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedId(exc.id);
+                      setMobileView('detail');
+                    }
+                  }}
                   className={`w-full shrink-0 text-left p-3.5 rounded-xl border transition-all cursor-pointer relative ${
                     isSelected
                       ? 'border-primary bg-primary/5 shadow-sm ring-1 ring-primary/40'
@@ -1616,10 +1742,13 @@ export function ExceptionListClient({
                       </label>
                       <select
                         value={selectedCategoryCode}
-                        onChange={(e) => setSelectedCategoryCode(e.target.value)}
+                        onChange={(e) => {
+                          setSelectedCategoryCode(e.target.value);
+                          setCategoryForId(selectedException.id);
+                        }}
                         className="w-full h-9 px-3 text-xs bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary font-medium"
                       >
-                        {STANDARD_CATEGORIES.map((cat) => (
+                        {categoriesForDirection(selectedException.direction).map((cat) => (
                           <option key={cat.code} value={cat.code}>
                             {cat.code} — {cat.name} ({cat.type})
                           </option>
@@ -2088,7 +2217,7 @@ export function ExceptionListClient({
                       }}
                       className="w-full h-8 text-xs rounded-md border border-border bg-background px-2 font-medium"
                     >
-                      {STANDARD_CATEGORIES.map((cat) => (
+                      {categoriesForDirection(splittingItem.direction).map((cat) => (
                         <option key={cat.code} value={cat.code}>
                           {cat.code} - {cat.name}
                         </option>
@@ -2168,7 +2297,12 @@ export function ExceptionListClient({
                 onClick={() => {
                   setSplitRows((prev) => [
                     ...prev,
-                    { accountCode: '6010', amountStr: '', memo: '' },
+                    {
+                      accountCode:
+                        categoriesForDirection(splittingItem.direction)[0]?.code || '3020',
+                      amountStr: '',
+                      memo: '',
+                    },
                   ]);
                 }}
                 disabled={splitRows.length >= 10 || resolveMutation.isPending}

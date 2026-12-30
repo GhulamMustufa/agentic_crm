@@ -375,14 +375,9 @@ export async function getPendingExceptions(
       totalPages,
     };
   } catch (err) {
+    // A server error must never look like an empty queue ("All done").
     console.warn('Could not fetch exceptions from backend:', err);
-    return {
-      items: [],
-      totalCount: 0,
-      totalPages: 1,
-      page: 1,
-      pageSize: 50,
-    };
+    throw err;
   }
 }
 
@@ -442,6 +437,8 @@ export interface ExceptionCluster {
   bulkSafe?: boolean;
   bulkBlockReason?: string;
   exceptionIds: string[];
+  rowAmountsCents?: string[];
+  amountsTruncated?: boolean;
 }
 
 export async function getExceptionClusters(search = ''): Promise<ExceptionCluster[]> {
@@ -534,17 +531,19 @@ export interface PatternBulkPreviewPattern {
 export interface PatternBulkPreview {
   maxAmountCents: number;
   ownNameKnown: boolean;
+  truncated?: boolean;
   maxRowsPerApprove: number;
   patterns: PatternBulkPreviewPattern[];
 }
 
 export async function getPatternBulkPreview(
   maxAmountCents: number,
+  search = '',
 ): Promise<PatternBulkPreview | null> {
   try {
     const res = await apiClient.post<{ data: PatternBulkPreview }>(
       '/banking/exceptions/pattern-preview',
-      { maxAmountCents },
+      { maxAmountCents, search: search.trim() || undefined },
     );
     // Guard against a malformed payload: hide the card, never crash.
     if (!res.data || !Array.isArray(res.data.patterns)) return null;
@@ -564,6 +563,7 @@ export async function resolvePatternBulk(params: {
   maxAmountCents: number;
   currency: string;
   accountCode?: string;
+  search?: string;
 }): Promise<{
   resolvedCount: number;
   failedCount: number;

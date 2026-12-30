@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
 
 import { NotFoundError } from '../../../core/errors/app-error';
+import { matchesSearch } from '../utils/search-query';
 
 import type { BankAccountEntity } from '../domain/bank-account.entity';
 import type { BankStatementEntity, BankStatementStatus } from '../domain/bank-statement.entity';
@@ -38,6 +39,36 @@ export class InMemoryBankingRepository implements IBankingRepository {
   private readonly proposals = new Map<string, ProposalEntity>();
   private readonly exceptions = new Map<string, ExceptionItemEntity>();
   private readonly reconciliations = new Map<string, ReconciledTransactionEntity>();
+
+  private txMatchesSearch(t: BankTransactionEntity, search?: string): boolean {
+    return matchesSearch(
+      search,
+      [t.rawDescription, t.normalizedPayee, t.referenceNumber, t.categorySuggestion],
+      t.signedAmountCents,
+      t.currency || this.accounts.get(t.bankAccountId)?.currency,
+    );
+  }
+
+  private exceptionMatchesSearch(e: ExceptionItemEntity, search?: string): boolean {
+    if (!search?.trim()) {
+      return true;
+    }
+    const proposal = e.entityId ? this.proposals.get(e.entityId) : undefined;
+    const tx = proposal ? this.transactions.get(proposal.bankTransactionId) : undefined;
+    return matchesSearch(
+      search,
+      [
+        e.reason,
+        e.exceptionType,
+        tx?.rawDescription,
+        tx?.normalizedPayee,
+        tx?.referenceNumber,
+        tx?.categorySuggestion,
+      ],
+      tx?.signedAmountCents,
+      tx ? tx.currency || this.accounts.get(tx.bankAccountId)?.currency : undefined,
+    );
+  }
 
   // Bank Accounts
   async createBankAccount(input: CreateBankAccountInput): Promise<BankAccountEntity> {
@@ -459,12 +490,7 @@ export class InMemoryBankingRepository implements IBankingRepository {
       ) {
         return false;
       }
-      if (
-        options?.search &&
-        !`${t.rawDescription} ${t.normalizedPayee || ''} ${t.referenceNumber || ''}`
-          .toLowerCase()
-          .includes(options.search.toLowerCase())
-      ) {
+      if (!this.txMatchesSearch(t, options?.search)) {
         return false;
       }
       return true;
@@ -494,12 +520,7 @@ export class InMemoryBankingRepository implements IBankingRepository {
       ) {
         return false;
       }
-      if (
-        q &&
-        !`${t.rawDescription} ${t.normalizedPayee || ''} ${t.referenceNumber || ''}`
-          .toLowerCase()
-          .includes(q)
-      ) {
+      if (!this.txMatchesSearch(t, q)) {
         return false;
       }
       return true;
@@ -602,12 +623,7 @@ export class InMemoryBankingRepository implements IBankingRepository {
         ) {
           return false;
         }
-        if (
-          options?.search &&
-          !`${t.rawDescription} ${t.normalizedPayee || ''} ${t.referenceNumber || ''}`
-            .toLowerCase()
-            .includes(options.search.toLowerCase())
-        ) {
+        if (!this.txMatchesSearch(t, options?.search)) {
           return false;
         }
         return true;
@@ -645,6 +661,18 @@ export class InMemoryBankingRepository implements IBankingRepository {
     for (const [id, tx] of this.transactions.entries()) {
       if (tx.tenantId === tenantId && idSet.has(id)) {
         this.transactions.set(id, { ...tx, status });
+      }
+    }
+  }
+
+  async updateTransactionCategories(
+    tenantId: string,
+    updates: Array<{ id: string; categorySuggestion: string }>,
+  ): Promise<void> {
+    for (const u of updates) {
+      const tx = this.transactions.get(u.id);
+      if (tx && tx.tenantId === tenantId) {
+        this.transactions.set(u.id, { ...tx, categorySuggestion: u.categorySuggestion });
       }
     }
   }
@@ -837,6 +865,10 @@ export class InMemoryBankingRepository implements IBankingRepository {
       if (options?.severity && e.severity !== options.severity) {
         return false;
       }
+      // Same search as list, or counts disagree.
+      if (!this.exceptionMatchesSearch(e, options?.search)) {
+        return false;
+      }
       return true;
     }).length;
   }
@@ -868,10 +900,7 @@ export class InMemoryBankingRepository implements IBankingRepository {
         if (options?.severity && e.severity !== options.severity) {
           return false;
         }
-        if (
-          options?.search &&
-          !`${e.reason} ${e.exceptionType}`.toLowerCase().includes(options.search.toLowerCase())
-        ) {
+        if (!this.exceptionMatchesSearch(e, options?.search)) {
           return false;
         }
         return true;

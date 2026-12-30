@@ -774,15 +774,25 @@ export class LedgerService {
       ? await this.ledgerRepo.createEntries(inputs)
       : await Promise.all(inputs.map((input) => this.ledgerRepo.createEntry(input)));
 
+    const reversedByById: Record<string, string> = {};
+    toReverse.forEach((item, idx) => {
+      reversedByById[item.entryId] = inputs[idx]!.id;
+    });
     if (this.ledgerRepo.updateEntryStatuses) {
       await this.ledgerRepo.updateEntryStatuses(
         tenantId,
         toReverse.map((i) => i.entryId),
         'REVERSED',
+        reversedByById,
       );
     } else {
       for (const item of toReverse) {
-        await this.ledgerRepo.updateEntryStatus(tenantId, item.entryId, 'REVERSED');
+        await this.ledgerRepo.updateEntryStatus(
+          tenantId,
+          item.entryId,
+          'REVERSED',
+          reversedByById[item.entryId],
+        );
       }
     }
 

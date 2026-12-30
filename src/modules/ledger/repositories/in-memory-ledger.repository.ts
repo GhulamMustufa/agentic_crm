@@ -304,11 +304,16 @@ export class InMemoryLedgerRepository implements ILedgerRepository {
     tenantId: string,
     ids: string[],
     status: JournalEntryStatus,
+    reversedByById?: Record<string, string>,
   ): Promise<void> {
     for (const id of ids) {
       const entry = this.journalEntries.get(id);
       if (entry && entry.tenantId === tenantId) {
-        this.journalEntries.set(id, { ...entry, status });
+        this.journalEntries.set(id, {
+          ...entry,
+          status,
+          reversedByEntryId: reversedByById?.[id] ?? entry.reversedByEntryId,
+        });
       }
     }
   }

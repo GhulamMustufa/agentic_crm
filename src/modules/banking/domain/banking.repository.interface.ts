@@ -251,6 +251,11 @@ export interface IBankingRepository {
     ids: string[],
     status: BankTransactionStatus,
   ): Promise<void>;
+  /** Save the approved category on the bank row so All rows shows it. */
+  updateTransactionCategories?(
+    tenantId: string,
+    updates: Array<{ id: string; categorySuggestion: string }>,
+  ): Promise<void>;
   // Fast bulk approve reads (one query per table, not per row)
   findBankTransactionsByIds?(tenantId: string, ids: string[]): Promise<BankTransactionEntity[]>;
   findBankStatementsByIds?(tenantId: string, ids: string[]): Promise<BankStatementEntity[]>;

@@ -186,6 +186,8 @@ export const PATTERN_BULK_MAX_ROWS = 5000;
 
 export const patternBulkPreviewSchema = z.object({
   maxAmountCents: z.number().int().positive().max(PATTERN_BULK_MAX_AMOUNT_CENTS),
+  // Top page search: pattern counts only rows matching it.
+  search: z.string().max(200).optional(),
 });
 
 export type PatternBulkPreviewInput = z.input<typeof patternBulkPreviewSchema>;
@@ -198,6 +200,8 @@ export const resolvePatternBulkSchema = z.object({
   // Only for MONEY_OUT_EXPENSE: the expense category picked once.
   // Sales (4010) and Personal (3020) are fixed by the server.
   accountCode: z.string().optional(),
+  // Top page search: server re-selects only matching rows.
+  search: z.string().max(200).optional(),
 });
 
 export type ResolvePatternBulkInput = z.input<typeof resolvePatternBulkSchema>;

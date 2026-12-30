@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { normalizeDate, parseMonetaryCents } from '../csv-statement.parser';
+import { isStatementSummaryLine } from '../statement-summary';
 
 import type { IBankStatementAdapter } from './bank-adapter.interface';
 import type {
@@ -72,6 +73,10 @@ export class GenericBankAdapter implements IBankStatementAdapter {
 
     for (const page of layout.pages) {
       for (const line of page.tableLines) {
+        // Footer summary is not a row.
+        if (isStatementSummaryLine(line)) {
+          continue;
+        }
         // Option A: Pipe-delimited row
         if (line.includes('|')) {
           const parts = line.split('|').map((p) => p.trim());

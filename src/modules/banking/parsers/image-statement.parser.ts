@@ -1,6 +1,7 @@
 import { Injectable, Inject, Logger } from '@nestjs/common';
 import { z } from 'zod';
 
+import { dropSummaryTransactions } from './statement-summary';
 import { AiGatewayService, AI_GATEWAY_TOKEN } from '../../../core/ai/ai-gateway.service';
 import { ValidationError } from '../../../core/errors/app-error';
 import {
@@ -103,7 +104,9 @@ Return ONLY valid JSON matching the schema.`,
     let totalDebitsCents = 0n;
     let totalCreditsCents = 0n;
 
-    const parsedTransactions: ParsedTransactionLine[] = (data.transactions || []).map((tx, idx) => {
+    const parsedTransactions: ParsedTransactionLine[] = dropSummaryTransactions(
+      data.transactions || [],
+    ).map((tx, idx) => {
       const amountCents = BigInt(Math.round(tx.amount * 100));
       if (amountCents < 0n) {
         totalDebitsCents += -amountCents;

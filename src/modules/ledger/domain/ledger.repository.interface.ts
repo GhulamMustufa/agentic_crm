@@ -83,7 +83,12 @@ export interface ILedgerRepository {
   /** Count only — never load every entry just to make the next number. */
   countEntries?(tenantId: string): Promise<number>;
   findEntriesByIds?(tenantId: string, ids: string[]): Promise<JournalEntryEntity[]>;
-  updateEntryStatuses?(tenantId: string, ids: string[], status: JournalEntryStatus): Promise<void>;
+  updateEntryStatuses?(
+    tenantId: string,
+    ids: string[],
+    status: JournalEntryStatus,
+    reversedByById?: Record<string, string>,
+  ): Promise<void>;
   findEntryById(tenantId: string, entryId: string): Promise<JournalEntryEntity | null>;
   findEntryByNumber(tenantId: string, entryNumber: string): Promise<JournalEntryEntity | null>;
   listEntries(

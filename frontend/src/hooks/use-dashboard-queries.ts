@@ -4,6 +4,7 @@ import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-quer
 import { apiClient } from '@/lib/api-client';
 import { authStorage } from '@/lib/auth-storage';
 import { cleanBankPayee } from '@/lib/api/exceptions';
+import { localDateString, mapInvoiceStatus } from '@/lib/qa-gate';
 
 // --- Query Key Factories ---
 export const queryKeys = {
@@ -177,8 +178,10 @@ export interface TrialBalanceRow {
   accountCode: string;
   accountName: string;
   classification: string;
-  debitCents: string | number;
-  creditCents: string | number;
+  debitCents?: string | number;
+  creditCents?: string | number;
+  debitBalanceCents?: string | number;
+  creditBalanceCents?: string | number;
 }
 
 export interface TrialBalanceData {
@@ -408,17 +411,14 @@ export function useInvoicesQuery() {
       const res = await apiClient.get<{ data: RawInvoice[] }>('/invoices');
       const list = res.data || [];
 
+      const today = localDateString();
       return list.map((inv) => {
-        let mappedStatus: InvoiceRecord['status'] = 'DRAFT';
-        if (inv.status === 'PAID') mappedStatus = 'PAID';
-        else if (inv.status === 'VOID') mappedStatus = 'VOID';
-        else if (inv.status === 'POSTED' || inv.status === 'APPROVED') mappedStatus = 'POSTED';
-        else mappedStatus = 'DRAFT';
-
-        // Check if overdue
-        if (mappedStatus === 'POSTED' && new Date(inv.dueDate) < new Date()) {
-          mappedStatus = 'OVERDUE';
-        }
+        // Part-paid stays part-paid; overdue by local calendar day.
+        const mappedStatus = mapInvoiceStatus(
+          inv.status,
+          (inv.dueDate || '').slice(0, 10),
+          today,
+        ) as InvoiceRecord['status'];
 
         return {
           id: inv.id,

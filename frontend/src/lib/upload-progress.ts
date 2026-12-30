@@ -167,6 +167,8 @@ export interface ExceptionGroup {
   /** Sum of amounts already sent by the server, for display only. */
   totalAmount: number;
   exceptionIds: string[];
+  rowAmountsCents: string[];
+  amountsTruncated: boolean;
   /** Lowest confidence in group (0-100); unknown counts as 0. */
   minConfidence: number;
 }
@@ -192,6 +194,12 @@ export function groupExceptionsForApproval(items: GroupableException[]): Excepti
       group.count += 1;
       group.totalAmount += item.amount;
       group.exceptionIds.push(item.id);
+      const cents = String(Math.round(Math.abs(item.amount) * 100));
+      if (group.rowAmountsCents.length < 50) {
+        if (!group.rowAmountsCents.includes(cents)) group.rowAmountsCents.push(cents);
+      } else if (!group.rowAmountsCents.includes(cents)) {
+        group.amountsTruncated = true;
+      }
       group.minConfidence = Math.min(group.minConfidence, item.confidenceScore ?? 0);
     } else {
       map.set(key, {
@@ -204,6 +212,8 @@ export function groupExceptionsForApproval(items: GroupableException[]): Excepti
         count: 1,
         totalAmount: item.amount,
         exceptionIds: [item.id],
+        rowAmountsCents: [String(Math.round(Math.abs(item.amount) * 100))],
+        amountsTruncated: false,
         minConfidence: item.confidenceScore ?? 0,
       });
     }

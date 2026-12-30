@@ -192,6 +192,20 @@ export class InMemoryInvoiceRepository implements IInvoiceRepository {
     if (!item) {
       return false;
     }
+    const allocs = Array.from(this.allocations.values()).filter(
+      (a) => a.tenantId === tenantId && a.invoiceId === id,
+    );
+    for (const a of allocs) {
+      this.allocations.delete(a.id);
+    }
+    for (const a of allocs) {
+      const stillUsed = Array.from(this.allocations.values()).some(
+        (x) => x.tenantId === tenantId && x.paymentId === a.paymentId,
+      );
+      if (!stillUsed) {
+        this.payments.delete(a.paymentId);
+      }
+    }
     this.invoices.delete(id);
     return true;
   }

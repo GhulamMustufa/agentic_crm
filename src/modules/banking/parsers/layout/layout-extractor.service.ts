@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as pdfParseModule from 'pdf-parse';
 
+import { isStatementSummaryLine } from '../statement-summary';
 import { DocumentInspectorService } from './document-inspector.service';
 
 import type {
@@ -165,6 +166,13 @@ export class LayoutExtractorService {
       let reachedFooterDisclaimer = false;
 
       for (const line of lines) {
+        // Footer summary totals go to metadata, never table.
+        // Balance lines stay: adapters read opening/closing from them
+        // and skip them as rows themselves.
+        if (isStatementSummaryLine(line) && !/BALANCE|BAKI/i.test(line)) {
+          metadataLines.push(line);
+          continue;
+        }
         if (this.isBoilerplateDisclaimer(line)) {
           if (LayoutExtractorService.FOOTER_ZONE_PATTERNS.some((pattern) => pattern.test(line))) {
             reachedFooterDisclaimer = true;

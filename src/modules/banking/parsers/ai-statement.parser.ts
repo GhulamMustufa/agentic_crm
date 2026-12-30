@@ -2,6 +2,7 @@ import { Injectable, Inject } from '@nestjs/common';
 import { z } from 'zod';
 
 import { extractTextFromPdfBuffer } from './pdf-statement.parser';
+import { dropSummaryTransactions } from './statement-summary';
 import { AiGatewayService, AI_GATEWAY_TOKEN } from '../../../core/ai/ai-gateway.service';
 import { ValidationError } from '../../../core/errors/app-error';
 
@@ -92,6 +93,7 @@ CRITICAL EXTRACTION RULES:
    - Suffix '+' or 'CR' or plain numbers (e.g. 1,500.00+ or 1500.00) means CREDIT (deposit/inflow). Represent as a positive number (e.g. 1500.00).
 6. Multi-line narratives: Combine sub-lines and reference IDs into a single clean 'description' string for each transaction.
 7. Ensure Opening Balance + sum(transactions.amount) == Closing Balance.
+8. Footer summary lines (TOTAL DEBIT, TOTAL CREDIT, ENDING BALANCE, JUMLAH KELUAR/MASUK, BAKI AKHIR) are NOT transactions: never return them as rows.
 
 You must return ONLY a JSON object matching this schema:
 {
@@ -143,7 +145,7 @@ NOTE: This is part ${i + 1} of ${chunks.length} of the statement. Extract only t
     const closingBalanceCents = BigInt(Math.round((data.closingBalance ?? 0) * 100));
     let calculatedBalanceCents = openingBalanceCents;
 
-    const parsedTransactions = (data.transactions ?? []).map(
+    const parsedTransactions = dropSummaryTransactions(data.transactions ?? []).map(
       (tx: { date: string; description: string; amount: number }) => {
         const amountCents = BigInt(Math.round(tx.amount * 100));
 

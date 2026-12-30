@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
+import { isStatementSummaryLine } from './statement-summary';
 import { ValidationError } from '../../../core/errors/app-error';
 import { MAX_CSV_ROWS } from '../../../core/storage/statement-upload';
 
@@ -398,6 +399,11 @@ export class CsvStatementParser implements IStatementParser {
         const row = parseCsvLine(line);
         const rawDate = row[dateColIdx];
         const description = row[descColIdx];
+        // Footer summary (TOTAL DEBIT / ENDING BALANCE) is not a row
+        // and is not a bad row either: skip it quietly.
+        if (description && isStatementSummaryLine(description)) {
+          continue;
+        }
         if (!rawDate || !description) {
           throw new ValidationError('date or description is missing or empty');
         }

@@ -15,6 +15,7 @@ import {
   LogOut,
   Settings,
   ShieldCheck,
+  Users,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -29,6 +30,7 @@ const navigation = [
   { name: 'Statements', href: '/banking', icon: Building2 },
   { name: 'All rows', href: '/transactions', icon: Receipt },
   { name: 'Invoices', href: '/invoices', icon: FileText },
+  { name: 'Contacts', href: '/contacts', icon: Users },
   { name: 'Profit report', href: '/reports', icon: BarChart3 },
   { name: 'Settings', href: '/settings', icon: Settings },
 ];
