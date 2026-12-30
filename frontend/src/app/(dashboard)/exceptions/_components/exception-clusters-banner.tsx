@@ -32,6 +32,8 @@ import { groupExceptionsForApproval, type ExceptionGroup } from '@/lib/upload-pr
 import { evaluateGroupSafety, GROUP_CATEGORY_OPTIONS } from '@/lib/group-approval';
 import {
   filterGroups,
+  filterGroupsByTopAndOwn,
+  topSearchForGroups,
   quickChipsFor,
   visibleGroups,
   GROUP_PAGE_SIZE,
@@ -73,7 +75,13 @@ interface ApproveArgs {
  * - Every bulk action shows an Undo bar. Rows stay separate book entries;
  *   only the user decision is merged. Server enforces the same rules.
  */
-export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[] }) {
+export function ExceptionClustersBanner({
+  items = [],
+  topSearch = '',
+}: {
+  items?: ExceptionItem[];
+  topSearch?: string;
+}) {
   const queryClient = useQueryClient();
   const tenantCurrency = useTenantCurrency();
   const [isExpanded, setIsExpanded] = React.useState(true);
@@ -88,9 +96,10 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
   const [expenseCode, setExpenseCode] = React.useState('');
   const [approveElapsed, setApproveElapsed] = React.useState(0);
 
+  const topQuery = topSearchForGroups(topSearch);
   const { data: clusters = [], isLoading } = useQuery<ExceptionCluster[]>({
-    queryKey: exceptionKeys.clusters(),
-    queryFn: getExceptionClusters,
+    queryKey: exceptionKeys.clusters(topQuery),
+    queryFn: () => getExceptionClusters(topQuery),
     staleTime: 60 * 1000,
   });
 
@@ -223,10 +232,17 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
   });
 
   const cards = serverCards.length > 0 ? serverCards : localCards;
-  const safeCards = cards.filter((c) => c.safe);
+  // Server groups already follow top search; local fallback must
+  // match top + group search. Group-box search narrows further.
+  const filteredCards =
+    serverCards.length > 0
+      ? filterGroups(cards, search, direction)
+      : filterGroupsByTopAndOwn(cards, topQuery, search, direction);
+  // Badges + Approve-all-safe follow the shown (searched) groups,
+  // never hidden ones.
+  const safeCards = filteredCards.filter((c) => c.safe);
   const safeRows = safeCards.reduce((sum, c) => sum + c.count, 0);
-  const totalRows = cards.reduce((sum, c) => sum + c.count, 0);
-  const filteredCards = filterGroups(cards, search, direction);
+  const totalRows = filteredCards.reduce((sum, c) => sum + c.count, 0);
   const visibleCards = visibleGroups(filteredCards, showAll);
   const unsureCount = cards.filter((c) => !c.safe).length;
   const busy = approveMutation.isPending || undoMutation.isPending;
@@ -236,12 +252,27 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
   const allVisibleSelected = visibleCards.length > 0 && visibleCards.every((c) => selected[c.key]);
 
   React.useEffect(() => {
+    setSelected({});
+    setShowAll(false);
+  }, [topQuery]);
+
+  React.useEffect(() => {
     if (!approveMutation.isPending) return;
     const timer = setInterval(() => setApproveElapsed((v) => v + 1), 1000);
     return () => clearInterval(timer);
   }, [approveMutation.isPending]);
 
-  if (isLoading || cards.length === 0) return null;
+  if (isLoading) return null;
+  if (cards.length === 0) {
+    if (!topQuery) return null;
+    return (
+      <Card className="border-primary/20 bg-primary/5 shadow-xs shrink-0">
+        <CardContent className="p-3 text-xs text-muted-foreground">
+          No groups match &ldquo;{topQuery}&rdquo;. Clear the top search to see all groups.
+        </CardContent>
+      </Card>
+    );
+  }
 
   const approveSafeGroup = (card: GroupCard) =>
     approveMutation.mutate({
@@ -310,7 +341,7 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
                 variant="secondary"
                 className="text-xs bg-primary/15 text-primary border-none font-semibold px-2.5 py-0.5"
               >
-                {cards.length} {cards.length === 1 ? 'group' : 'groups'} ·{' '}
+                {filteredCards.length} {filteredCards.length === 1 ? 'group' : 'groups'} ·{' '}
                 {totalRows.toLocaleString()} rows
               </Badge>
               {safeCards.length > 0 && (
@@ -361,7 +392,7 @@ export function ExceptionClustersBanner({ items = [] }: { items?: ExceptionItem[
               </>
             ) : (
               <>
-                See groups ({cards.length}) <ChevronDown className="w-3.5 h-3.5 ml-1" />
+                See groups ({filteredCards.length}) <ChevronDown className="w-3.5 h-3.5 ml-1" />
               </>
             )}
           </Button>

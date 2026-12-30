@@ -44,6 +44,7 @@ import {
   sortedRate,
   transactionStatusLabel,
 } from '@/lib/heavy-e2e';
+import { stableButtonCount } from '@/lib/group-list';
 
 export default function TransactionsPage() {
   const tenantCurrency = useTenantCurrency();
@@ -389,7 +390,10 @@ export default function TransactionsPage() {
             size="sm"
             onClick={() => setStatusFilter('ALL')}
           >
-            All rows {isLoading ? '' : `(${serverTotalCount.toLocaleString()})`}
+            All rows{' '}
+            {isLoading
+              ? ''
+              : `(${stableButtonCount(overallCount, serverTotalCount).toLocaleString()})`}
           </Button>
           <Button
             variant={statusFilter === 'RECONCILED' ? 'default' : 'outline'}

@@ -526,7 +526,7 @@ export class BankingController {
     const limit = Math.min(requestedSize, 200); // Safeguard memory by capping at 200
     const offset = offsetStr ? Math.max(0, parseInt(offsetStr, 10)) : (page - 1) * limit;
 
-    const [items, totalCount] = await Promise.all([
+    const [items, totalCount, overallCount] = await Promise.all([
       this.bankProcessingService.listExceptions(tenantId, {
         status,
         severity,
@@ -539,6 +539,8 @@ export class BankingController {
         severity,
         search,
       }),
+      // Button count stays overall; search only narrows the list.
+      this.bankProcessingService.countExceptions(tenantId, { status, severity }),
     ]);
 
     return {
@@ -546,6 +548,7 @@ export class BankingController {
       meta: {
         pagination: {
           totalCount,
+          overallCount,
           page,
           pageSize: limit,
           totalPages: Math.ceil(totalCount / limit) || 1,
@@ -571,9 +574,13 @@ export class BankingController {
 
   @Get('exceptions/clusters')
   @HttpCode(HttpStatus.OK)
-  async getExceptionClusters(@CurrentUser() user: TenantSessionContext) {
+  async getExceptionClusters(
+    @CurrentUser() user: TenantSessionContext,
+    @Query('search') search?: string,
+  ) {
     const tenantId = this.requireTenant(user);
-    const clusters = await this.bankProcessingService.getExceptionClusters(tenantId);
+    // Groups follow the top page search, same as the list below.
+    const clusters = await this.bankProcessingService.getExceptionClusters(tenantId, search);
     return { data: serializeBigInt(clusters) };
   }
 
