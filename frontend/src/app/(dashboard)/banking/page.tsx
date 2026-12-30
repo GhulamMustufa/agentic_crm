@@ -1158,7 +1158,7 @@ export default function BankingPage() {
                     Upload Bank Statements
                   </CardTitle>
                   <CardDescription className="text-xs mt-0.5">
-                    PDF, CSV, PNG, JPG or WebP · up to 15 MB. Big PDF? Up to 2,000 pages is OK.
+                    PDF, CSV, PNG, JPG or WebP · up to 25 MB. Big PDF? Up to 2,000 pages is OK.
                   </CardDescription>
                 </div>
                 <Badge
@@ -1255,7 +1255,7 @@ export default function BankingPage() {
                     Click or drag bank statements & photos here
                   </h3>
                   <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                    PDF, CSV, PNG, JPG or WebP · up to 15 MB
+                    PDF, CSV, PNG, JPG or WebP · up to 25 MB
                   </p>
                   <p className="text-xs text-muted-foreground max-w-sm mx-auto">
                     Big statement? A PDF up to 2,000 pages works, but it can take a few minutes. A

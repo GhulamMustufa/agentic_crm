@@ -14,6 +14,7 @@ import {
 import { CurrentUser } from '../../../core/security/decorators/auth.decorators';
 import { JwtAuthGuard } from '../../../core/security/guards/jwt-auth.guard';
 import { OrganizationService } from '../services/organization.service';
+import { WorkspaceClearService } from '../services/workspace-clear.service';
 
 import type { TenantSessionContext } from '../../../core/context/tenant-context.service';
 import type {
@@ -25,7 +26,10 @@ import type {
 @UseGuards(JwtAuthGuard)
 @Controller('api/v1/organizations')
 export class OrganizationController {
-  constructor(private readonly orgService: OrganizationService) {}
+  constructor(
+    private readonly orgService: OrganizationService,
+    private readonly clearService: WorkspaceClearService,
+  ) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -129,5 +133,21 @@ export class OrganizationController {
         requireReceiptAboveCents: settings.requireReceiptAboveCents.toString(),
       },
     };
+  }
+
+  @Post(':id/clear-all-data')
+  @HttpCode(HttpStatus.OK)
+  async clearAllData(
+    @CurrentUser() user: TenantSessionContext,
+    @Param('id') tenantId: string,
+    @Body() dto: { confirmName?: string; confirmPhrase?: string },
+  ) {
+    const result = await this.clearService.clearAllData(
+      tenantId,
+      user.userId,
+      dto?.confirmName,
+      dto?.confirmPhrase,
+    );
+    return { data: result };
   }
 }

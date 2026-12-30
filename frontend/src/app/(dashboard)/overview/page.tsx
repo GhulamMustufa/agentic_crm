@@ -60,7 +60,7 @@ export default function DashboardPage() {
             <div className="space-y-1">
               <h2 className="text-xl font-semibold">Upload your first statement</h2>
               <p className="text-sm text-muted-foreground max-w-xl">
-                PDF, CSV, PNG, JPG or WebP · up to 15 MB. No account setup is needed first.
+                PDF, CSV, PNG, JPG or WebP · up to 25 MB. No account setup is needed first.
               </p>
             </div>
             <Button asChild size="lg" className="h-12 px-8 font-semibold">

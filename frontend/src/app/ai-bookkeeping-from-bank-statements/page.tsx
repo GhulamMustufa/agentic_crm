@@ -23,7 +23,7 @@ export default function AiBookkeepingPage() {
       title="AI bookkeeping from bank statements"
       intro="Most small-business bookkeeping starts in the bank account. Agentic Business OS reads your bank statement, sorts each row into a suggested category, and asks you to check only the rows it is unsure about — one simple card at a time."
       currentPath="/ai-bookkeeping-from-bank-statements"
-      directAnswer="AI bookkeeping means software reads your bank statement, sorts each row, and suggests a category. In Agentic Business OS you approve only unsure rows, one card at a time, before anything is recorded. Early access is free (5 statements a month, up to 100 pages each); founding pricing is Free, Pro $19/month, Firm $49/month."
+      directAnswer="AI bookkeeping means software reads your bank statement, sorts each row, and suggests a category. In Agentic Business OS you approve only unsure rows, one card at a time, before anything is recorded. Early access is free (5 statements a month, up to 2,000 pages each); founding pricing is Free, Pro $19/month, Firm $49/month."
       sections={[
         {
           heading: 'You stay in control',
@@ -36,7 +36,7 @@ export default function AiBookkeepingPage() {
         },
         {
           heading: 'What files work',
-          body: 'Upload a statement as PDF, CSV, PNG, JPG or WebP, up to 15 MB (photos up to 10 MB). A clear, complete statement gives the best result. If a file is empty, damaged, or the wrong type, you get a plain message saying what to check — not a crash or a blank screen.',
+          body: 'Upload a statement as PDF, CSV, PNG, JPG or WebP, up to 25 MB (photos up to 10 MB). A clear, complete statement gives the best result. If a file is empty, damaged, or the wrong type, you get a plain message saying what to check — not a crash or a blank screen.',
         },
         {
           heading: 'Honest early access',
@@ -52,7 +52,7 @@ export default function AiBookkeepingPage() {
         {
           question: 'What bank statement formats are supported?',
           answer:
-            'PDF, CSV, PNG, JPG and WebP files up to 15 MB (photos up to 10 MB). Results depend on how clear and complete the statement file is.',
+            'PDF, CSV, PNG, JPG and WebP files up to 25 MB (photos up to 10 MB). Results depend on how clear and complete the statement file is.',
         },
         {
           question: 'What if a row is personal spending?',

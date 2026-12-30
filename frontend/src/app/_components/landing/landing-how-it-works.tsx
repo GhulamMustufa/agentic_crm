@@ -10,7 +10,7 @@ const STEPS = [
     icon: UploadCloud,
     title: 'Upload your statement',
     description: 'PDF, CSV or photo. No typing rows by hand.',
-    details: ['PDF up to 100 pages', 'Totals checked for you', 'Try a sample first if you like'],
+    details: ['PDF up to 2,000 pages', 'Totals checked for you', 'Try a sample first if you like'],
   },
   {
     step: '02',

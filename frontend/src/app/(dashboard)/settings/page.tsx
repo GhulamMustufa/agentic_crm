@@ -157,6 +157,21 @@ export default function SettingsPage() {
   const [loadingPeriods, setLoadingPeriods] = React.useState(false);
   const [updatingPeriodId, setUpdatingPeriodId] = React.useState<string | null>(null);
   const [initializingFiscalYear, setInitializingFiscalYear] = React.useState(false);
+  const [clearName, setClearName] = React.useState('');
+  const [clearPhrase, setClearPhrase] = React.useState('');
+  const [clearing, setClearing] = React.useState(false);
+  const handleClearAll = async () => {
+    if (!tenantId) return;
+    setClearing(true);
+    try {
+      await apiClient.post(`/organizations/${tenantId}/clear-all-data`, { confirmName: clearName, confirmPhrase: clearPhrase });
+      toast.success('All workspace data cleared. Company and login stay.');
+      setClearName(''); setClearPhrase('');
+    } catch (e) {
+      const err = e as { data?: { message?: string }; message?: string };
+      toast.error(err.data?.message || err.message || 'Could not clear data');
+    } finally { setClearing(false); }
+  };
 
   const loadPeriods = React.useCallback(async () => {
     try {
@@ -1476,6 +1491,20 @@ export default function SettingsPage() {
         </details>
       )}
 
+      
+      <Card className="border-red-300">
+        <CardHeader>
+          <CardTitle>Clear all workspace data</CardTitle>
+          <CardDescription>Deletes statements, rows, invoices, bills, customers and books in this workspace only. Company, login and settings stay. This cannot be undone.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <Input placeholder="Type exact company name" value={clearName} onChange={(e) => setClearName(e.target.value)} />
+          <Input placeholder="Type CLEAR ALL DATA" value={clearPhrase} onChange={(e) => setClearPhrase(e.target.value)} />
+          <Button variant="destructive" disabled={clearing || !clearName || clearPhrase !== 'CLEAR ALL DATA'} onClick={handleClearAll}>
+            {clearing ? 'Clearing...' : 'Clear all data'}
+          </Button>
+        </CardContent>
+      </Card>
       {/* Invite Member Modal */}
       {inviteModalOpen && (
         <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">

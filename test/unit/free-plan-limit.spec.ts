@@ -21,9 +21,9 @@ const stmt = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('free plan limit', () => {
-  it('constants are 5/month and 100 pages', () => {
+  it('constants are 5/month and 2000 pages (early access)', () => {
     expect(FREE_MONTHLY_STATEMENT_LIMIT).toBe(5);
-    expect(FREE_MAX_PDF_PAGES).toBe(100);
+    expect(FREE_MAX_PDF_PAGES).toBe(2000);
   });
 
   it('5th ok, 6th blocked (remaining math)', () => {
@@ -69,9 +69,8 @@ describe('free plan limit', () => {
   });
 
   it('page limit message is plain with founding note', () => {
-    const msg = freePageLimitMessage(1275);
-    expect(msg).toContain('100 pages');
-    expect(msg).toContain('founding');
+    const msg = freePageLimitMessage(2500);
+    expect(msg).toContain('2,000 pages');
     expect(msg).not.toContain('damaged');
   });
 });

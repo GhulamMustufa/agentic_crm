@@ -229,7 +229,7 @@ export class BankProcessingService {
     const bonus = this.appSettings ? await this.appSettings.getBonus(tenantId) : 0;
     return getFreePlanUsage(statements, tenantId, new Date(), {
       limit: settings?.freeMonthlyLimit,
-      maxPages: settings?.freeMaxPdfPages,
+      maxPages: settings?.paymentsEnabled ? settings.freeMaxPdfPages : FREE_MAX_PDF_PAGES,
       bonus,
     });
   }
@@ -443,9 +443,8 @@ export class BankProcessingService {
           Number(m[1]),
         );
         const cheapPages = counts.length ? Math.max(...counts) : 0;
-        const maxPages = this.appSettings
-          ? (await this.appSettings.get()).freeMaxPdfPages
-          : FREE_MAX_PDF_PAGES;
+        const s1 = this.appSettings ? await this.appSettings.get() : null;
+        const maxPages = s1 && s1.paymentsEnabled ? s1.freeMaxPdfPages : FREE_MAX_PDF_PAGES;
         if (cheapPages > maxPages) {
           throw new ValidationError(freePageLimitMessage(cheapPages, maxPages));
         }
@@ -544,9 +543,8 @@ export class BankProcessingService {
 
       // Free-plan page limit, checked once page count is known. Throwing
       // here creates no counted statement, so this upload stays free.
-      const maxPagesAfterParse = this.appSettings
-        ? (await this.appSettings.get()).freeMaxPdfPages
-        : FREE_MAX_PDF_PAGES;
+      const s2 = this.appSettings ? await this.appSettings.get() : null;
+      const maxPagesAfterParse = s2 && s2.paymentsEnabled ? s2.freeMaxPdfPages : FREE_MAX_PDF_PAGES;
       if (
         !isSampleStatement(dto.fileName, fileSha256) &&
         (parsedData.pageCount || 1) > maxPagesAfterParse

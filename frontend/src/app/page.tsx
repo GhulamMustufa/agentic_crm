@@ -51,7 +51,7 @@ const HOME_SCHEMA = {
       '@type': 'FAQPage',
       mainEntity: [
         ['What does Agentic Business OS do?', 'Upload a bank statement (PDF, CSV or photo). We sort the rows and suggest categories. You check only the rows that need your OK, then see a clear profit report.'],
-        ['Is it free?', 'Early access is free now and no card is charged. Founding pricing is Free, Pro US$19/month and Firm US$49/month; billing is not enforced yet. Free limit is 5 statements per month, up to 100 pages each.'],
+        ['Is it free?', 'Early access is free now and no card is charged. Founding pricing is Free, Pro US$19/month and Firm US$49/month; billing is not enforced yet. Free limit is 5 statements per month, up to 2,000 pages each.'],
         ['Does AI record entries without asking?', 'No. Unsure rows wait for your OK as review cards. Nothing is recorded from a card until you tap Yes, and Undo can reverse a record.'],
         ['How is my data protected?', 'Each business workspace is isolated. Statement text or images may be processed by AI providers to extract and sort rows. See the Privacy Policy for details.'],
       ].map(([question, answer]) => ({

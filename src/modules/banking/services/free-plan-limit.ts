@@ -11,7 +11,7 @@ import type { BankStatementEntity } from '../domain/bank-statement.entity';
  * The month is the Asia/Kuala_Lumpur calendar month.
  */
 export const FREE_MONTHLY_STATEMENT_LIMIT = 5;
-export const FREE_MAX_PDF_PAGES = 100;
+export const FREE_MAX_PDF_PAGES = 2000;
 
 /** SHA-256 of frontend/public/sample-statement.csv (exact sample only). */
 export const SAMPLE_STATEMENT_SHA256 =
@@ -86,5 +86,5 @@ export function freePageLimitMessage(
   pageCount: number,
   maxPages: number = FREE_MAX_PDF_PAGES,
 ): string {
-  return `This PDF has ${pageCount.toLocaleString()} pages. Free statements can be up to ${maxPages} pages each. Please upload one month at a time, or a CSV from your bank. Early access is free now and your founding price is locked — big files will be part of Pro.`;
+  return `This PDF has ${pageCount.toLocaleString()} pages. Statements can be up to ${maxPages.toLocaleString()} pages each in early access. Please split it by year, or upload a CSV from your bank.`;
 }
