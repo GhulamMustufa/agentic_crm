@@ -33,9 +33,9 @@ function fakeSettingsPrisma() {
 }
 
 describe('app settings defaults + validation', () => {
-  it('safe defaults are current 5/100, payments off, no banner', () => {
+  it('safe defaults are current 5/2000, payments off, no banner', () => {
     expect(DEFAULT_APP_SETTINGS.freeMonthlyLimit).toBe(5);
-    expect(DEFAULT_APP_SETTINGS.freeMaxPdfPages).toBe(100);
+    expect(DEFAULT_APP_SETTINGS.freeMaxPdfPages).toBe(2000);
     expect(DEFAULT_APP_SETTINGS.paymentsEnabled).toBe(false);
     expect(DEFAULT_APP_SETTINGS.announcementOn).toBe(false);
     expect(DEFAULT_APP_SETTINGS.proPriceUsd).toBe(19);
@@ -44,7 +44,7 @@ describe('app settings defaults + validation', () => {
   it('merge ignores bad stored values, keeps good ones', () => {
     const s = mergeAppSettings({ freeMonthlyLimit: 10, freeMaxPdfPages: 'x', proPriceUsd: -1 });
     expect(s.freeMonthlyLimit).toBe(10);
-    expect(s.freeMaxPdfPages).toBe(100);
+    expect(s.freeMaxPdfPages).toBe(2000);
     expect(s.proPriceUsd).toBe(19);
   });
   it('validate rejects out-of-range plainly, accepts good patch', () => {

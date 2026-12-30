@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge';
 export function LandingPricing() {
   const [pub, setPub] = React.useState({
     freeMonthlyLimit: 5,
-    freeMaxPdfPages: 100,
+    freeMaxPdfPages: 2000,
     proPriceUsd: 19,
     firmPriceUsd: 49,
   });

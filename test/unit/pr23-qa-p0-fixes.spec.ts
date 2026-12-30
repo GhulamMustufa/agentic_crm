@@ -199,9 +199,9 @@ describe('PR23 QA P0 fixes', () => {
     expect(pnl.netIncomeCents).toBe(335350n);
   });
 
-  it('P1: 101-page PDF is blocked with plain 100-page message before parsing', async () => {
+  it('P1: 2001-page PDF is blocked with plain 2000-page message before parsing', async () => {
     const pdf = Buffer.from(
-      '%PDF-1.4\n1 0 obj<</Type/Pages/Count 101>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF',
+      '%PDF-1.4\n1 0 obj<</Type/Pages/Count 2001>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF',
       'utf-8',
     );
     await expect(
@@ -210,6 +210,6 @@ describe('PR23 QA P0 fixes', () => {
         mimeType: 'application/pdf',
         content: pdf,
       }),
-    ).rejects.toThrow(/101 pages.*100 pages/s);
+    ).rejects.toThrow(/2,001 pages.*2,000 pages/s);
   });
 });
