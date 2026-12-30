@@ -90,6 +90,7 @@ const addDaysToDate = (dateStr: string, days: number): string => {
 
 export default function InvoicesPage() {
   const [searchTerm, setSearchTerm] = React.useState('');
+  const [pendingConfirm, setPendingConfirm] = React.useState<{ title: string; run: () => void } | null>(null);
   const [activeTab, setActiveTab] = React.useState<'ALL' | 'RECEIVABLE' | 'PAYABLE' | 'OVERDUE'>(
     'ALL',
   );
@@ -598,7 +599,7 @@ export default function InvoicesPage() {
   const primaryCurrency = tenantCurrency || 'MYR';
 
   const [payingInvoiceId, setPayingInvoiceId] = React.useState<string | null>(null);
-  const handleMarkPaid = async (inv: (typeof invoices)[number]) => {
+  const handleMarkPaid = async (inv: (typeof invoices)[number], confirmed = false) => {
     const cash = ledgerAccounts.find((a) => a.accountCode === '1010');
     const cpId =
       inv.counterpartyId ||
@@ -614,12 +615,10 @@ export default function InvoicesPage() {
       tenantCurrency && inv.currency !== tenantCurrency
         ? ` Warning: this is ${inv.currency}, your books are ${tenantCurrency}. No conversion will be done.`
         : '';
-    if (
-      !window.confirm(
-        `Mark ${inv.invoiceNumber} paid (${formatCurrency(due, inv.currency)})?${warn}`,
-      )
-    )
+    if (!confirmed) {
+      setPendingConfirm({ title: `Mark ${inv.invoiceNumber} paid (${formatCurrency(due, inv.currency)})?${warn}`, run: () => { void handleMarkPaid(inv, true); } });
       return;
+    }
     setPayingInvoiceId(inv.id);
     try {
       await apiClient.post('/invoices/payments', {
@@ -643,13 +642,11 @@ export default function InvoicesPage() {
     }
   };
 
-  const handleDeleteCancelled = async (inv: (typeof invoices)[number]) => {
-    if (
-      !window.confirm(
-        `Delete cancelled ${inv.invoiceNumber}? Then its customer/supplier can be deleted.`,
-      )
-    )
+  const handleDeleteCancelled = async (inv: (typeof invoices)[number], confirmed = false) => {
+    if (!confirmed) {
+      setPendingConfirm({ title: `Delete cancelled ${inv.invoiceNumber}? Then its customer/supplier can be deleted.`, run: () => { void handleDeleteCancelled(inv, true); } });
       return;
+    }
     try {
       await apiClient.delete(`/invoices/${inv.id}`);
       toast.success('Deleted cancelled invoice/bill.');
@@ -661,9 +658,11 @@ export default function InvoicesPage() {
       toast.error(err.data?.message || err.message || 'Could not delete');
     }
   };
-  const handleDeleteCounterparty = async (cp: (typeof counterparties)[number]) => {
-    if (!window.confirm(`Delete ${cp.legalName}? Only works if no invoices/payments use it.`))
+  const handleDeleteCounterparty = async (cp: (typeof counterparties)[number], confirmed = false) => {
+    if (!confirmed) {
+      setPendingConfirm({ title: `Delete ${cp.legalName}? Only works if no invoices/payments use it.`, run: () => { void handleDeleteCounterparty(cp, true); } });
       return;
+    }
     try {
       await apiClient.delete(`/counterparties/${cp.id}`);
       toast.success('Deleted.');
@@ -2225,6 +2224,18 @@ export default function InvoicesPage() {
                   </>
                 )}
               </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingConfirm && (
+        <div className="fixed inset-0 z-50 bg-background/80 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="bg-card border rounded-xl p-6 max-w-sm w-full space-y-4">
+            <p className="font-semibold">{pendingConfirm.title}</p>
+            <div className="flex gap-2 justify-end">
+              <button className="min-h-[44px] px-4 border rounded-md" onClick={() => setPendingConfirm(null)}>Cancel</button>
+              <button className="min-h-[44px] px-4 bg-primary text-primary-foreground rounded-md" onClick={() => { const run = pendingConfirm.run; setPendingConfirm(null); run(); }}>Confirm</button>
             </div>
           </div>
         </div>

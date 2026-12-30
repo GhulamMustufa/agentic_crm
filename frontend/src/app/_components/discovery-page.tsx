@@ -126,7 +126,7 @@ export function DiscoveryPage({
             <h2 className="text-xl font-semibold tracking-tight">How it works</h2>
             <ol className="mt-4 grid gap-3 sm:grid-cols-3">
               {[
-                ['1. Upload', 'Add a bank statement as PDF, CSV, PNG, JPG or WebP (up to 15 MB).'],
+                ['1. Upload', 'Add a bank statement as PDF, CSV, PNG, JPG or WebP (up to 25 MB).'],
                 [
                   '2. Review',
                   'Rows are sorted for you. You check only the cards that need your OK: Yes, Personal, or Skip.',

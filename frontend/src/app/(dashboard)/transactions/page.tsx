@@ -49,8 +49,9 @@ export default function TransactionsPage() {
   const [currentPage, setCurrentPage] = React.useState(1);
   const pageSize = 50;
   const [undoingId, setUndoingId] = React.useState<string | null>(null);
+  const [pendingUndo, setPendingUndo] = React.useState<TransactionItem | null>(null);
   const handleUndoApproval = async (tx: TransactionItem) => {
-    if (!window.confirm(`Undo approval for "${tx.cleanPayee}"? It goes back to review.`)) return;
+    setPendingUndo(null);
     setUndoingId(tx.id);
     try {
       await apiClient.post(`/banking/transactions/${tx.id}/undo-approval`, {});
@@ -658,7 +659,7 @@ export default function TransactionsPage() {
                               size="sm"
                               className="min-h-11 text-xs"
                               disabled={undoingId === tx.id}
-                              onClick={() => handleUndoApproval(tx)}
+                              onClick={() => setPendingUndo(tx)}
                             >
                               Undo approval
                             </Button>
@@ -718,7 +719,7 @@ export default function TransactionsPage() {
                           size="sm"
                           className="min-h-11 text-xs"
                           disabled={undoingId === tx.id}
-                          onClick={() => handleUndoApproval(tx)}
+                          onClick={() => setPendingUndo(tx)}
                         >
                           Undo approval
                         </Button>
@@ -776,6 +777,19 @@ export default function TransactionsPage() {
             )}
           </CardContent>
         </Card>
+      )}
+
+      {pendingUndo && (
+        <div className="fixed inset-0 z-50 bg-background/80 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="bg-card border rounded-xl p-6 max-w-sm w-full space-y-4">
+            <p className="font-semibold">Undo approval for &quot;{pendingUndo.cleanPayee}&quot;?</p>
+            <p className="text-sm text-muted-foreground">It goes back to review.</p>
+            <div className="flex gap-2 justify-end">
+              <button className="min-h-[44px] px-4 border rounded-md" onClick={() => setPendingUndo(null)}>Cancel</button>
+              <button className="min-h-[44px] px-4 bg-primary text-primary-foreground rounded-md" onClick={() => handleUndoApproval(pendingUndo)}>Undo approval</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

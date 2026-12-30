@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 export const metadata: Metadata = {
   title: 'Start free — Agentic Business OS',
   description:
-    'Create a free early-access account for AI bookkeeping from bank statements. 5 free statements a month, up to 100 pages each. No card charged.',
+    'Create a free early-access account for AI bookkeeping from bank statements. 5 free statements a month, up to 2,000 pages each. No card charged.',
   alternates: { canonical: '/register' },
   openGraph: {
     title: 'Start free — Agentic Business OS',

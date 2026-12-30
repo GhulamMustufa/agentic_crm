@@ -28,7 +28,7 @@ const FAQS: FaqItem[] = [
   {
     question: 'What files can I upload?',
     answer:
-      'PDF, CSV, PNG, JPG or WebP, up to 15 MB (photos up to 10 MB). Free plan: 5 statements a month, up to 100 pages each. Large PDFs are read in batches with progress. Clear files work best.',
+      'PDF, CSV, PNG, JPG or WebP, up to 25 MB (photos up to 10 MB). Free plan: 5 statements a month, up to 2,000 pages each. Large PDFs are read in batches with progress. Clear files work best.',
   },
   {
     question: 'What about personal spending?',

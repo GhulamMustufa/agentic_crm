@@ -116,7 +116,7 @@ export function plainUploadError(message: string): string {
     lower.includes('over 10 mb') ||
     lower.includes('file size')
   ) {
-    return 'This file is too big (limit 15 MB, 10 MB for photos). A CSV from your bank is much smaller and faster.';
+    return 'This file is too big (limit 25 MB, 10 MB for photos). A CSV from your bank is much smaller and faster.';
   }
   if (lower.includes('rows')) {
     return 'This file has too many rows to read in one go. Please split it by year, or upload a CSV for a shorter period.';

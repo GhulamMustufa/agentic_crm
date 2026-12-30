@@ -15,7 +15,7 @@ export interface AppSettings {
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   freeMonthlyLimit: 5,
-  freeMaxPdfPages: 100,
+  freeMaxPdfPages: 2000,
   proPriceUsd: 19,
   firmPriceUsd: 49,
   paymentsEnabled: false,
