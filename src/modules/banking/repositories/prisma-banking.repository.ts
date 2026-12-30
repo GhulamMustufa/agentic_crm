@@ -669,13 +669,22 @@ export class PrismaBankingRepository implements IBankingRepository {
 
   private transactionWhere(
     tenantId: string,
-    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
+    options?: {
+      bankAccountId?: string;
+      status?: BankTransactionStatus;
+      statuses?: BankTransactionStatus[];
+      search?: string;
+    },
   ) {
     const search = options?.search?.trim();
     return {
       tenantId,
       ...(options?.bankAccountId ? { bankAccountId: options.bankAccountId } : {}),
-      ...(options?.status ? { status: options.status } : {}),
+      ...(options?.statuses?.length
+        ? { status: { in: options.statuses } }
+        : options?.status
+          ? { status: options.status }
+          : {}),
       ...(search
         ? {
             OR: [
@@ -690,7 +699,12 @@ export class PrismaBankingRepository implements IBankingRepository {
 
   async countTransactions(
     tenantId: string,
-    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
+    options?: {
+      bankAccountId?: string;
+      status?: BankTransactionStatus;
+      statuses?: BankTransactionStatus[];
+      search?: string;
+    },
   ): Promise<number> {
     return this.prisma.bankTransaction.count({
       where: this.transactionWhere(tenantId, options),
@@ -699,7 +713,12 @@ export class PrismaBankingRepository implements IBankingRepository {
 
   async aggregateTransactions(
     tenantId: string,
-    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
+    options?: {
+      bankAccountId?: string;
+      status?: BankTransactionStatus;
+      statuses?: BankTransactionStatus[];
+      search?: string;
+    },
   ): Promise<TransactionTotals> {
     const where = this.transactionWhere(tenantId, options);
     const [inflow, outflow, totalCount, reconciledCount] = await Promise.all([
@@ -795,6 +814,7 @@ export class PrismaBankingRepository implements IBankingRepository {
     options?: {
       bankAccountId?: string;
       status?: BankTransactionStatus;
+      statuses?: BankTransactionStatus[];
       limit?: number;
       offset?: number;
       page?: number;
@@ -1149,13 +1169,37 @@ export class PrismaBankingRepository implements IBankingRepository {
     tenantId: string,
     options?: { status?: ExceptionStatus; severity?: ExceptionSeverity; search?: string },
   ): Promise<number> {
+    // Same search fields as listExceptionItems, or counts disagree
+    // (DUITNOW: list 9,341 vs count 9,340).
+    let searchEntityIds: string[] = [];
+    if (options?.search) {
+      const props = await this.prisma.proposal.findMany({
+        where: {
+          tenantId,
+          bankTransaction: {
+            OR: [
+              { rawDescription: { contains: options.search, mode: 'insensitive' } },
+              { normalizedPayee: { contains: options.search, mode: 'insensitive' } },
+              { referenceNumber: { contains: options.search, mode: 'insensitive' } },
+            ],
+          },
+        },
+        select: { id: true },
+      });
+      searchEntityIds = props.map((x) => x.id);
+    }
     return this.prisma.bankingExceptionItem.count({
       where: {
         tenantId,
         ...(options?.status ? { status: options.status } : {}),
         ...(options?.severity ? { severity: options.severity } : {}),
         ...(options?.search
-          ? { reason: { contains: options.search, mode: 'insensitive' as const } }
+          ? {
+              OR: [
+                { reason: { contains: options.search, mode: 'insensitive' as const } },
+                ...(searchEntityIds.length ? [{ entityId: { in: searchEntityIds } }] : []),
+              ],
+            }
           : {}),
       },
     });
@@ -1190,11 +1234,14 @@ export class PrismaBankingRepository implements IBankingRepository {
         where: {
           tenantId,
           bankTransaction: {
-            rawDescription: { contains: options.search, mode: 'insensitive' },
+            OR: [
+              { rawDescription: { contains: options.search, mode: 'insensitive' } },
+              { normalizedPayee: { contains: options.search, mode: 'insensitive' } },
+              { referenceNumber: { contains: options.search, mode: 'insensitive' } },
+            ],
           },
         },
         select: { id: true },
-        take: 500,
       });
       searchEntityIds = props.map((x) => x.id);
     }

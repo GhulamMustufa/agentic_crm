@@ -3963,7 +3963,12 @@ export class BankProcessingService {
 
   async countTransactions(
     tenantId: string,
-    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
+    options?: {
+      bankAccountId?: string;
+      status?: BankTransactionStatus;
+      statuses?: BankTransactionStatus[];
+      search?: string;
+    },
   ): Promise<number> {
     if (this.bankingRepo.countTransactions) {
       return this.bankingRepo.countTransactions(tenantId, options);
@@ -3974,7 +3979,12 @@ export class BankProcessingService {
 
   async aggregateTransactions(
     tenantId: string,
-    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
+    options?: {
+      bankAccountId?: string;
+      status?: BankTransactionStatus;
+      statuses?: BankTransactionStatus[];
+      search?: string;
+    },
   ) {
     if (this.bankingRepo.aggregateTransactions) {
       return this.bankingRepo.aggregateTransactions(tenantId, options);
@@ -4007,6 +4017,7 @@ export class BankProcessingService {
     options?: {
       bankAccountId?: string;
       status?: BankTransactionStatus;
+      statuses?: BankTransactionStatus[];
       limit?: number;
       offset?: number;
       page?: number;

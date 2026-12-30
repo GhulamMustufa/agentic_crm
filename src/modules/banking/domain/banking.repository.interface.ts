@@ -214,6 +214,7 @@ export interface IBankingRepository {
     options?: {
       bankAccountId?: string;
       status?: BankTransactionStatus;
+      statuses?: BankTransactionStatus[];
       limit?: number;
       offset?: number;
       page?: number;
@@ -223,11 +224,21 @@ export interface IBankingRepository {
   ): Promise<BankTransactionEntity[]>;
   countTransactions?(
     tenantId: string,
-    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
+    options?: {
+      bankAccountId?: string;
+      status?: BankTransactionStatus;
+      statuses?: BankTransactionStatus[];
+      search?: string;
+    },
   ): Promise<number>;
   aggregateTransactions?(
     tenantId: string,
-    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
+    options?: {
+      bankAccountId?: string;
+      status?: BankTransactionStatus;
+      statuses?: BankTransactionStatus[];
+      search?: string;
+    },
   ): Promise<TransactionTotals>;
   getBankAccountSummaries?(tenantId: string): Promise<Map<string, BankAccountSummary>>;
   updateTransactionStatus(

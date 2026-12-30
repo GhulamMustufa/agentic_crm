@@ -439,7 +439,12 @@ export class InMemoryBankingRepository implements IBankingRepository {
 
   async countTransactions(
     tenantId: string,
-    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
+    options?: {
+      bankAccountId?: string;
+      status?: BankTransactionStatus;
+      statuses?: BankTransactionStatus[];
+      search?: string;
+    },
   ): Promise<number> {
     return Array.from(this.transactions.values()).filter((t) => {
       if (t.tenantId !== tenantId) {
@@ -448,7 +453,10 @@ export class InMemoryBankingRepository implements IBankingRepository {
       if (options?.bankAccountId && t.bankAccountId !== options.bankAccountId) {
         return false;
       }
-      if (options?.status && t.status !== options.status) {
+      if (
+        (options?.statuses?.length && !options.statuses.includes(t.status)) ||
+        (options?.status && t.status !== options.status)
+      ) {
         return false;
       }
       if (
@@ -465,7 +473,12 @@ export class InMemoryBankingRepository implements IBankingRepository {
 
   private filterTransactions(
     tenantId: string,
-    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
+    options?: {
+      bankAccountId?: string;
+      status?: BankTransactionStatus;
+      statuses?: BankTransactionStatus[];
+      search?: string;
+    },
   ) {
     const q = options?.search?.trim().toLowerCase();
     return Array.from(this.transactions.values()).filter((t) => {
@@ -475,7 +488,10 @@ export class InMemoryBankingRepository implements IBankingRepository {
       if (options?.bankAccountId && t.bankAccountId !== options.bankAccountId) {
         return false;
       }
-      if (options?.status && t.status !== options.status) {
+      if (
+        (options?.statuses?.length && !options.statuses.includes(t.status)) ||
+        (options?.status && t.status !== options.status)
+      ) {
         return false;
       }
       if (
@@ -492,7 +508,12 @@ export class InMemoryBankingRepository implements IBankingRepository {
 
   async aggregateTransactions(
     tenantId: string,
-    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
+    options?: {
+      bankAccountId?: string;
+      status?: BankTransactionStatus;
+      statuses?: BankTransactionStatus[];
+      search?: string;
+    },
   ): Promise<TransactionTotals> {
     const rows = this.filterTransactions(tenantId, options);
     let inflow = 0n;
@@ -555,6 +576,7 @@ export class InMemoryBankingRepository implements IBankingRepository {
     options?: {
       bankAccountId?: string;
       status?: BankTransactionStatus;
+      statuses?: BankTransactionStatus[];
       limit?: number;
       offset?: number;
       page?: number;
@@ -574,7 +596,10 @@ export class InMemoryBankingRepository implements IBankingRepository {
         if (options?.bankAccountId && t.bankAccountId !== options.bankAccountId) {
           return false;
         }
-        if (options?.status && t.status !== options.status) {
+        if (
+          (options?.statuses?.length && !options.statuses.includes(t.status)) ||
+          (options?.status && t.status !== options.status)
+        ) {
           return false;
         }
         if (

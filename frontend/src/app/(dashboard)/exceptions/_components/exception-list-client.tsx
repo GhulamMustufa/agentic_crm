@@ -167,15 +167,9 @@ export function ExceptionListClient({
       );
     }
 
-    if (!searchTerm.trim()) return result;
-    const term = searchTerm.toLowerCase();
-    return result.filter(
-      (e) =>
-        e.cleanPayee.toLowerCase().includes(term) ||
-        e.description.toLowerCase().includes(term) ||
-        e.friendlyTypeLabel.toLowerCase().includes(term) ||
-        e.aiProposal.toLowerCase().includes(term),
-    );
+    // Server already searched same fields as count; re-filtering here
+    // dropped rows and made counts disagree.
+    return result;
   }, [exceptions, searchTerm, statusFilter]);
 
   React.useEffect(() => {
@@ -914,7 +908,7 @@ export function ExceptionListClient({
       <PatternBulkCard />
 
       {/* Smart Payee Clusters Banner for bulk approvals */}
-      <ExceptionClustersBanner items={exceptions} />
+      <ExceptionClustersBanner items={filteredExceptions} />
 
       {/* Filter Tabs Bar (Scrollable on Mobile) */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-0.5">

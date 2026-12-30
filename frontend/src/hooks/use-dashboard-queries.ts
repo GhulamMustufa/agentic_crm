@@ -53,6 +53,7 @@ export interface RawBankTransaction {
   normalizedPayee?: string;
   currency?: string;
   status: string;
+  categorySuggestion?: string;
   createdAt: string;
 }
 
@@ -239,6 +240,8 @@ export interface BankTransactionsQueryResult {
     outflow: number;
     net: number;
     reconciledCount: number;
+    overallCount?: number;
+    overallReconciledCount?: number;
   };
 }
 
@@ -310,8 +313,8 @@ export function useBankTransactionsQuery(
           date: tx.transactionDate || tx.createdAt,
           cleanPayee: cleanName,
           rawMemo: rawMemo,
-          accountName: isDeposit ? 'Operating Cash (Deposit)' : 'Operating Cash (Disbursement)',
-          accountCode: '1010',
+          accountName: tx.categorySuggestion?.replace(/^\d+\s*-\s*/, '') || 'Not categorised yet',
+          accountCode: tx.categorySuggestion?.match(/^(\d+)/)?.[1] || '',
           counterparty: cleanName,
           inflow: isDeposit ? absAmount : 0,
           outflow: isDeposit ? 0 : absAmount,
@@ -334,6 +337,9 @@ export function useBankTransactionsQuery(
               outflow: Number(t.outflowCents || 0) / 100,
               net: Number(t.netCents || 0) / 100,
               reconciledCount: t.reconciledCount || 0,
+              overallCount: (t as { overallCount?: number }).overallCount,
+              overallReconciledCount: (t as { overallReconciledCount?: number })
+                .overallReconciledCount,
             }
           : undefined,
       };

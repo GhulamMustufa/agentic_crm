@@ -38,7 +38,12 @@ import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import { useBankTransactionsQuery, type TransactionItem } from '@/hooks/use-dashboard-queries';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
-import { transactionStatusLabel } from '@/lib/heavy-e2e';
+import {
+  categoryDisplay,
+  emptyStateKind,
+  sortedRate,
+  transactionStatusLabel,
+} from '@/lib/heavy-e2e';
 
 export default function TransactionsPage() {
   const tenantCurrency = useTenantCurrency();
@@ -174,8 +179,9 @@ export default function TransactionsPage() {
     serverTotals?.outflow ?? transactions.reduce((acc, t) => acc + t.outflow, 0);
   const reconciledCount =
     serverTotals?.reconciledCount ?? transactions.filter((t) => t.status === 'RECONCILED').length;
-  const reconciliationRate =
-    serverTotalCount > 0 ? ((reconciledCount / serverTotalCount) * 100).toFixed(1) : '100.0';
+  const overallCount = serverTotals?.overallCount ?? serverTotalCount;
+  const overallDone = serverTotals?.overallReconciledCount ?? reconciledCount;
+  const reconciliationRate = sortedRate(overallDone, overallCount);
 
   const getStatusBadge = (status: TransactionItem['status']) => {
     switch (status) {
@@ -348,7 +354,7 @@ export default function TransactionsPage() {
             <p className="text-xs text-muted-foreground mt-1 sm:mt-1.5 truncate">
               {isLoading
                 ? 'Checking rows…'
-                : `${reconciledCount.toLocaleString()} of ${serverTotalCount.toLocaleString()} done`}
+                : `${overallDone.toLocaleString()} of ${overallCount.toLocaleString()} done`}
             </p>
           </CardContent>
         </Card>
@@ -492,7 +498,12 @@ export default function TransactionsPage() {
             </div>
           </CardContent>
         </Card>
-      ) : transactions.length === 0 ? (
+      ) : transactions.length === 0 &&
+        emptyStateKind({
+          total: serverTotalCount,
+          search: debouncedSearch,
+          filter: statusFilter,
+        }) === 'no-rows' ? (
         <Card className="py-16 text-center border-dashed">
           <CardContent className="space-y-4 max-w-md mx-auto">
             <div className="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
@@ -626,13 +637,17 @@ export default function TransactionsPage() {
                       </TableCell>
                       <TableCell>
                         <div className="text-xs font-semibold text-foreground flex flex-wrap items-center gap-1.5">
-                          <Badge
-                            variant="outline"
-                            className="text-xs font-mono px-2 py-0.5 bg-muted font-medium"
-                          >
-                            {tx.accountCode}
-                          </Badge>
-                          <span>{tx.inflow > 0 ? 'Money in account' : 'Money out account'}</span>
+                          {categoryDisplay({ code: tx.accountCode, name: tx.accountName }).code && (
+                            <Badge
+                              variant="outline"
+                              className="text-xs font-mono px-2 py-0.5 bg-muted font-medium"
+                            >
+                              {tx.accountCode}
+                            </Badge>
+                          )}
+                          <span>
+                            {categoryDisplay({ code: tx.accountCode, name: tx.accountName }).label}
+                          </span>
                         </div>
                       </TableCell>
                       <TableCell className="text-right tabular-nums font-mono">
@@ -711,7 +726,7 @@ export default function TransactionsPage() {
                       <span className="font-mono">{formatIsoDate(tx.date)}</span>
                       <span>•</span>
                       <span className="font-mono text-xs bg-muted px-2 py-0.5 rounded font-medium">
-                        Category {tx.accountCode}
+                        {categoryDisplay({ code: tx.accountCode, name: tx.accountName }).label}
                       </span>
                     </div>
                     <div className="flex items-center gap-2">

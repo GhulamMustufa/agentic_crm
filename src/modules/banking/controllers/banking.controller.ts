@@ -373,7 +373,7 @@ export class BankingController {
   async listTransactions(
     @CurrentUser() user: TenantSessionContext,
     @Query('bankAccountId') bankAccountId?: string,
-    @Query('status') status?: BankTransactionStatus,
+    @Query('status') statusRaw?: string,
     @Query('page') pageStr?: string,
     @Query('pageSize') pageSizeStr?: string,
     @Query('limit') limitStr?: string,
@@ -390,10 +390,17 @@ export class BankingController {
     const limit = Math.min(requestedSize, 500); // Safeguard memory by capping at 500
     const offset = offsetStr ? Math.max(0, parseInt(offsetStr, 10)) : (page - 1) * limit;
 
-    const [items, totals] = await Promise.all([
+    const statusMap: Record<string, BankTransactionStatus[]> = {
+      AI_MATCHED: ['PROPOSED', 'MATCHED'],
+      PENDING_REVIEW: ['UNRECONCILED', 'FLAGGED'],
+    };
+    const statuses = statusRaw
+      ? (statusMap[statusRaw] ?? [statusRaw as BankTransactionStatus])
+      : undefined;
+    const [items, totals, overall] = await Promise.all([
       this.bankProcessingService.listTransactions(tenantId, {
         bankAccountId,
-        status,
+        statuses,
         limit,
         offset,
         search,
@@ -401,9 +408,11 @@ export class BankingController {
       // Header totals cover ALL filtered rows, not just this page.
       this.bankProcessingService.aggregateTransactions(tenantId, {
         bankAccountId,
-        status,
+        statuses,
         search,
       }),
+      // Sorted % denominator: all rows, unfiltered.
+      this.bankProcessingService.aggregateTransactions(tenantId, { bankAccountId }),
     ]);
     const totalCount = totals.totalCount;
 
@@ -416,7 +425,11 @@ export class BankingController {
           pageSize: limit,
           totalPages: Math.ceil(totalCount / limit) || 1,
         },
-        totals: serializeBigInt(totals),
+        totals: serializeBigInt({
+          ...totals,
+          overallCount: overall.totalCount,
+          overallReconciledCount: overall.reconciledCount,
+        }),
       },
     };
   }

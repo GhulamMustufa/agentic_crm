@@ -54,7 +54,7 @@ import {
 import { apiClient } from '@/lib/api-client';
 import { ConfirmModal } from '@/components/shared/confirm-modal';
 import { formatCurrency, formatIsoDate } from '@/lib/formatters';
-import { BATCH_QUEUE_STORAGE_KEY } from '@/lib/heavy-e2e';
+import { BATCH_QUEUE_STORAGE_KEY, pruneFinishedQueue, staleCopyFix } from '@/lib/heavy-e2e';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import {
   formatProgressDetail,
@@ -215,18 +215,9 @@ export default function BankingPage() {
       if (!raw) return [];
       const parsed: BatchQueueItem[] = JSON.parse(raw);
       const now = Date.now();
-      return parsed
-        .map((item) => ({ ...item, restoredFromStorage: true }))
-        .filter((item) => {
-          if (
-            item.status === 'COMPLETED' &&
-            item.completedAt &&
-            now - item.completedAt > 2 * 3600 * 1000
-          ) {
-            return false;
-          }
-          return true;
-        });
+      void now;
+      // Finished cards never restore — stale list auto-clears on load.
+      return pruneFinishedQueue(parsed.map((item) => ({ ...item, restoredFromStorage: true })));
     } catch {
       return [];
     }
@@ -1103,7 +1094,7 @@ export default function BankingPage() {
                           </div>
                           <p className="mt-1 text-xs text-muted-foreground">
                             {acc.balanceSource === 'STATEMENT'
-                              ? 'Balance from latest statement row'
+                              ? 'Closing balance from latest statement'
                               : acc.balanceSource === 'APPROVED'
                                 ? 'Approved in books so far'
                                 : 'No statement rows yet'}
@@ -1544,7 +1535,7 @@ export default function BankingPage() {
                       {isFail && (
                         <div className="mt-2.5 pt-2 border-t border-destructive/20 flex items-center justify-between gap-2 text-xs">
                           <span className="text-destructive font-medium break-words min-w-0">
-                            {item.errorMessage || 'Statement processing failed'}
+                            {staleCopyFix(item.errorMessage || 'Statement processing failed')}
                           </span>
                           {isRetryableUploadError(item.errorMessage || '') ? (
                             <Button
@@ -1933,7 +1924,7 @@ export default function BankingPage() {
                               )}
                               {stmt.errorMessage && (
                                 <span className="text-xs text-destructive break-words block max-w-[200px]">
-                                  {plainUploadError(stmt.errorMessage)}
+                                  {staleCopyFix(plainUploadError(stmt.errorMessage))}
                                 </span>
                               )}
                             </div>
@@ -1956,6 +1947,21 @@ export default function BankingPage() {
                             <span>
                               {formatIsoDate(stmt.statementStartDate)} →{' '}
                               {formatIsoDate(stmt.statementEndDate)}
+                              {stmt.openingBalanceCents !== undefined &&
+                                stmt.closingBalanceCents !== undefined && (
+                                  <span className="block text-muted-foreground">
+                                    Opening{' '}
+                                    {formatCurrency(
+                                      Number(stmt.openingBalanceCents) / 100,
+                                      currency,
+                                    )}{' '}
+                                    → Closing{' '}
+                                    {formatCurrency(
+                                      Number(stmt.closingBalanceCents) / 100,
+                                      currency,
+                                    )}
+                                  </span>
+                                )}
                             </span>
                           ) : (
                             <span>—</span>
