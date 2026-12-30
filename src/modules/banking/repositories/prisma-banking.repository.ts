@@ -764,11 +764,15 @@ export class PrismaBankingRepository implements IBankingRepository {
     }
     for (const g of approved) {
       const cur = out.get(g.bankAccountId);
-      if (cur) {cur.approvedNetCents = g._sum.signedAmountCents ?? 0n;}
+      if (cur) {
+        cur.approvedNetCents = g._sum.signedAmountCents ?? 0n;
+      }
     }
     for (const g of waiting) {
       const cur = out.get(g.bankAccountId);
-      if (cur) {cur.waitingCount = g._count._all;}
+      if (cur) {
+        cur.waitingCount = g._count._all;
+      }
     }
     await Promise.all(
       accounts.map(async (a) => {
@@ -778,7 +782,9 @@ export class PrismaBankingRepository implements IBankingRepository {
           select: { runningBalanceCents: true },
         });
         const cur = out.get(a.id);
-        if (cur) {cur.latestStatementBalanceCents = latest?.runningBalanceCents ?? null;}
+        if (cur) {
+          cur.latestStatementBalanceCents = latest?.runningBalanceCents ?? null;
+        }
       }),
     );
     return out;

@@ -251,11 +251,15 @@ export class BankProcessingService {
 
   async listBankAccounts(tenantId: string): Promise<BankAccountEntity[]> {
     const accounts = await this.bankingRepo.listBankAccounts(tenantId);
-    if (!this.bankingRepo.getBankAccountSummaries) {return accounts;}
+    if (!this.bankingRepo.getBankAccountSummaries) {
+      return accounts;
+    }
     const summaries = await this.bankingRepo.getBankAccountSummaries(tenantId);
     return accounts.map((acc) => {
       const sum = summaries.get(acc.id);
-      if (!sum) {return acc;}
+      if (!sum) {
+        return acc;
+      }
       const latest = sum.latestStatementBalanceCents;
       return {
         ...acc,
@@ -3980,9 +3984,14 @@ export class BankProcessingService {
     let outflow = 0n;
     let reconciled = 0;
     for (const t of all) {
-      if (t.signedAmountCents >= 0n) {inflow += t.signedAmountCents;}
-      else {outflow += -t.signedAmountCents;}
-      if (t.status === 'RECONCILED') {reconciled += 1;}
+      if (t.signedAmountCents >= 0n) {
+        inflow += t.signedAmountCents;
+      } else {
+        outflow += -t.signedAmountCents;
+      }
+      if (t.status === 'RECONCILED') {
+        reconciled += 1;
+      }
     }
     return {
       totalCount: all.length,
