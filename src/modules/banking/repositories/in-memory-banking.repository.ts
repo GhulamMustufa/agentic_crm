@@ -469,16 +469,16 @@ export class InMemoryBankingRepository implements IBankingRepository {
   ) {
     const q = options?.search?.trim().toLowerCase();
     return Array.from(this.transactions.values()).filter((t) => {
-      if (t.tenantId !== tenantId) return false;
-      if (options?.bankAccountId && t.bankAccountId !== options.bankAccountId) return false;
-      if (options?.status && t.status !== options.status) return false;
+      if (t.tenantId !== tenantId) {return false;}
+      if (options?.bankAccountId && t.bankAccountId !== options.bankAccountId) {return false;}
+      if (options?.status && t.status !== options.status) {return false;}
       if (
         q &&
         !`${t.rawDescription} ${t.normalizedPayee || ''} ${t.referenceNumber || ''}`
           .toLowerCase()
           .includes(q)
       )
-        return false;
+        {return false;}
       return true;
     });
   }
@@ -492,9 +492,9 @@ export class InMemoryBankingRepository implements IBankingRepository {
     let outflow = 0n;
     let reconciled = 0;
     for (const t of rows) {
-      if (t.signedAmountCents >= 0n) inflow += t.signedAmountCents;
-      else outflow += -t.signedAmountCents;
-      if (t.status === 'RECONCILED') reconciled += 1;
+      if (t.signedAmountCents >= 0n) {inflow += t.signedAmountCents;}
+      else {outflow += -t.signedAmountCents;}
+      if (t.status === 'RECONCILED') {reconciled += 1;}
     }
     return {
       totalCount: rows.length,
@@ -524,10 +524,10 @@ export class InMemoryBankingRepository implements IBankingRepository {
           waitingCount: 0,
         } as BankAccountSummary);
       cur.statementNetCents += t.signedAmountCents;
-      if (t.status === 'RECONCILED') cur.approvedNetCents += t.signedAmountCents;
-      else if (t.status !== 'EXCLUDED') cur.waitingCount += 1;
+      if (t.status === 'RECONCILED') {cur.approvedNetCents += t.signedAmountCents;}
+      else if (t.status !== 'EXCLUDED') {cur.waitingCount += 1;}
       if (t.runningBalanceCents !== undefined)
-        cur.latestStatementBalanceCents = t.runningBalanceCents;
+        {cur.latestStatementBalanceCents = t.runningBalanceCents;}
       cur.rowCount += 1;
       out.set(t.bankAccountId, cur);
     }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+
 import { InMemoryBankingRepository } from '../../src/modules/banking/repositories/in-memory-banking.repository';
 
 async function seed() {
