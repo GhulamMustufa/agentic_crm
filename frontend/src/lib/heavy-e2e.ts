@@ -85,3 +85,38 @@ export function transactionStatusLabel(
   if (status === 'AI_MATCHED') return 'Ready for your OK';
   return 'Needs your OK';
 }
+
+/** UI filter -> real backend row statuses. Sending AI_MATCHED/PENDING_REVIEW
+ *  to the API matched nothing (0 rows) — rows are PROPOSED/UNRECONCILED. */
+export function backendStatusesForFilter(filter: string): string[] {
+  if (filter === 'AI_MATCHED') return ['PROPOSED', 'MATCHED'];
+  if (filter === 'PENDING_REVIEW') return ['UNRECONCILED', 'FLAGGED'];
+  if (filter === 'RECONCILED') return ['RECONCILED'];
+  return [];
+}
+export function emptyStateKind(o: { total: number; search: string; filter: string }): string {
+  return o.search.trim() || o.filter !== 'ALL' ? 'no-match' : 'no-rows';
+}
+/** Sorted % denominator is ALL rows, never the filtered subset. */
+export function sortedRate(done: number, overall: number): string {
+  return overall > 0 ? ((done / overall) * 100).toFixed(1) : '0.0';
+}
+/** All-rows category: booked/suggested category, never bare 1010 cash. */
+export function categoryDisplay(o: { code?: string; name?: string; booked?: boolean }): {
+  code: string;
+  label: string;
+} {
+  if (!o.code || o.code === '1010') return { code: '', label: 'Not categorised yet' };
+  return { code: o.code, label: o.name || 'Category' };
+}
+/** Finished upload cards auto-clear; only queued/running stay. */
+export function pruneFinishedQueue<T extends { status: string }>(items: T[]): T[] {
+  return items.filter((i) => !['COMPLETED', 'FAILED', 'DONE', 'PARSED'].includes(i.status));
+}
+/** Old stored failure text says 100 pages; early-access limit is 2,000. */
+export function staleCopyFix(text: string): string {
+  return text
+    .replace(/up to 100 pages/gi, 'up to 2,000 pages')
+    .replace(/100 pages each/gi, '2,000 pages each')
+    .replace(/15 MB/gi, '25 MB');
+}

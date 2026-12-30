@@ -89,7 +89,7 @@ export class LedgerService {
         subClassification: 'EQUITY',
       },
       {
-        accountCode: '3020',
+        accountCode: '3999',
         name: "Owner's Equity Draw (Personal / Non-Business)",
         classification: 'EQUITY' as const,
         subClassification: 'EQUITY',
@@ -1113,7 +1113,7 @@ export class LedgerService {
           amountCents: amount,
         });
         totalLiabilities += amount;
-      } else if (acc.classification === 'EQUITY') {
+      } else if (acc.classification === 'EQUITY' && acc.accountCode !== '3999') {
         equity.push({
           accountId: acc.id,
           accountCode: acc.accountCode,
@@ -1126,7 +1126,20 @@ export class LedgerService {
 
     // Compute Net Income for current period to reflect in retained earnings
     const pnl = await this.getProfitAndLoss(tenantId, targetPeriodId);
-    const retainedEarningsCents = pnl.netIncomeCents;
+    const retainedAccount = accounts.find((a) => a.accountCode === '3999');
+    const retainedBalance = retainedAccount
+      ? balanceMap.get(retainedAccount.id)?.closingBalanceCents || 0n
+      : 0n;
+    // Retained = prior retained balance + current net income, shown once.
+    const retainedEarningsCents = retainedBalance + pnl.netIncomeCents;
+    if (retainedEarningsCents !== 0n) {
+      equity.push({
+        accountId: retainedAccount?.id || 'retained-earnings',
+        accountCode: '3999',
+        accountName: 'Retained Earnings (incl. current profit/loss)',
+        amountCents: retainedEarningsCents,
+      });
+    }
 
     const totalEquityWithIncome = totalEquity + retainedEarningsCents;
     const isBalanced = totalAssets === totalLiabilities + totalEquityWithIncome;
