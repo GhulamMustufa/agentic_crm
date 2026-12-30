@@ -2,6 +2,7 @@
 import * as React from 'react';
 import { apiClient } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
+import { clearLocalUploadQueue } from '@/lib/heavy-e2e';
 import {
   companyStats,
   filterCompanies,
@@ -56,7 +57,7 @@ export default function AdminPage() {
 
   async function act(key: string, path: string, body: object) {
     setBusy(key);
-    try { await apiClient.post(path, body); await load(); }
+    try { await apiClient.post(path, body); if (path.includes('clear')) clearLocalUploadQueue(); await load(); }
     catch { /* toast shows plain reason */ } finally { setBusy(''); }
   }
 

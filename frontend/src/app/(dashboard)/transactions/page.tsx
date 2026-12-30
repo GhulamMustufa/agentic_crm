@@ -38,10 +38,16 @@ import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import { useBankTransactionsQuery, type TransactionItem } from '@/hooks/use-dashboard-queries';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
+import { transactionStatusLabel } from '@/lib/heavy-e2e';
 
 export default function TransactionsPage() {
   const tenantCurrency = useTenantCurrency();
   const [searchTerm, setSearchTerm] = React.useState('');
+  const [debouncedSearch, setDebouncedSearch] = React.useState('');
+  React.useEffect(() => {
+    const id = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 300);
+    return () => clearTimeout(id);
+  }, [searchTerm]);
   const [statusFilter, setStatusFilter] = React.useState<
     'ALL' | 'RECONCILED' | 'AI_MATCHED' | 'PENDING_REVIEW'
   >('ALL');
@@ -76,7 +82,7 @@ export default function TransactionsPage() {
     pageSize,
     status: statusFilter,
     fallbackCurrency: tenantCurrency,
-    search: searchTerm,
+    search: debouncedSearch,
   });
 
   const transactions = React.useMemo(() => transactionData?.items || [], [transactionData?.items]);
@@ -117,7 +123,7 @@ export default function TransactionsPage() {
   // Reset to first page whenever search, status filter, or sorting changes
   React.useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, statusFilter, sortOrder, columnSort]);
+  }, [debouncedSearch, statusFilter, sortOrder, columnSort]);
 
   // Handle column sorting or statement chronological order
   const sortedList = React.useMemo(() => {
@@ -154,27 +160,22 @@ export default function TransactionsPage() {
     return copy;
   }, [transactions, sortOrder, columnSort]);
 
-  const filtered = sortedList.filter((tx) => {
-    const matchesSearch =
-      tx.cleanPayee.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      tx.rawMemo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      tx.accountName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      tx.accountCode.includes(searchTerm);
-
-    if (!matchesSearch) return false;
-    if (statusFilter === 'ALL') return true;
-    return tx.status === statusFilter;
-  });
+  // Server already applied search + status. Re-filtering here with
+  // different fields dropped matching rows (count vs list off-by-one).
+  const filtered = sortedList;
 
   const totalPages = Math.max(1, serverTotalPages);
   const paginatedList = filtered;
 
-  // Calculate totals
-  const totalInflows = transactions.reduce((acc, t) => acc + t.inflow, 0);
-  const totalOutflows = transactions.reduce((acc, t) => acc + t.outflow, 0);
-  const reconciledCount = transactions.filter((t) => t.status === 'RECONCILED').length;
+  // Header totals: ALL filtered rows from server, not just this page.
+  const serverTotals = transactionData?.totals;
+  const totalInflows = serverTotals?.inflow ?? transactions.reduce((acc, t) => acc + t.inflow, 0);
+  const totalOutflows =
+    serverTotals?.outflow ?? transactions.reduce((acc, t) => acc + t.outflow, 0);
+  const reconciledCount =
+    serverTotals?.reconciledCount ?? transactions.filter((t) => t.status === 'RECONCILED').length;
   const reconciliationRate =
-    transactions.length > 0 ? ((reconciledCount / transactions.length) * 100).toFixed(1) : '100.0';
+    serverTotalCount > 0 ? ((reconciledCount / serverTotalCount) * 100).toFixed(1) : '100.0';
 
   const getStatusBadge = (status: TransactionItem['status']) => {
     switch (status) {
@@ -195,7 +196,7 @@ export default function TransactionsPage() {
             className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-400 gap-1.5 text-xs font-semibold px-2 py-0.5"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            Sorted for you
+            {transactionStatusLabel(status)}
           </Badge>
         );
       case 'PENDING_REVIEW':
@@ -299,7 +300,9 @@ export default function TransactionsPage() {
               </div>
             )}
             <p className="text-xs text-muted-foreground mt-1 sm:mt-1.5 truncate">
-              {isLoading ? 'Adding money in…' : 'Payments you got'}
+              {isLoading
+                ? 'Adding money in…'
+                : `All ${serverTotalCount.toLocaleString()} matching rows`}
             </p>
           </CardContent>
         </Card>
@@ -320,7 +323,9 @@ export default function TransactionsPage() {
               </div>
             )}
             <p className="text-xs text-muted-foreground mt-1 sm:mt-1.5 truncate">
-              {isLoading ? 'Adding money out…' : 'Bills and costs'}
+              {isLoading
+                ? 'Adding money out…'
+                : `All ${serverTotalCount.toLocaleString()} matching rows`}
             </p>
           </CardContent>
         </Card>
@@ -343,9 +348,7 @@ export default function TransactionsPage() {
             <p className="text-xs text-muted-foreground mt-1 sm:mt-1.5 truncate">
               {isLoading
                 ? 'Checking rows…'
-                : serverTotalCount > transactions.length
-                  ? `${reconciledCount} of ${serverTotalCount.toLocaleString()} done`
-                  : `${reconciledCount} of ${transactions.length} done`}
+                : `${reconciledCount.toLocaleString()} of ${serverTotalCount.toLocaleString()} done`}
             </p>
           </CardContent>
         </Card>
@@ -380,7 +383,7 @@ export default function TransactionsPage() {
             size="sm"
             onClick={() => setStatusFilter('ALL')}
           >
-            All rows {isLoading ? '' : `(${transactions.length})`}
+            All rows {isLoading ? '' : `(${serverTotalCount.toLocaleString()})`}
           </Button>
           <Button
             variant={statusFilter === 'RECONCILED' ? 'default' : 'outline'}
@@ -396,7 +399,7 @@ export default function TransactionsPage() {
             onClick={() => setStatusFilter('AI_MATCHED')}
           >
             <Sparkles className="w-3.5 h-3.5 mr-1 text-blue-500" />
-            Sorted for you
+            Ready for your OK
           </Button>
           <Button
             variant={statusFilter === 'PENDING_REVIEW' ? 'default' : 'outline'}
@@ -780,13 +783,27 @@ export default function TransactionsPage() {
       )}
 
       {pendingUndo && (
-        <div className="fixed inset-0 z-50 bg-background/80 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div
+          className="fixed inset-0 z-50 bg-background/80 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
           <div className="bg-card border rounded-xl p-6 max-w-sm w-full space-y-4">
             <p className="font-semibold">Undo approval for &quot;{pendingUndo.cleanPayee}&quot;?</p>
             <p className="text-sm text-muted-foreground">It goes back to review.</p>
             <div className="flex gap-2 justify-end">
-              <button className="min-h-[44px] px-4 border rounded-md" onClick={() => setPendingUndo(null)}>Cancel</button>
-              <button className="min-h-[44px] px-4 bg-primary text-primary-foreground rounded-md" onClick={() => handleUndoApproval(pendingUndo)}>Undo approval</button>
+              <button
+                className="min-h-[44px] px-4 border rounded-md"
+                onClick={() => setPendingUndo(null)}
+              >
+                Cancel
+              </button>
+              <button
+                className="min-h-[44px] px-4 bg-primary text-primary-foreground rounded-md"
+                onClick={() => handleUndoApproval(pendingUndo)}
+              >
+                Undo approval
+              </button>
             </div>
           </div>
         </div>

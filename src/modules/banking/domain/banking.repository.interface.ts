@@ -116,6 +116,22 @@ export interface CreateExceptionInput {
   proposedResolution?: Record<string, unknown>;
 }
 
+export interface TransactionTotals {
+  totalCount: number;
+  inflowCents: bigint;
+  outflowCents: bigint;
+  netCents: bigint;
+  reconciledCount: number;
+}
+
+export interface BankAccountSummary {
+  statementNetCents: bigint;
+  approvedNetCents: bigint;
+  latestStatementBalanceCents: bigint | null;
+  rowCount: number;
+  waitingCount: number;
+}
+
 export interface IBankingRepository {
   // Bank Accounts
   createBankAccount(input: CreateBankAccountInput): Promise<BankAccountEntity>;
@@ -209,6 +225,11 @@ export interface IBankingRepository {
     tenantId: string,
     options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
   ): Promise<number>;
+  aggregateTransactions?(
+    tenantId: string,
+    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
+  ): Promise<TransactionTotals>;
+  getBankAccountSummaries?(tenantId: string): Promise<Map<string, BankAccountSummary>>;
   updateTransactionStatus(
     tenantId: string,
     id: string,

@@ -1,6 +1,7 @@
 import { apiClient } from '@/lib/api-client';
 import { authStorage } from '@/lib/auth-storage';
 import { getCurrencySymbol } from '@/lib/formatters';
+import { directionAwareSuggestion } from '@/lib/heavy-e2e';
 
 export const exceptionKeys = {
   all: ['exceptions'] as const,
@@ -302,48 +303,32 @@ export async function getPendingExceptions(
       const rawMemo = typeof source?.rawMemo === 'string' ? source.rawMemo : undefined;
 
       // 6. Plain-English Friendly Labels & Questions
-      let friendlyTypeLabel = 'New Payee';
-      let friendlyQuestion = `Who was paid: ${cleanPayee}?`;
-      let suggestedCategory = '5020 - Subcontractor & Freelancer Fees';
-      let suggestedAccountCode = '5020';
-
+      // Suggestion must match money direction (money-in != expense).
       const lowerReason = item.reason.toLowerCase();
+      const dirSuggestion = directionAwareSuggestion(isInflow, lowerReason);
+      let friendlyTypeLabel = dirSuggestion.label;
+      let friendlyQuestion =
+        dirSuggestion.code === '4010'
+          ? `Who paid you: ${cleanPayee}?`
+          : dirSuggestion.code === '5020'
+            ? `Who was paid: ${cleanPayee}?`
+            : `${dirSuggestion.question}: ${cleanPayee}?`;
+      let suggestedCategory = dirSuggestion.category;
+      let suggestedAccountCode = dirSuggestion.code;
+
       if (isUnassignedStatement) {
         friendlyTypeLabel = 'Bank Account Needed';
         friendlyQuestion = 'Which bank account does this statement belong to?';
-        // No category can be suggested until the statement has an account.
         suggestedCategory = 'No category yet — assign a bank account first';
         suggestedAccountCode = '';
-      } else if (lowerReason.includes('duplicate')) {
-        friendlyTypeLabel = 'Possible Duplicate';
-        friendlyQuestion = `Did you pay ${cleanPayee} twice?`;
-        suggestedCategory = '6030 - Bank & Processing Fees';
-        suggestedAccountCode = '6030';
-      } else if (lowerReason.includes('unmatched') || lowerReason.includes('payment')) {
+      } else if (
+        isInflow &&
+        (lowerReason.includes('unmatched') || lowerReason.includes('payment'))
+      ) {
         friendlyTypeLabel = 'Unmatched Payment';
-        friendlyQuestion = `Which customer invoice is this payment from?`;
+        friendlyQuestion = 'Which customer invoice is this payment from?';
         suggestedCategory = '1200 - Accounts Receivable';
         suggestedAccountCode = '1200';
-      } else if (lowerReason.includes('receipt') || rawType === 'missing_receipt') {
-        friendlyTypeLabel = 'Receipt Needed';
-        friendlyQuestion = `Receipt needed for ${cleanPayee} tax audit proof`;
-        suggestedCategory = '5010 - Cost of Goods Sold';
-        suggestedAccountCode = '5010';
-      } else if (lowerReason.includes('category') || rawType === 'ambiguous_category') {
-        friendlyTypeLabel = 'Category Needed';
-        friendlyQuestion = `Which expense bucket does ${cleanPayee} belong to?`;
-        suggestedCategory = '6010 - Software & Subscriptions';
-        suggestedAccountCode = '6010';
-      } else if (
-        lowerReason.includes('aws') ||
-        lowerReason.includes('software') ||
-        lowerReason.includes('google') ||
-        lowerReason.includes('figma')
-      ) {
-        friendlyTypeLabel = 'Subscription';
-        friendlyQuestion = `Confirm software subscription for ${cleanPayee}`;
-        suggestedCategory = '6010 - Software & Subscriptions';
-        suggestedAccountCode = '6010';
       }
 
       // Friendly AI proposal summary

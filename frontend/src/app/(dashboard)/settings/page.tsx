@@ -25,6 +25,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { clearLocalUploadQueue } from '@/lib/heavy-e2e';
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -165,6 +166,7 @@ export default function SettingsPage() {
     setClearing(true);
     try {
       await apiClient.post(`/organizations/${tenantId}/clear-all-data`, { confirmName: clearName, confirmPhrase: clearPhrase });
+      clearLocalUploadQueue();
       toast.success('All workspace data cleared. Company and login stay.');
       setClearName(''); setClearPhrase('');
     } catch (e) {

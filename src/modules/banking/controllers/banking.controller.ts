@@ -390,7 +390,7 @@ export class BankingController {
     const limit = Math.min(requestedSize, 500); // Safeguard memory by capping at 500
     const offset = offsetStr ? Math.max(0, parseInt(offsetStr, 10)) : (page - 1) * limit;
 
-    const [items, totalCount] = await Promise.all([
+    const [items, totals] = await Promise.all([
       this.bankProcessingService.listTransactions(tenantId, {
         bankAccountId,
         status,
@@ -398,12 +398,14 @@ export class BankingController {
         offset,
         search,
       }),
-      this.bankProcessingService.countTransactions(tenantId, {
+      // Header totals cover ALL filtered rows, not just this page.
+      this.bankProcessingService.aggregateTransactions(tenantId, {
         bankAccountId,
         status,
         search,
       }),
     ]);
+    const totalCount = totals.totalCount;
 
     return {
       data: serializeBigInt(items),
@@ -414,6 +416,7 @@ export class BankingController {
           pageSize: limit,
           totalPages: Math.ceil(totalCount / limit) || 1,
         },
+        totals: serializeBigInt(totals),
       },
     };
   }

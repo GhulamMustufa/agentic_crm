@@ -15,4 +15,11 @@ export interface BankAccountEntity {
   createdAt: Date;
   updatedAt: Date;
   version: number;
+  // Computed on list (heavy E2E): never stale RM0.
+  statementNetCents?: bigint;
+  approvedNetCents?: bigint;
+  latestStatementBalanceCents?: bigint | null;
+  balanceSource?: 'STATEMENT' | 'APPROVED' | 'NONE';
+  rowCount?: number;
+  waitingCount?: number;
 }

@@ -17,6 +17,8 @@ import type {
   CreateExceptionInput,
   CreateProposalInput,
   IBankingRepository,
+  TransactionTotals,
+  BankAccountSummary,
 } from '../domain/banking.repository.interface';
 import type {
   ExceptionItemEntity,
@@ -665,26 +667,121 @@ export class PrismaBankingRepository implements IBankingRepository {
     return items.map((t) => this.toBankTransactionEntity(t));
   }
 
+  private transactionWhere(
+    tenantId: string,
+    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
+  ) {
+    const search = options?.search?.trim();
+    return {
+      tenantId,
+      ...(options?.bankAccountId ? { bankAccountId: options.bankAccountId } : {}),
+      ...(options?.status ? { status: options.status } : {}),
+      ...(search
+        ? {
+            OR: [
+              { rawDescription: { contains: search, mode: 'insensitive' as const } },
+              { normalizedPayee: { contains: search, mode: 'insensitive' as const } },
+              { referenceNumber: { contains: search, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+    };
+  }
+
   async countTransactions(
     tenantId: string,
     options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
   ): Promise<number> {
     return this.prisma.bankTransaction.count({
-      where: {
-        tenantId,
-        ...(options?.bankAccountId ? { bankAccountId: options.bankAccountId } : {}),
-        ...(options?.status ? { status: options.status } : {}),
-        ...(options?.search
-          ? {
-              OR: [
-                { rawDescription: { contains: options.search, mode: 'insensitive' as const } },
-                { normalizedPayee: { contains: options.search, mode: 'insensitive' as const } },
-                { referenceNumber: { contains: options.search, mode: 'insensitive' as const } },
-              ],
-            }
-          : {}),
-      },
+      where: this.transactionWhere(tenantId, options),
     });
+  }
+
+  async aggregateTransactions(
+    tenantId: string,
+    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
+  ): Promise<TransactionTotals> {
+    const where = this.transactionWhere(tenantId, options);
+    const [inflow, outflow, totalCount, reconciledCount] = await Promise.all([
+      this.prisma.bankTransaction.aggregate({
+        where: { ...where, signedAmountCents: { gte: 0n } },
+        _sum: { signedAmountCents: true },
+      }),
+      this.prisma.bankTransaction.aggregate({
+        where: { ...where, signedAmountCents: { lt: 0n } },
+        _sum: { signedAmountCents: true },
+      }),
+      this.prisma.bankTransaction.count({ where }),
+      this.prisma.bankTransaction.count({ where: { ...where, status: 'RECONCILED' } }),
+    ]);
+    const inflowCents = inflow._sum.signedAmountCents ?? 0n;
+    const outflowCents = -(outflow._sum.signedAmountCents ?? 0n);
+    return {
+      totalCount,
+      inflowCents,
+      outflowCents,
+      netCents: inflowCents - outflowCents,
+      reconciledCount,
+    };
+  }
+
+  async getBankAccountSummaries(tenantId: string): Promise<Map<string, BankAccountSummary>> {
+    const [all, approved, waiting, accounts] = await Promise.all([
+      this.prisma.bankTransaction.groupBy({
+        by: ['bankAccountId'],
+        where: { tenantId },
+        _sum: { signedAmountCents: true },
+        _count: { _all: true },
+      }),
+      this.prisma.bankTransaction.groupBy({
+        by: ['bankAccountId'],
+        where: { tenantId, status: 'RECONCILED' },
+        _sum: { signedAmountCents: true },
+      }),
+      this.prisma.bankTransaction.groupBy({
+        by: ['bankAccountId'],
+        where: { tenantId, status: { notIn: ['RECONCILED', 'EXCLUDED'] } },
+        _count: { _all: true },
+      }),
+      this.prisma.bankAccount.findMany({ where: { tenantId }, select: { id: true } }),
+    ]);
+    const out = new Map<string, BankAccountSummary>();
+    for (const a of accounts) {
+      out.set(a.id, {
+        statementNetCents: 0n,
+        approvedNetCents: 0n,
+        latestStatementBalanceCents: null,
+        rowCount: 0,
+        waitingCount: 0,
+      });
+    }
+    for (const g of all) {
+      const cur = out.get(g.bankAccountId);
+      if (cur) {
+        cur.statementNetCents = g._sum.signedAmountCents ?? 0n;
+        cur.rowCount = g._count._all;
+      }
+    }
+    for (const g of approved) {
+      const cur = out.get(g.bankAccountId);
+      if (cur) cur.approvedNetCents = g._sum.signedAmountCents ?? 0n;
+    }
+    for (const g of waiting) {
+      const cur = out.get(g.bankAccountId);
+      if (cur) cur.waitingCount = g._count._all;
+    }
+    await Promise.all(
+      accounts.map(async (a) => {
+        const latest = await this.prisma.bankTransaction.findFirst({
+          where: { tenantId, bankAccountId: a.id, runningBalanceCents: { not: null } },
+          orderBy: [{ transactionDate: 'desc' }, { sourceSequence: 'desc' }, { createdAt: 'desc' }],
+          select: { runningBalanceCents: true },
+        });
+        const cur = out.get(a.id);
+        if (cur) cur.latestStatementBalanceCents = latest?.runningBalanceCents ?? null;
+      }),
+    );
+    return out;
   }
 
   async listTransactions(
@@ -704,20 +801,7 @@ export class PrismaBankingRepository implements IBankingRepository {
     const offset = options?.offset ?? (options?.page && limit ? (page - 1) * limit : undefined);
 
     const items = await this.prisma.bankTransaction.findMany({
-      where: {
-        tenantId,
-        ...(options?.bankAccountId ? { bankAccountId: options.bankAccountId } : {}),
-        ...(options?.status ? { status: options.status } : {}),
-        ...(options?.search
-          ? {
-              OR: [
-                { rawDescription: { contains: options.search, mode: 'insensitive' as const } },
-                { normalizedPayee: { contains: options.search, mode: 'insensitive' as const } },
-                { referenceNumber: { contains: options.search, mode: 'insensitive' as const } },
-              ],
-            }
-          : {}),
-      },
+      where: this.transactionWhere(tenantId, options),
       ...(limit !== undefined ? { take: limit } : {}),
       ...(offset !== undefined ? { skip: offset } : {}),
       select: {
