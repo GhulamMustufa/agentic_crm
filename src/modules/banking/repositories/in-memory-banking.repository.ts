@@ -16,6 +16,8 @@ import type {
   CreateBankTransactionInput,
   CreateProposalInput,
   CreateExceptionInput,
+  TransactionTotals,
+  BankAccountSummary,
 } from '../domain/banking.repository.interface';
 import type {
   ExceptionItemEntity,
@@ -459,6 +461,93 @@ export class InMemoryBankingRepository implements IBankingRepository {
       }
       return true;
     }).length;
+  }
+
+  private filterTransactions(
+    tenantId: string,
+    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
+  ) {
+    const q = options?.search?.trim().toLowerCase();
+    return Array.from(this.transactions.values()).filter((t) => {
+      if (t.tenantId !== tenantId) {
+        return false;
+      }
+      if (options?.bankAccountId && t.bankAccountId !== options.bankAccountId) {
+        return false;
+      }
+      if (options?.status && t.status !== options.status) {
+        return false;
+      }
+      if (
+        q &&
+        !`${t.rawDescription} ${t.normalizedPayee || ''} ${t.referenceNumber || ''}`
+          .toLowerCase()
+          .includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }
+
+  async aggregateTransactions(
+    tenantId: string,
+    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
+  ): Promise<TransactionTotals> {
+    const rows = this.filterTransactions(tenantId, options);
+    let inflow = 0n;
+    let outflow = 0n;
+    let reconciled = 0;
+    for (const t of rows) {
+      if (t.signedAmountCents >= 0n) {
+        inflow += t.signedAmountCents;
+      } else {
+        outflow += -t.signedAmountCents;
+      }
+      if (t.status === 'RECONCILED') {
+        reconciled += 1;
+      }
+    }
+    return {
+      totalCount: rows.length,
+      inflowCents: inflow,
+      outflowCents: outflow,
+      netCents: inflow - outflow,
+      reconciledCount: reconciled,
+    };
+  }
+
+  async getBankAccountSummaries(tenantId: string): Promise<Map<string, BankAccountSummary>> {
+    const out = new Map<string, BankAccountSummary>();
+    const rows = Array.from(this.transactions.values())
+      .filter((t) => t.tenantId === tenantId)
+      .sort(
+        (a, b) =>
+          a.transactionDate.localeCompare(b.transactionDate) || a.sourceSequence - b.sourceSequence,
+      );
+    for (const t of rows) {
+      const cur =
+        out.get(t.bankAccountId) ??
+        ({
+          statementNetCents: 0n,
+          approvedNetCents: 0n,
+          latestStatementBalanceCents: null,
+          rowCount: 0,
+          waitingCount: 0,
+        } as BankAccountSummary);
+      cur.statementNetCents += t.signedAmountCents;
+      if (t.status === 'RECONCILED') {
+        cur.approvedNetCents += t.signedAmountCents;
+      } else if (t.status !== 'EXCLUDED') {
+        cur.waitingCount += 1;
+      }
+      if (t.runningBalanceCents !== undefined) {
+        cur.latestStatementBalanceCents = t.runningBalanceCents;
+      }
+      cur.rowCount += 1;
+      out.set(t.bankAccountId, cur);
+    }
+    return out;
   }
 
   async listTransactions(

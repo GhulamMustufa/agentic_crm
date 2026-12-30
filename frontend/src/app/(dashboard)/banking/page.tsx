@@ -54,6 +54,7 @@ import {
 import { apiClient } from '@/lib/api-client';
 import { ConfirmModal } from '@/components/shared/confirm-modal';
 import { formatCurrency, formatIsoDate } from '@/lib/formatters';
+import { BATCH_QUEUE_STORAGE_KEY } from '@/lib/heavy-e2e';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import {
   formatProgressDetail,
@@ -140,8 +141,6 @@ interface BatchQueueItem {
   /** Loaded from storage on a later visit: its review count may be stale. */
   restoredFromStorage?: boolean;
 }
-
-const BATCH_QUEUE_STORAGE_KEY = 'agentic_os_active_batch_queue';
 
 function formatFileSize(bytes: number): string {
   if (!bytes || bytes < 1024) return `${bytes || 0} B`;
@@ -1102,6 +1101,20 @@ export default function BankingPage() {
                               {formatCurrency(balanceNum, acc.currency)}
                             </span>
                           </div>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {acc.balanceSource === 'STATEMENT'
+                              ? 'Balance from latest statement row'
+                              : acc.balanceSource === 'APPROVED'
+                                ? 'Approved in books so far'
+                                : 'No statement rows yet'}
+                            {acc.statementNetCents !== undefined &&
+                              ` · Statement net ${formatCurrency(Number(acc.statementNetCents) / 100, acc.currency)}`}
+                            {acc.approvedNetCents !== undefined &&
+                              ` · Approved ${formatCurrency(Number(acc.approvedNetCents) / 100, acc.currency)}`}
+                            {acc.waitingCount !== undefined &&
+                              acc.waitingCount > 0 &&
+                              ` · ${acc.waitingCount.toLocaleString()} waiting your OK`}
+                          </p>
                           <Button
                             type="button"
                             variant="ghost"

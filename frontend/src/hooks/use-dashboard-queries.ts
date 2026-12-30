@@ -67,6 +67,12 @@ export interface BankAccount {
   accountNumberLast4: string;
   currentBalanceCents: string | number;
   reconciledBalanceCents: string | number;
+  statementNetCents?: string | number;
+  approvedNetCents?: string | number;
+  latestStatementBalanceCents?: string | number | null;
+  balanceSource?: 'STATEMENT' | 'APPROVED' | 'NONE';
+  rowCount?: number;
+  waitingCount?: number;
   isActive: boolean;
   createdAt: string;
 }
@@ -211,6 +217,13 @@ export interface RawBankTransactionEnvelope {
       pageSize: number;
       totalPages: number;
     };
+    totals?: {
+      totalCount: number;
+      inflowCents: string | number;
+      outflowCents: string | number;
+      netCents: string | number;
+      reconciledCount: number;
+    };
   };
 }
 
@@ -220,6 +233,13 @@ export interface BankTransactionsQueryResult {
   page: number;
   pageSize: number;
   totalPages: number;
+  /** Totals over ALL filtered rows (server), not just this page. */
+  totals?: {
+    inflow: number;
+    outflow: number;
+    net: number;
+    reconciledCount: number;
+  };
 }
 
 export interface BankTransactionsQueryOptions {
@@ -301,12 +321,21 @@ export function useBankTransactionsQuery(
         };
       });
 
+      const t = res.meta?.totals;
       return {
         items,
         totalCount,
         page: serverPage,
         pageSize: serverPageSize,
         totalPages,
+        totals: t
+          ? {
+              inflow: Number(t.inflowCents || 0) / 100,
+              outflow: Number(t.outflowCents || 0) / 100,
+              net: Number(t.netCents || 0) / 100,
+              reconciledCount: t.reconciledCount || 0,
+            }
+          : undefined,
       };
     },
     staleTime: 15 * 1000,

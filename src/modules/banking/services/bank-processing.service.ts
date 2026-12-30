@@ -250,7 +250,35 @@ export class BankProcessingService {
   }
 
   async listBankAccounts(tenantId: string): Promise<BankAccountEntity[]> {
-    return this.bankingRepo.listBankAccounts(tenantId);
+    const accounts = await this.bankingRepo.listBankAccounts(tenantId);
+    if (!this.bankingRepo.getBankAccountSummaries) {
+      return accounts;
+    }
+    const summaries = await this.bankingRepo.getBankAccountSummaries(tenantId);
+    return accounts.map((acc) => {
+      const sum = summaries.get(acc.id);
+      if (!sum) {
+        return acc;
+      }
+      const latest = sum.latestStatementBalanceCents;
+      return {
+        ...acc,
+        // Balance must reflect the statement, never a stale stored RM0.
+        currentBalanceCents: latest ?? sum.approvedNetCents,
+        reconciledBalanceCents: sum.approvedNetCents,
+        statementNetCents: sum.statementNetCents,
+        approvedNetCents: sum.approvedNetCents,
+        latestStatementBalanceCents: latest,
+        balanceSource:
+          latest !== null
+            ? ('STATEMENT' as const)
+            : sum.rowCount > 0
+              ? ('APPROVED' as const)
+              : ('NONE' as const),
+        rowCount: sum.rowCount,
+        waitingCount: sum.waitingCount,
+      };
+    });
   }
 
   async getBankAccountById(tenantId: string, id: string): Promise<BankAccountEntity | null> {
@@ -3942,6 +3970,36 @@ export class BankProcessingService {
     }
     const all = await this.bankingRepo.listTransactions(tenantId, options);
     return all.length;
+  }
+
+  async aggregateTransactions(
+    tenantId: string,
+    options?: { bankAccountId?: string; status?: BankTransactionStatus; search?: string },
+  ) {
+    if (this.bankingRepo.aggregateTransactions) {
+      return this.bankingRepo.aggregateTransactions(tenantId, options);
+    }
+    const all = await this.bankingRepo.listTransactions(tenantId, options);
+    let inflow = 0n;
+    let outflow = 0n;
+    let reconciled = 0;
+    for (const t of all) {
+      if (t.signedAmountCents >= 0n) {
+        inflow += t.signedAmountCents;
+      } else {
+        outflow += -t.signedAmountCents;
+      }
+      if (t.status === 'RECONCILED') {
+        reconciled += 1;
+      }
+    }
+    return {
+      totalCount: all.length,
+      inflowCents: inflow,
+      outflowCents: outflow,
+      netCents: inflow - outflow,
+      reconciledCount: reconciled,
+    };
   }
 
   async listTransactions(
