@@ -6,7 +6,7 @@ import { directionAwareSuggestion } from '@/lib/heavy-e2e';
 export const exceptionKeys = {
   all: ['exceptions'] as const,
   lists: () => [...exceptionKeys.all, 'list'] as const,
-  clusters: () => [...exceptionKeys.all, 'clusters'] as const,
+  clusters: (search = '') => [...exceptionKeys.all, 'clusters', search.trim()] as const,
   details: () => [...exceptionKeys.all, 'detail'] as const,
   detail: (id: string) => [...exceptionKeys.details(), id] as const,
 };
@@ -109,6 +109,7 @@ export function cleanBankPayee(raw: string): string {
 export interface PaginatedExceptionsResult {
   items: ExceptionItem[];
   totalCount: number;
+  overallCount?: number;
   totalPages: number;
   page: number;
   pageSize: number;
@@ -151,6 +152,7 @@ export async function getPendingExceptions(
       meta?: {
         pagination?: {
           totalCount: number;
+          overallCount?: number;
           page: number;
           pageSize: number;
           totalPages: number;
@@ -163,6 +165,7 @@ export async function getPendingExceptions(
       (item) => !item.status || item.status === 'OPEN' || status === 'ALL',
     );
     const totalCount = res.meta?.pagination?.totalCount ?? list.length;
+    const overallCount = res.meta?.pagination?.overallCount;
     const serverPage = res.meta?.pagination?.page ?? page;
     const serverPageSize = res.meta?.pagination?.pageSize ?? pageSize;
     const totalPages =
@@ -366,6 +369,7 @@ export async function getPendingExceptions(
     return {
       items,
       totalCount,
+      overallCount,
       page: serverPage,
       pageSize: serverPageSize,
       totalPages,
@@ -440,9 +444,11 @@ export interface ExceptionCluster {
   exceptionIds: string[];
 }
 
-export async function getExceptionClusters(): Promise<ExceptionCluster[]> {
+export async function getExceptionClusters(search = ''): Promise<ExceptionCluster[]> {
   try {
-    const res = await apiClient.get<{ data: ExceptionCluster[] }>('/banking/exceptions/clusters');
+    const res = await apiClient.get<{ data: ExceptionCluster[] }>('/banking/exceptions/clusters', {
+      params: search.trim() ? { search: search.trim() } : undefined,
+    });
     return res.data || [];
   } catch (err) {
     console.warn('Could not fetch exception clusters:', err);

@@ -3728,7 +3728,10 @@ export class BankProcessingService {
   }
 
   // --- Exception Clustering & Smart Resolution ---
-  async getExceptionClusters(tenantId: string): Promise<
+  async getExceptionClusters(
+    tenantId: string,
+    search?: string,
+  ): Promise<
     Array<{
       payee: string;
       count: number;
@@ -3748,6 +3751,9 @@ export class BankProcessingService {
     const openExceptions = await this.bankingRepo.listExceptionItems(tenantId, {
       status: 'OPEN',
       limit: 3000,
+      // Same search fields as the exceptions list, so groups and
+      // list agree (e.g. top search DUITNOW groups DUITNOW rows).
+      search: search?.trim() || undefined,
     });
     if (openExceptions.length === 0) {
       return [];

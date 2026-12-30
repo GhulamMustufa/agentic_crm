@@ -50,6 +50,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { formatCurrency, formatIsoDate } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import { ExceptionClustersBanner } from './exception-clusters-banner';
+import { stableButtonCount } from '@/lib/group-list';
 import { PatternBulkCard } from './pattern-bulk-card';
 import { ReviewCard, type LastApproved } from './review-card';
 import {
@@ -908,7 +909,7 @@ export function ExceptionListClient({
       <PatternBulkCard />
 
       {/* Smart Payee Clusters Banner for bulk approvals */}
-      <ExceptionClustersBanner items={filteredExceptions} />
+      <ExceptionClustersBanner items={filteredExceptions} topSearch={searchTerm} />
 
       {/* Filter Tabs Bar (Scrollable on Mobile) */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-0.5">
@@ -920,9 +921,10 @@ export function ExceptionListClient({
             className="min-h-11 text-xs font-semibold rounded-lg shrink-0"
           >
             All Items (
-            {serverTotalCount > exceptions.length
-              ? serverTotalCount.toLocaleString()
-              : exceptions.length}
+            {stableButtonCount(
+              exceptionData?.overallCount,
+              Math.max(serverTotalCount, exceptions.length),
+            ).toLocaleString()}
             )
           </Button>
           <Button
