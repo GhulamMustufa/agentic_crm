@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { FREE_MAX_PDF_PAGES, freePageLimitMessage } from '../../src/modules/banking/services/free-plan-limit';
+
 import { DEFAULT_APP_SETTINGS } from '../../src/core/settings/app-settings';
-import { validateClearConfirm, CLEAR_ORDER } from '../../src/modules/organization/services/workspace-clear.service';
+import {
+  FREE_MAX_PDF_PAGES,
+  freePageLimitMessage,
+} from '../../src/modules/banking/services/free-plan-limit';
+import {
+  validateClearConfirm,
+  CLEAR_ORDER,
+} from '../../src/modules/organization/services/workspace-clear.service';
 
 describe('heavy PDF early access', () => {
   it('allows 1275-page PDF: limit 2000 everywhere', () => {
@@ -17,7 +24,9 @@ describe('clear-all confirm', () => {
     expect(validateClearConfirm('GM Corp', 'GM Corp', '')).toBeTruthy();
   });
   it('order deletes children before parents, keeps tenant/users/chart', () => {
-    expect(CLEAR_ORDER.indexOf('bankTransaction')).toBeLessThan(CLEAR_ORDER.indexOf('bankStatement'));
+    expect(CLEAR_ORDER.indexOf('bankTransaction')).toBeLessThan(
+      CLEAR_ORDER.indexOf('bankStatement'),
+    );
     expect(CLEAR_ORDER).not.toContain('tenant');
     expect(CLEAR_ORDER).not.toContain('chartOfAccount');
   });

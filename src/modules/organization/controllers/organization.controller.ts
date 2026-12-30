@@ -26,7 +26,10 @@ import type {
 @UseGuards(JwtAuthGuard)
 @Controller('api/v1/organizations')
 export class OrganizationController {
-  constructor(private readonly orgService: OrganizationService, private readonly clearService: WorkspaceClearService) {}
+  constructor(
+    private readonly orgService: OrganizationService,
+    private readonly clearService: WorkspaceClearService,
+  ) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -139,7 +142,12 @@ export class OrganizationController {
     @Param('id') tenantId: string,
     @Body() dto: { confirmName?: string; confirmPhrase?: string },
   ) {
-    const result = await this.clearService.clearAllData(tenantId, user.userId, dto?.confirmName, dto?.confirmPhrase);
+    const result = await this.clearService.clearAllData(
+      tenantId,
+      user.userId,
+      dto?.confirmName,
+      dto?.confirmPhrase,
+    );
     return { data: result };
   }
 }
