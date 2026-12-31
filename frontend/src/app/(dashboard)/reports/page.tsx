@@ -30,6 +30,7 @@ import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import { apiClient } from '@/lib/api-client';
 import { emptyReportMessage, reportHasMoney, sortPeriodsLatestFirst } from '@/lib/report-period';
 import { summarizeProfit } from '@/lib/profit-summary';
+import { trialBalanceCells } from '@/lib/qa-gate';
 
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -318,13 +319,16 @@ export default function ReportsPage() {
           `Debit (${reportCurrency})`,
           `Credit (${reportCurrency})`,
         ],
-        ...tbRows.map((row) => [
-          row.accountCode,
-          row.accountName,
-          row.classification,
-          (Number(row.debitCents) / 100).toFixed(2),
-          (Number(row.creditCents) / 100).toFixed(2),
-        ]),
+        ...tbRows.map((row) => {
+          const cells = trialBalanceCells(row);
+          return [
+            row.accountCode,
+            row.accountName,
+            row.classification,
+            cells.debit.toFixed(2),
+            cells.credit.toFixed(2),
+          ];
+        }),
         [],
         ['TOTALS', '', '', totalTbDebit.toFixed(2), totalTbCredit.toFixed(2)],
         [
@@ -710,8 +714,7 @@ export default function ReportsPage() {
                   </TableHeader>
                   <TableBody>
                     {(trialBalance?.rows || trialBalance?.items || []).map((row) => {
-                      const dr = Number(row.debitCents || 0) / 100;
-                      const cr = Number(row.creditCents || 0) / 100;
+                      const { debit: dr, credit: cr } = trialBalanceCells(row);
                       return (
                         <TableRow key={row.accountCode} className="hover:bg-muted/30">
                           <TableCell className="font-mono text-xs text-muted-foreground">

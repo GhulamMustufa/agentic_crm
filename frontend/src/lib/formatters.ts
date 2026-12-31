@@ -59,7 +59,14 @@ export function formatCurrency(amount: number, currency?: string): string {
 }
 
 export function formatIsoDate(dateString: string): string {
-  return new Date(dateString).toLocaleDateString('en-US', {
+  // Date-only (2026-12-31) is a calendar day, not a moment in time:
+  // parsing it as UTC midnight shows the day before west of UTC.
+  const dateOnly = (dateString || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const date = dateOnly
+    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    : new Date(dateString);
+  if (Number.isNaN(date.getTime())) return dateString || '';
+  return date.toLocaleDateString('en-US', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',

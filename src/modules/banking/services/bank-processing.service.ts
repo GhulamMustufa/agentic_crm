@@ -1710,6 +1710,18 @@ export class BankProcessingService {
     });
 
     await this.bankingRepo.updateTransactionStatus(tenantId, transaction.id, 'RECONCILED');
+    // Save approved category on the row so All rows shows what was
+    // picked, not the old AI suggestion.
+    const isOutflowRow = transaction.direction === 'DEBIT' || transaction.signedAmountCents < 0n;
+    const categoryAcc = isOutflowRow ? debitAcc : creditAcc;
+    if (categoryAcc && this.bankingRepo.updateTransactionCategories) {
+      await this.bankingRepo.updateTransactionCategories(tenantId, [
+        {
+          id: transaction.id,
+          categorySuggestion: `${categoryAcc.accountCode} - ${categoryAcc.name}`,
+        },
+      ]);
+    }
     await this.bankingRepo.updateProposalStatus(tenantId, proposal.id, 'APPROVED', {
       postedJournalEntryId: entry.id,
       userId,
@@ -2006,6 +2018,43 @@ export class BankProcessingService {
     });
   }
 
+  /**
+   * Direction guard for a user-picked category (single or split).
+   * Money out: expense or Personal. Money in: Sales, Personal, or
+   * Customer Accounts Receivable (1200, a customer paying an
+   * invoice). Cash/bank asset codes, liabilities, equity and
+   * danger categories can never be a picked category here - that
+   * would record money backwards or against itself.
+   */
+  private assertPickedCategoryDirection(
+    account: { classification?: string; accountCode?: string; name?: string },
+    isOutflow: boolean,
+  ): void {
+    const code = account.accountCode || '';
+    if (code === '3020') {
+      return;
+    }
+    if (this.isDangerBulkCategory(account.name, code)) {
+      throw new ValidationError(
+        'That category cannot be used here. Please pick a real income or expense category, or Personal. Nothing was recorded.',
+      );
+    }
+    if (isOutflow) {
+      if (account.classification !== 'EXPENSE') {
+        throw new ValidationError(
+          'This row is money out, so that category cannot be used. Pick an expense category or Personal. Nothing was recorded.',
+        );
+      }
+      return;
+    }
+    if (account.classification === 'REVENUE' || code === '1200') {
+      return;
+    }
+    throw new ValidationError(
+      'This row is money in, so that category cannot be used. Pick Sales, Customer Accounts Receivable, or Personal. Nothing was recorded.',
+    );
+  }
+
   async resolveException(
     tenantId: string,
     userId: string,
@@ -2058,6 +2107,34 @@ export class BankProcessingService {
           throw new ValidationError(
             `That category was not found (code ${code}). Nothing was recorded — please pick a category from the list.`,
           );
+        }
+      }
+      // Direction guard: a stale category from the previous card
+      // (Enter pressed fast) must never post money backwards.
+      if ((dto.accountCode || dto.accountId) && exc.entityType === 'PROPOSAL' && exc.entityId) {
+        const proposalForDir = await this.bankingRepo.findProposalById(tenantId, exc.entityId);
+        const txForDir = proposalForDir
+          ? await this.bankingRepo.findBankTransactionById(
+              tenantId,
+              proposalForDir.bankTransactionId,
+            )
+          : null;
+        if (txForDir) {
+          const picked = dto.accountCode
+            ? ((await this.ledgerService.findAccountByCode(tenantId, dto.accountCode)) ??
+              (BankProcessingService.PICKABLE_CATEGORIES[dto.accountCode]
+                ? {
+                    classification:
+                      BankProcessingService.PICKABLE_CATEGORIES[dto.accountCode]!.classification,
+                    accountCode: dto.accountCode,
+                    name: BankProcessingService.PICKABLE_CATEGORIES[dto.accountCode]!.name,
+                  }
+                : null))
+            : await this.ledgerService.getAccountById(tenantId, dto.accountId!).catch(() => null);
+          if (picked) {
+            const isOutflow = txForDir.direction === 'DEBIT' || txForDir.signedAmountCents < 0n;
+            this.assertPickedCategoryDirection(picked, isOutflow);
+          }
         }
       }
       if (dto.accountId) {
@@ -2136,41 +2213,49 @@ export class BankProcessingService {
               );
             }
 
+            const splitIsOutflow =
+              transaction.direction === 'DEBIT' || transaction.signedAmountCents < 0n;
             const resolvedSplitLines: Array<{
               accountId: string;
+              accountCode: string;
+              accountName: string;
               amountCents: bigint;
               memo?: string;
             }> = [];
             for (const s of dto.splits) {
-              let accId = s.accountId;
-              if (!accId && s.accountCode) {
-                if (s.accountCode === '3010' || s.accountCode === '3999') {
-                  throw new ValidationError(
-                    'That category cannot be used here. Please pick a real income or expense category, or Personal. Nothing was recorded.',
-                  );
-                } else if (s.accountCode === '3020') {
-                  const acc = await this.ledgerService.ensureAccount(
-                    tenantId,
-                    '3020',
-                    "Owner's Equity Draw (Personal / Non-Business)",
-                    'EQUITY',
-                    'EQUITY',
-                  );
-                  accId = acc.id;
-                } else {
-                  const acc = await this.ensurePickedCategory(tenantId, s.accountCode);
-                  if (acc) {
-                    accId = acc.id;
-                  }
-                }
+              let account: {
+                id: string;
+                accountCode: string;
+                name: string;
+                classification: string;
+              } | null = null;
+              if (s.accountId) {
+                account = await this.ledgerService
+                  .getAccountById(tenantId, s.accountId)
+                  .catch(() => null);
+              } else if (s.accountCode === '3020') {
+                account = await this.ledgerService.ensureAccount(
+                  tenantId,
+                  '3020',
+                  "Owner's Equity Draw (Personal / Non-Business)",
+                  'EQUITY',
+                  'EQUITY',
+                );
+              } else if (s.accountCode) {
+                account = await this.ensurePickedCategory(tenantId, s.accountCode);
               }
-              if (!accId) {
+              if (!account) {
                 throw new ValidationError(
-                  `Could not resolve GL account for split item with code '${s.accountCode || ''}'`,
+                  `Could not resolve GL account for split item with code '${s.accountCode || ''}'. Nothing was recorded.`,
                 );
               }
+              // Every split line must fit money direction; an
+              // accountId cannot bypass the guard a code would hit.
+              this.assertPickedCategoryDirection(account, splitIsOutflow);
               resolvedSplitLines.push({
-                accountId: accId,
+                accountId: account.id,
+                accountCode: account.accountCode,
+                accountName: account.name,
                 amountCents: BigInt(s.amountCents),
                 memo: s.memo,
               });
@@ -2187,10 +2272,9 @@ export class BankProcessingService {
               throw new ValidationError('Could not resolve GL Cash Account for bank transaction');
             }
 
-            const isOutflow =
-              transaction.direction === 'DEBIT' ||
-              transaction.signedAmountCents < 0n ||
-              proposal.debitAccountId !== cashAccount.id;
+            // Direction comes from the bank row itself, never from
+            // which account the AI proposal happened to point at.
+            const isOutflow = splitIsOutflow;
 
             let lines: Array<{
               accountId: string;
@@ -2235,24 +2319,54 @@ export class BankProcessingService {
               /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
                 transaction.id,
               );
-            const entry = await this.ledgerService.postJournalEntry(tenantId, userId, {
-              entryDate: transaction.transactionDate,
-              description: `Split Reconciliation: ${transaction.rawDescription}`,
-              sourceType: 'BANK_RECONCILIATION',
-              sourceId: isUuid ? transaction.id : undefined,
-              lines,
-            });
-
-            await this.bankingRepo.createReconciledTransaction({
-              tenantId,
-              bankTransactionId: transaction.id,
-              journalEntryId: entry.id,
-              reconciliationMethod: 'HUMAN_APPROVED',
-              confidenceScore: 1.0,
-              reconciledByUserId: userId,
-            });
+            // Retry-safe: if an earlier attempt already posted and
+            // linked this row, reuse that entry - never post twice.
+            const existingRecon = await this.bankingRepo
+              .findReconciliationByTransactionId(tenantId, transaction.id)
+              .catch(() => null);
+            let entryId = existingRecon?.journalEntryId || proposal.postedJournalEntryId;
+            if (!entryId) {
+              const entry = await this.ledgerService.postJournalEntry(tenantId, userId, {
+                entryDate: transaction.transactionDate,
+                description: `Split Reconciliation: ${transaction.rawDescription}`,
+                sourceType: 'BANK_RECONCILIATION',
+                sourceId: isUuid ? transaction.id : undefined,
+                lines,
+              });
+              entryId = entry.id;
+            }
+            if (!existingRecon) {
+              await this.bankingRepo.createReconciledTransaction({
+                tenantId,
+                bankTransactionId: transaction.id,
+                journalEntryId: entryId,
+                reconciliationMethod: 'HUMAN_APPROVED',
+                confidenceScore: 1.0,
+                reconciledByUserId: userId,
+              });
+            }
+            const entry = { id: entryId };
 
             await this.bankingRepo.updateTransactionStatus(tenantId, transaction.id, 'RECONCILED');
+            // Category label is display only. If saving it fails,
+            // the posted split still counts - never report failure
+            // after the books were written.
+            try {
+              if (this.bankingRepo.updateTransactionCategories) {
+                const labels = resolvedSplitLines.map(
+                  (line) => `${line.accountCode} - ${line.accountName}`,
+                );
+                if (labels.length) {
+                  await this.bankingRepo.updateTransactionCategories(tenantId, [
+                    { id: transaction.id, categorySuggestion: labels.join(' + ') },
+                  ]);
+                }
+              }
+            } catch (labelErr) {
+              this.logger.warn(
+                `Split posted for ${transaction.id} but category label was not saved: ${labelErr}`,
+              );
+            }
             await this.bankingRepo.updateProposalStatus(tenantId, proposal.id, 'APPROVED', {
               postedJournalEntryId: entry.id,
               userId,
@@ -2336,6 +2450,33 @@ export class BankProcessingService {
   }
 
   /**
+   * Give back an invoice amount an approval settled. Restored due
+   * is capped at the invoice total (a retry can never inflate it),
+   * and status follows the money: full due back = POSTED (not
+   * part-paid), some due back = PARTIALLY_PAID, none = unchanged.
+   */
+  private async restoreInvoiceDue(
+    tenantId: string,
+    invoiceId: string,
+    amountCents: bigint,
+  ): Promise<void> {
+    const inv = await this.invoiceRepo.findInvoiceById(tenantId, invoiceId);
+    if (!inv || amountCents <= 0n) {
+      return;
+    }
+    const restoredDue =
+      inv.amountDueCents + amountCents > inv.totalCents
+        ? inv.totalCents
+        : inv.amountDueCents + amountCents;
+    await this.invoiceRepo.updateInvoiceAmountDue(tenantId, inv.id, restoredDue);
+    if (restoredDue >= inv.totalCents && inv.totalCents > 0n) {
+      await this.invoiceRepo.updateInvoiceStatus(tenantId, inv.id, 'POSTED');
+    } else if (restoredDue > 0n) {
+      await this.invoiceRepo.updateInvoiceStatus(tenantId, inv.id, 'PARTIALLY_PAID');
+    }
+  }
+
+  /**
    * Real Undo for a review-card decision.
    * Approved: posts an append-only reversal journal entry (history is never
    * deleted), removes the reconciliation link, and reopens the proposal,
@@ -2375,24 +2516,20 @@ export class BankProcessingService {
               ?.journalEntryId
           : undefined);
       if (journalEntryId) {
-        // Reverse in the same period as the original entry when possible.
-        await this.ledgerService.reverseJournalEntry(tenantId, userId, journalEntryId, {
-          reason: `Undo recorded transaction: ${tx?.rawDescription || proposal.id}`,
-          reversalDate: tx?.transactionDate,
-        });
+        // Bulk reversal skips entries already REVERSED, so an Undo
+        // retry after a mid-undo failure cannot double-reverse or
+        // get stuck on "only POSTED entries can be reversed".
+        await this.ledgerService.reverseJournalEntries(tenantId, userId, [
+          {
+            entryId: journalEntryId,
+            reason: `Undo recorded transaction: ${tx?.rawDescription || proposal.id}`,
+            reversalDate: tx?.transactionDate,
+          },
+        ]);
       }
       // Give back any invoice amount this approval settled.
       if (proposal.invoiceId) {
-        const inv = await this.invoiceRepo.findInvoiceById(tenantId, proposal.invoiceId);
-        if (inv) {
-          const restoredDue = inv.amountDueCents + proposal.amountCents;
-          await this.invoiceRepo.updateInvoiceAmountDue(tenantId, inv.id, restoredDue);
-          await this.invoiceRepo.updateInvoiceStatus(
-            tenantId,
-            inv.id,
-            restoredDue > 0n ? 'PARTIALLY_PAID' : inv.status,
-          );
-        }
+        await this.restoreInvoiceDue(tenantId, proposal.invoiceId, proposal.amountCents);
       }
       if (tx) {
         await this.bankingRepo.deleteReconciliationByTransactionId(tenantId, tx.id);
@@ -2929,6 +3066,18 @@ export class BankProcessingService {
     }
 
     const txIdsToUpdate = rows.map((r) => r.tx.id);
+    if (this.bankingRepo.updateTransactionCategories) {
+      await this.bankingRepo.updateTransactionCategories(
+        tenantId,
+        rows.flatMap((row) => {
+          const outflow = row.tx.direction === 'DEBIT' || row.tx.signedAmountCents < 0n;
+          const acc = accountById.get(outflow ? row.debitAccountId : row.creditAccountId);
+          return acc
+            ? [{ id: row.tx.id, categorySuggestion: `${acc.accountCode} - ${acc.name}` }]
+            : [];
+        }),
+      );
+    }
     if (this.bankingRepo.updateTransactionStatuses) {
       await this.bankingRepo.updateTransactionStatuses(tenantId, txIdsToUpdate, 'RECONCILED');
     } else {
@@ -3196,16 +3345,7 @@ export class BankProcessingService {
       }
     }
     for (const [invoiceId, amount] of invoiceGiveBack) {
-      const inv = await this.invoiceRepo.findInvoiceById(tenantId, invoiceId);
-      if (inv) {
-        const restoredDue = inv.amountDueCents + amount;
-        await this.invoiceRepo.updateInvoiceAmountDue(tenantId, inv.id, restoredDue);
-        await this.invoiceRepo.updateInvoiceStatus(
-          tenantId,
-          inv.id,
-          restoredDue > 0n ? 'PARTIALLY_PAID' : inv.status,
-        );
-      }
+      await this.restoreInvoiceDue(tenantId, invoiceId, amount);
     }
 
     const undoTxIds = undoRows.map((r) => r.tx?.id).filter((v): v is string => !!v);
@@ -3433,7 +3573,8 @@ export class BankProcessingService {
   private async selectPatternBulkRows(
     tenantId: string,
     maxAmountCents: number,
-  ): Promise<{ rows: PatternBulkRow[]; ownNameKnown: boolean }> {
+    search?: string,
+  ): Promise<{ rows: PatternBulkRow[]; ownNameKnown: boolean; truncated: boolean }> {
     const { names: ownNames, known: ownNameKnown } = await this.ownNamesForTenant(tenantId);
     const bankAccounts = await this.bankingRepo.listBankAccounts(tenantId);
     const currencyByAccountId = new Map(
@@ -3450,6 +3591,9 @@ export class BankProcessingService {
         status: 'OPEN',
         limit: pageSize,
         offset,
+        // Pattern follows the top search, same as groups and list:
+        // searching DUITNOW must never approve non-DUITNOW rows.
+        search: search?.trim() || undefined,
       });
       if (page.length === 0) {
         break;
@@ -3520,7 +3664,19 @@ export class BankProcessingService {
         break;
       }
     }
-    return { rows, ownNameKnown };
+    // Scan cap hit: counts are a floor, not the full truth. Say so
+    // instead of silently under-counting (pattern cap, round 2).
+    let truncated = false;
+    if (offset >= maxScan) {
+      const extra = await this.bankingRepo.listExceptionItems(tenantId, {
+        status: 'OPEN',
+        limit: 1,
+        offset: maxScan,
+        search: search?.trim() || undefined,
+      });
+      truncated = extra.length > 0;
+    }
+    return { rows, ownNameKnown, truncated };
   }
 
   private patternRowsFor(
@@ -3549,6 +3705,7 @@ export class BankProcessingService {
   ): Promise<{
     maxAmountCents: number;
     ownNameKnown: boolean;
+    truncated: boolean;
     maxRowsPerApprove: number;
     patterns: Array<{
       pattern: PatternBulkPattern;
@@ -3567,8 +3724,12 @@ export class BankProcessingService {
         parseResult.error.errors.map((e) => ({ field: e.path.join('.'), message: e.message })),
       );
     }
-    const { maxAmountCents } = parseResult.data;
-    const { rows, ownNameKnown } = await this.selectPatternBulkRows(tenantId, maxAmountCents);
+    const { maxAmountCents, search } = parseResult.data;
+    const { rows, ownNameKnown, truncated } = await this.selectPatternBulkRows(
+      tenantId,
+      maxAmountCents,
+      search,
+    );
     const patterns: PatternBulkPattern[] = [
       'MONEY_IN_SALES',
       'MONEY_OUT_EXPENSE',
@@ -3605,6 +3766,7 @@ export class BankProcessingService {
     return {
       maxAmountCents,
       ownNameKnown,
+      truncated,
       maxRowsPerApprove: PATTERN_BULK_MAX_ROWS,
       patterns: result,
     };
@@ -3677,7 +3839,11 @@ export class BankProcessingService {
       accountCode = dto.accountCode;
     }
 
-    const { rows } = await this.selectPatternBulkRows(tenantId, dto.maxAmountCents);
+    const { rows, truncated } = await this.selectPatternBulkRows(
+      tenantId,
+      dto.maxAmountCents,
+      dto.search,
+    );
     const matching = this.patternRowsFor(rows, dto.pattern, currency);
     const batch = matching.slice(0, PATTERN_BULK_MAX_ROWS);
     const remainingCount = matching.length - batch.length;
@@ -3721,9 +3887,12 @@ export class BankProcessingService {
       totalAmountCents: total.toString(),
       remainingCount,
       message:
-        remainingCount > 0
+        (remainingCount > 0
           ? `Approved ${result.resolvedCount.toLocaleString()} rows. ${remainingCount.toLocaleString()} more match this pattern — approve again for the next round.`
-          : `Approved ${result.resolvedCount.toLocaleString()} rows.`,
+          : `Approved ${result.resolvedCount.toLocaleString()} rows.`) +
+        (truncated
+          ? ' Your review list is very large, so more matching rows may appear after this round.'
+          : ''),
     };
   }
 
@@ -3746,15 +3915,33 @@ export class BankProcessingService {
       bulkSafe: boolean;
       bulkBlockReason?: string;
       exceptionIds: string[];
+      rowAmountsCents: string[];
+      amountsTruncated: boolean;
     }>
   > {
-    const openExceptions = await this.bankingRepo.listExceptionItems(tenantId, {
-      status: 'OPEN',
-      limit: 3000,
-      // Same search fields as the exceptions list, so groups and
-      // list agree (e.g. top search DUITNOW groups DUITNOW rows).
-      search: search?.trim() || undefined,
-    });
+    // Page through all open rows (cap 30,000 like pattern bulk):
+    // stopping at 3,000 silently hid groups on a first statement.
+    const openExceptions: ExceptionItemEntity[] = [];
+    const seenExceptionIds = new Set<string>();
+    for (let offset = 0; offset < 30000; offset += 3000) {
+      const page = await this.bankingRepo.listExceptionItems(tenantId, {
+        status: 'OPEN',
+        limit: 3000,
+        offset,
+        // Same search fields as the exceptions list, so groups and
+        // list agree (e.g. top search DUITNOW groups DUITNOW rows).
+        search: search?.trim() || undefined,
+      });
+      for (const exc of page) {
+        if (!seenExceptionIds.has(exc.id)) {
+          seenExceptionIds.add(exc.id);
+          openExceptions.push(exc);
+        }
+      }
+      if (page.length < 3000) {
+        break;
+      }
+    }
     if (openExceptions.length === 0) {
       return [];
     }
@@ -3784,6 +3971,8 @@ export class BankProcessingService {
       confidenceSum: number;
       minConfidence: number;
       exceptionIds: string[];
+      rowAmounts: Set<string>;
+      amountsTruncated: boolean;
     };
     const clusterMap = new Map<string, ClusterAcc>();
 
@@ -3837,6 +4026,11 @@ export class BankProcessingService {
         existing.confidenceSum += confidence;
         existing.minConfidence = Math.min(existing.minConfidence, confidence);
         existing.exceptionIds.push(exc.id);
+        if (existing.rowAmounts.size < 50) {
+          existing.rowAmounts.add(amountCents.toString());
+        } else if (!existing.rowAmounts.has(amountCents.toString())) {
+          existing.amountsTruncated = true;
+        }
       } else {
         clusterMap.set(key, {
           payee,
@@ -3850,6 +4044,8 @@ export class BankProcessingService {
           confidenceSum: confidence,
           minConfidence: confidence,
           exceptionIds: [exc.id],
+          rowAmounts: new Set([amountCents.toString()]),
+          amountsTruncated: false,
         });
       }
     }
@@ -3876,6 +4072,8 @@ export class BankProcessingService {
               ? 'Suggested category is not safe for group approve. Pick a real category first.'
               : 'Not sure enough for group approve (needs 90%+ on every row). Pick a category first.',
           exceptionIds: c.exceptionIds,
+          rowAmountsCents: [...c.rowAmounts],
+          amountsTruncated: c.amountsTruncated,
         };
       })
       .sort((a, b) => b.count - a.count)

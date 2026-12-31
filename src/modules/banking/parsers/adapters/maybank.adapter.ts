@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { normalizeDate, parseMonetaryCents } from '../csv-statement.parser';
+import { isStatementSummaryLine } from '../statement-summary';
 
 import type { IBankStatementAdapter } from './bank-adapter.interface';
 import type {
@@ -101,6 +102,11 @@ export class MaybankAdapter implements IBankStatementAdapter {
 
         // Check if line initiates a new transaction:
         // Pattern: [DD/MM] (optional [DD/MM]) [DESCRIPTION] [AMOUNT (with optional trailing -/+)] [BALANCE]
+        // Footer summary is not a row and must not pollute the last row.
+        if (isStatementSummaryLine(line)) {
+          continue;
+        }
+
         const txMatch = this.matchPrimaryTransactionLine(line);
 
         if (txMatch) {

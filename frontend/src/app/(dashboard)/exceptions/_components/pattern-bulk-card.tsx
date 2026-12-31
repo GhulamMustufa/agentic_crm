@@ -33,7 +33,7 @@ import { useTenantCurrency } from '@/hooks/use-tenant-currency';
  * the client sends only pattern + limit + currency and the server
  * re-selects the rows. Big and danger rows stay one by one below.
  */
-export function PatternBulkCard() {
+export function PatternBulkCard({ topSearch = '' }: { topSearch?: string }) {
   const queryClient = useQueryClient();
   const tenantCurrency = useTenantCurrency();
   const [threshold, setThreshold] = React.useState<number>(100);
@@ -43,10 +43,15 @@ export function PatternBulkCard() {
   const [lastBulk, setLastBulk] = React.useState<{ ids: string[]; label: string } | null>(null);
   const [approveElapsed, setApproveElapsed] = React.useState(0);
 
+  const search = topSearch.trim();
+  // Same caps as server search. Never slice a long search: slicing
+  // could match (and approve) more rows than the user asked for.
+  const searchTooLong = search.length > 200 || search.split(/\s+/).filter(Boolean).length > 8;
   const { data: preview } = useQuery({
-    queryKey: [...exceptionKeys.all, 'pattern-preview', threshold],
-    queryFn: () => getPatternBulkPreview(threshold * 100),
+    queryKey: [...exceptionKeys.all, 'pattern-preview', threshold, search],
+    queryFn: () => getPatternBulkPreview(threshold * 100, search),
     staleTime: 30 * 1000,
+    enabled: !searchTooLong,
   });
 
   const invalidate = () => {
@@ -63,6 +68,7 @@ export function PatternBulkCard() {
         maxAmountCents: threshold * 100,
         currency: row.currency,
         accountCode: row.pattern === 'MONEY_OUT_EXPENSE' ? expenseCode : undefined,
+        search: search || undefined,
       });
       return {
         ...res,
@@ -124,6 +130,21 @@ export function PatternBulkCard() {
   }, [approveMutation.isPending]);
 
   const rows = (preview?.patterns ?? []).filter((p) => p.count > 0);
+  if (searchTooLong && !lastBulk) {
+    return (
+      <Card className="border-primary/20 bg-primary/5 dark:bg-primary/10 shadow-xs overflow-hidden shrink-0">
+        <CardContent className="p-3 sm:p-4">
+          <h3 className="text-sm font-semibold text-foreground tracking-tight">
+            Approve by pattern is paused
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            Your search is too long for safe group approve. Shorten it to 8 words or less, and
+            nothing will be approved until you do.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
   if (!preview || (rows.length === 0 && !lastBulk)) return null;
 
   const busy = approveMutation.isPending || undoMutation.isPending;
@@ -148,7 +169,9 @@ export function PatternBulkCard() {
               Approve by pattern
             </h3>
             <p className="text-xs text-muted-foreground">
-              Many new names? Approve small rows together. Big rows stay one by one below.
+              {search
+                ? `Only rows matching your search “${search}”. Big rows stay one by one below.`
+                : 'Many new names? Approve small rows together. Big rows stay one by one below.'}
             </p>
           </div>
           <div
@@ -248,6 +271,11 @@ export function PatternBulkCard() {
           </ul>
         )}
 
+        {preview.truncated && (
+          <p className="text-[11px] text-muted-foreground">
+            Your review list is very large, so these counts may grow after each approve round.
+          </p>
+        )}
         {!preview.ownNameKnown && (
           <p className="text-[11px] text-muted-foreground">
             Own-name check needs your company name — add it in Settings to see own transfers here.

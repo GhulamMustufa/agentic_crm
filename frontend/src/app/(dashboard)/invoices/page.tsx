@@ -52,6 +52,13 @@ import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import { apiClient } from '@/lib/api-client';
 import { authStorage } from '@/lib/auth-storage';
 import { Chip } from '@/components/shared/chip';
+import Link from 'next/link';
+import {
+  addDaysToDateString,
+  invoiceOwedTotals,
+  invoiceStatusLabel,
+  localDateString,
+} from '@/lib/qa-gate';
 import { PageHeader } from '@/components/shared/page-header';
 import { StatCard } from '@/components/shared/stat-card';
 import { FilterBar } from '@/components/shared/filter-bar';
@@ -80,17 +87,25 @@ interface FormLineItem {
   unitPrice: number;
 }
 
-const getTodayDate = (): string => new Date().toISOString().split('T')[0];
+// Local calendar day, not UTC: early morning in Kuala Lumpur is
+// still "today" here even when UTC says yesterday.
+const getTodayDate = (): string => localDateString();
 
-const addDaysToDate = (dateStr: string, days: number): string => {
-  const d = new Date(dateStr);
-  d.setDate(d.getDate() + days);
-  return d.toISOString().split('T')[0];
-};
+const addDaysToDate = (dateStr: string, days: number): string => addDaysToDateString(dateStr, days);
 
 export default function InvoicesPage() {
+  // Read the URL after mount only (hydration-safe).
   const [searchTerm, setSearchTerm] = React.useState('');
-  const [pendingConfirm, setPendingConfirm] = React.useState<{ title: string; run: () => void } | null>(null);
+  const [contactIdFilter, setContactIdFilter] = React.useState('');
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setSearchTerm(params.get('search') || '');
+    setContactIdFilter(params.get('contactId') || '');
+  }, []);
+  const [pendingConfirm, setPendingConfirm] = React.useState<{
+    title: string;
+    run: () => void;
+  } | null>(null);
   const [activeTab, setActiveTab] = React.useState<'ALL' | 'RECEIVABLE' | 'PAYABLE' | 'OVERDUE'>(
     'ALL',
   );
@@ -462,13 +477,9 @@ export default function InvoicesPage() {
     return linesSubtotal + (Number(taxAmount) || 0);
   }, [linesSubtotal, taxAmount]);
 
-  const receivablesTotal = invoices
-    .filter((inv) => inv.type === 'ACCOUNTS_RECEIVABLE' && inv.status !== 'VOID')
-    .reduce((acc, inv) => acc + inv.totalAmount, 0);
-
-  const payablesTotal = invoices
-    .filter((inv) => inv.type === 'ACCOUNTS_PAYABLE' && inv.status !== 'VOID')
-    .reduce((acc, inv) => acc + inv.totalAmount, 0);
+  const owed = invoiceOwedTotals(invoices, tenantCurrency || 'MYR');
+  const receivablesTotal = owed.receivable;
+  const payablesTotal = owed.payable;
 
   const overdueCount = invoices.filter((inv) => inv.status === 'OVERDUE').length;
 
@@ -485,8 +496,10 @@ export default function InvoicesPage() {
     const matchesSearch =
       inv.invoiceNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
       inv.counterpartyName.toLowerCase().includes(searchTerm.toLowerCase());
+    // Exact contact link: duplicate names never mix invoices.
+    const matchesContact = !contactIdFilter || inv.counterpartyId === contactIdFilter;
 
-    return matchesTab && matchesSearch;
+    return matchesTab && matchesSearch && matchesContact;
   });
 
   type InvoiceSortColumn =
@@ -616,7 +629,12 @@ export default function InvoicesPage() {
         ? ` Warning: this is ${inv.currency}, your books are ${tenantCurrency}. No conversion will be done.`
         : '';
     if (!confirmed) {
-      setPendingConfirm({ title: `Mark ${inv.invoiceNumber} paid (${formatCurrency(due, inv.currency)})?${warn}`, run: () => { void handleMarkPaid(inv, true); } });
+      setPendingConfirm({
+        title: `Mark ${inv.invoiceNumber} paid (${formatCurrency(due, inv.currency)})?${warn}`,
+        run: () => {
+          void handleMarkPaid(inv, true);
+        },
+      });
       return;
     }
     setPayingInvoiceId(inv.id);
@@ -644,12 +662,24 @@ export default function InvoicesPage() {
 
   const handleDeleteCancelled = async (inv: (typeof invoices)[number], confirmed = false) => {
     if (!confirmed) {
-      setPendingConfirm({ title: `Delete cancelled ${inv.invoiceNumber}? Then its customer/supplier can be deleted.`, run: () => { void handleDeleteCancelled(inv, true); } });
+      const paidNote =
+        inv.status === 'PAID' ||
+        inv.status === 'PARTIALLY_PAID' ||
+        inv.status === 'OVERDUE' ||
+        inv.status === 'POSTED'
+          ? ' Books will be reversed first, so profit goes back. If a bank row paid it, undo that bank row first.'
+          : '';
+      setPendingConfirm({
+        title: `Delete ${inv.invoiceNumber}?${paidNote} Then its customer/supplier can be deleted.`,
+        run: () => {
+          void handleDeleteCancelled(inv, true);
+        },
+      });
       return;
     }
     try {
       await apiClient.delete(`/invoices/${inv.id}`);
-      toast.success('Deleted cancelled invoice/bill.');
+      toast.success('Deleted. Books were reversed where needed.');
       invalidateInvoices();
       await fetchInvoices();
       await refetchCounterparties();
@@ -658,9 +688,17 @@ export default function InvoicesPage() {
       toast.error(err.data?.message || err.message || 'Could not delete');
     }
   };
-  const handleDeleteCounterparty = async (cp: (typeof counterparties)[number], confirmed = false) => {
+  const handleDeleteCounterparty = async (
+    cp: (typeof counterparties)[number],
+    confirmed = false,
+  ) => {
     if (!confirmed) {
-      setPendingConfirm({ title: `Delete ${cp.legalName}? Only works if no invoices/payments use it.`, run: () => { void handleDeleteCounterparty(cp, true); } });
+      setPendingConfirm({
+        title: `Delete ${cp.legalName}? Only works if no invoices/payments use it.`,
+        run: () => {
+          void handleDeleteCounterparty(cp, true);
+        },
+      });
       return;
     }
     try {
@@ -971,7 +1009,9 @@ export default function InvoicesPage() {
     }
   };
 
-  const getStatusBadge = (status: InvoiceRecord['status']) => {
+  const getStatusBadge = (inv: InvoiceRecord) => {
+    const status = inv.status;
+    const label = invoiceStatusLabel(status, inv.totalAmount, inv.amountDue);
     switch (status) {
       case 'PAID':
         return (
@@ -989,7 +1029,16 @@ export default function InvoicesPage() {
             variant="outline"
             className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-400"
           >
-            Not paid
+            {label}
+          </Badge>
+        );
+      case 'PARTIALLY_PAID':
+        return (
+          <Badge
+            variant="outline"
+            className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400"
+          >
+            {label}
           </Badge>
         );
       case 'OVERDUE':
@@ -999,7 +1048,7 @@ export default function InvoicesPage() {
             className="bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-400 gap-1"
           >
             <AlertTriangle className="w-3 h-3" />
-            Overdue
+            {label}
           </Badge>
         );
       case 'VOID':
@@ -1237,7 +1286,16 @@ export default function InvoicesPage() {
                         </TableCell>
                         <TableCell className="font-mono font-medium">{inv.invoiceNumber}</TableCell>
                         <TableCell className="font-medium text-foreground">
-                          {inv.counterpartyName}
+                          <Link
+                            href={
+                              inv.counterpartyId
+                                ? `/contacts?id=${encodeURIComponent(inv.counterpartyId)}`
+                                : `/contacts?search=${encodeURIComponent(inv.counterpartyName)}`
+                            }
+                            className="text-primary hover:underline"
+                          >
+                            {inv.counterpartyName}
+                          </Link>
                         </TableCell>
                         <TableCell className="text-muted-foreground text-xs">
                           {formatIsoDate(inv.issueDate)}
@@ -1247,8 +1305,13 @@ export default function InvoicesPage() {
                         </TableCell>
                         <TableCell className="text-right font-mono font-semibold tabular-nums">
                           {formatCurrency(inv.totalAmount, inv.currency)}
+                          {inv.amountDue > 0 && inv.amountDue < inv.totalAmount ? (
+                            <div className="text-[11px] font-normal text-muted-foreground">
+                              still due {formatCurrency(inv.amountDue, inv.currency)}
+                            </div>
+                          ) : null}
                         </TableCell>
-                        <TableCell>{getStatusBadge(inv.status)}</TableCell>
+                        <TableCell>{getStatusBadge(inv)}</TableCell>
                         <TableCell className="text-right">
                           <div className="flex flex-wrap items-center justify-end gap-1.5">
                             {inv.type === 'ACCOUNTS_RECEIVABLE' && inv.status !== 'VOID' && (
@@ -1278,7 +1341,10 @@ export default function InvoicesPage() {
                                 )}
                                 Save to books
                               </Button>
-                            ) : inv.status === 'POSTED' || inv.status === 'APPROVED' || inv.status === 'PARTIALLY_PAID' || inv.status === 'OVERDUE' ? (
+                            ) : inv.status === 'POSTED' ||
+                              inv.status === 'APPROVED' ||
+                              inv.status === 'PARTIALLY_PAID' ||
+                              inv.status === 'OVERDUE' ? (
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="text-xs text-muted-foreground flex items-center gap-1">
                                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
@@ -1292,6 +1358,14 @@ export default function InvoicesPage() {
                                   className="min-h-11 text-xs cursor-pointer"
                                 >
                                   Mark paid
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleDeleteCancelled(inv)}
+                                  className="min-h-11 text-xs cursor-pointer"
+                                >
+                                  Delete
                                 </Button>
                                 <Button
                                   variant="ghost"
@@ -1318,10 +1392,20 @@ export default function InvoicesPage() {
                               >
                                 Delete cancelled
                               </Button>
-                            ) : (
-                              <span className="text-xs text-muted-foreground">
-                                {inv.status === 'PAID' ? 'Paid ✓' : 'Draft'}
+                            ) : inv.status === 'PAID' ? (
+                              <span className="flex items-center gap-1.5">
+                                <span className="text-xs text-muted-foreground">Paid ✓</span>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleDeleteCancelled(inv)}
+                                  className="min-h-11 text-xs cursor-pointer"
+                                >
+                                  Delete
+                                </Button>
                               </span>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">Draft</span>
                             )}
                           </div>
                         </TableCell>
@@ -1343,7 +1427,12 @@ export default function InvoicesPage() {
                         <div className="font-mono text-base font-bold tabular-nums">
                           {formatCurrency(inv.totalAmount, inv.currency)}
                         </div>
-                        <div className="mt-1 flex justify-end">{getStatusBadge(inv.status)}</div>
+                        {inv.amountDue > 0 && inv.amountDue < inv.totalAmount ? (
+                          <div className="text-[11px] text-muted-foreground">
+                            still due {formatCurrency(inv.amountDue, inv.currency)}
+                          </div>
+                        ) : null}
+                        <div className="mt-1 flex justify-end">{getStatusBadge(inv)}</div>
                       </>
                     }
                     footer={
@@ -1382,7 +1471,10 @@ export default function InvoicesPage() {
                               )}
                               Save to books
                             </Button>
-                          ) : inv.status === 'POSTED' || inv.status === 'APPROVED' || inv.status === 'PARTIALLY_PAID' || inv.status === 'OVERDUE' ? (
+                          ) : inv.status === 'POSTED' ||
+                            inv.status === 'APPROVED' ||
+                            inv.status === 'PARTIALLY_PAID' ||
+                            inv.status === 'OVERDUE' ? (
                             <div className="flex items-center gap-2">
                               <span className="text-xs text-muted-foreground flex items-center gap-1 font-medium">
                                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
@@ -1396,6 +1488,14 @@ export default function InvoicesPage() {
                                 className="min-h-11 text-xs cursor-pointer"
                               >
                                 Mark paid
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleDeleteCancelled(inv)}
+                                className="min-h-11 text-xs cursor-pointer"
+                              >
+                                Delete
                               </Button>
                               <Button
                                 variant="ghost"
@@ -1421,10 +1521,20 @@ export default function InvoicesPage() {
                             >
                               Delete cancelled
                             </Button>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">
-                              {inv.status === 'PAID' ? 'Paid ✓' : 'Draft'}
+                          ) : inv.status === 'PAID' ? (
+                            <span className="flex items-center gap-1.5">
+                              <span className="text-xs text-muted-foreground">Paid ✓</span>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleDeleteCancelled(inv)}
+                                className="min-h-11 text-xs cursor-pointer px-2.5"
+                              >
+                                Delete
+                              </Button>
                             </span>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">Draft</span>
                           )}
                         </div>
                       </div>
@@ -2230,12 +2340,30 @@ export default function InvoicesPage() {
       )}
 
       {pendingConfirm && (
-        <div className="fixed inset-0 z-50 bg-background/80 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div
+          className="fixed inset-0 z-50 bg-background/80 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
           <div className="bg-card border rounded-xl p-6 max-w-sm w-full space-y-4">
             <p className="font-semibold">{pendingConfirm.title}</p>
             <div className="flex gap-2 justify-end">
-              <button className="min-h-[44px] px-4 border rounded-md" onClick={() => setPendingConfirm(null)}>Cancel</button>
-              <button className="min-h-[44px] px-4 bg-primary text-primary-foreground rounded-md" onClick={() => { const run = pendingConfirm.run; setPendingConfirm(null); run(); }}>Confirm</button>
+              <button
+                className="min-h-[44px] px-4 border rounded-md"
+                onClick={() => setPendingConfirm(null)}
+              >
+                Cancel
+              </button>
+              <button
+                className="min-h-[44px] px-4 bg-primary text-primary-foreground rounded-md"
+                onClick={() => {
+                  const run = pendingConfirm.run;
+                  setPendingConfirm(null);
+                  run();
+                }}
+              >
+                Confirm
+              </button>
             </div>
           </div>
         </div>

@@ -57,6 +57,8 @@ interface GroupCard {
   safe: boolean;
   blockReason?: string;
   exceptionIds: string[];
+  rowAmountsCents?: string[];
+  amountsTruncated?: boolean;
 }
 
 interface ApproveArgs {
@@ -203,6 +205,8 @@ export function ExceptionClustersBanner({
         safe: safety.safe,
         blockReason: safety.reason,
         exceptionIds: cluster.exceptionIds,
+        rowAmountsCents: cluster.rowAmountsCents,
+        amountsTruncated: cluster.amountsTruncated,
       };
     });
 
@@ -228,6 +232,8 @@ export function ExceptionClustersBanner({
       safe: safety.safe,
       blockReason: safety.reason,
       exceptionIds: group.exceptionIds,
+      rowAmountsCents: group.rowAmountsCents,
+      amountsTruncated: group.amountsTruncated,
     };
   });
 

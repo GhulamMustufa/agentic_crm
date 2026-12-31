@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 
 import { NotFoundError } from '../../../core/errors/app-error';
 import { PrismaService } from '../../../core/prisma/prisma.service';
+import { escapeLike, parseSearchQuery, transactionSearchWhere } from '../utils/search-query';
 
 import type { BankAccountEntity, BankAccountType } from '../domain/bank-account.entity';
 import type { BankStatementEntity, BankStatementStatus } from '../domain/bank-statement.entity';
@@ -676,7 +677,6 @@ export class PrismaBankingRepository implements IBankingRepository {
       search?: string;
     },
   ) {
-    const search = options?.search?.trim();
     return {
       tenantId,
       ...(options?.bankAccountId ? { bankAccountId: options.bankAccountId } : {}),
@@ -685,15 +685,8 @@ export class PrismaBankingRepository implements IBankingRepository {
         : options?.status
           ? { status: options.status }
           : {}),
-      ...(search
-        ? {
-            OR: [
-              { rawDescription: { contains: search, mode: 'insensitive' as const } },
-              { normalizedPayee: { contains: search, mode: 'insensitive' as const } },
-              { referenceNumber: { contains: search, mode: 'insensitive' as const } },
-            ],
-          }
-        : {}),
+      // Every word must match; money matches exact amount only.
+      ...(transactionSearchWhere(options?.search) ?? {}),
     };
   }
 
@@ -913,6 +906,28 @@ export class PrismaBankingRepository implements IBankingRepository {
         },
         data: { status },
       });
+    }
+  }
+
+  async updateTransactionCategories(
+    tenantId: string,
+    updates: Array<{ id: string; categorySuggestion: string }>,
+  ): Promise<void> {
+    // One updateMany per distinct category label (bulk approve is
+    // usually one label for thousands of rows).
+    const byLabel = new Map<string, string[]>();
+    for (const u of updates) {
+      const list = byLabel.get(u.categorySuggestion) ?? [];
+      list.push(u.id);
+      byLabel.set(u.categorySuggestion, list);
+    }
+    for (const [label, ids] of byLabel) {
+      for (let i = 0; i < ids.length; i += 1000) {
+        await this.prisma.bankTransaction.updateMany({
+          where: { tenantId, id: { in: ids.slice(i, i + 1000) } },
+          data: { categorySuggestion: label },
+        });
+      }
     }
   }
 
@@ -1165,42 +1180,65 @@ export class PrismaBankingRepository implements IBankingRepository {
     return entity;
   }
 
+  /** Proposal ids whose bank row matches the search (same rules as list). */
+  private async searchExceptionEntityIds(tenantId: string, search?: string): Promise<string[]> {
+    const where = transactionSearchWhere(search);
+    if (!where) {
+      return [];
+    }
+    const props = await this.prisma.proposal.findMany({
+      where: { tenantId, bankTransaction: where },
+      select: { id: true },
+    });
+    return props.map((x) => x.id);
+  }
+
+  /**
+   * Exception search, same rules as the in-memory repo: every word
+   * must match, each word may match the reason, the type, or the
+   * bank row (money = exact amount/sign/currency on the bank row).
+   */
+  private async exceptionSearchWhere(tenantId: string, search: string | undefined) {
+    const tokens = parseSearchQuery(search);
+    if (tokens.length === 0) {
+      return {};
+    }
+    if (tokens.some((t) => t.impossible)) {
+      return { OR: [{ id: '__no_match__' }] };
+    }
+    const perToken = await Promise.all(
+      tokens.map(async (token) => {
+        const entityIds = await this.searchExceptionEntityIds(tenantId, token.text);
+        const or: Record<string, unknown>[] = [];
+        if (token.amountCents === undefined) {
+          or.push({
+            reason: { contains: escapeLike(token.text), mode: 'insensitive' as const },
+          });
+          or.push({
+            exceptionType: { contains: escapeLike(token.text), mode: 'insensitive' as const },
+          });
+        }
+        if (entityIds.length) {
+          or.push({ entityId: { in: entityIds } });
+        }
+        return { OR: or.length ? or : [{ id: '__no_match__' }] };
+      }),
+    );
+    return { AND: perToken };
+  }
+
   async countExceptionItems(
     tenantId: string,
     options?: { status?: ExceptionStatus; severity?: ExceptionSeverity; search?: string },
   ): Promise<number> {
     // Same search fields as listExceptionItems, or counts disagree
     // (DUITNOW: list 9,341 vs count 9,340).
-    let searchEntityIds: string[] = [];
-    if (options?.search) {
-      const props = await this.prisma.proposal.findMany({
-        where: {
-          tenantId,
-          bankTransaction: {
-            OR: [
-              { rawDescription: { contains: options.search, mode: 'insensitive' } },
-              { normalizedPayee: { contains: options.search, mode: 'insensitive' } },
-              { referenceNumber: { contains: options.search, mode: 'insensitive' } },
-            ],
-          },
-        },
-        select: { id: true },
-      });
-      searchEntityIds = props.map((x) => x.id);
-    }
     return this.prisma.bankingExceptionItem.count({
       where: {
         tenantId,
         ...(options?.status ? { status: options.status } : {}),
         ...(options?.severity ? { severity: options.severity } : {}),
-        ...(options?.search
-          ? {
-              OR: [
-                { reason: { contains: options.search, mode: 'insensitive' as const } },
-                ...(searchEntityIds.length ? [{ entityId: { in: searchEntityIds } }] : []),
-              ],
-            }
-          : {}),
+        ...(await this.exceptionSearchWhere(tenantId, options?.search)),
       },
     });
   }
@@ -1228,36 +1266,12 @@ export class PrismaBankingRepository implements IBankingRepository {
     const page = options?.page ? Number(options.page) : 1;
     const offset = options?.offset ?? (options?.page && limit ? (page - 1) * limit : undefined);
 
-    let searchEntityIds: string[] = [];
-    if (options?.search) {
-      const props = await this.prisma.proposal.findMany({
-        where: {
-          tenantId,
-          bankTransaction: {
-            OR: [
-              { rawDescription: { contains: options.search, mode: 'insensitive' } },
-              { normalizedPayee: { contains: options.search, mode: 'insensitive' } },
-              { referenceNumber: { contains: options.search, mode: 'insensitive' } },
-            ],
-          },
-        },
-        select: { id: true },
-      });
-      searchEntityIds = props.map((x) => x.id);
-    }
     const items = await this.prisma.bankingExceptionItem.findMany({
       where: {
         tenantId,
         ...(options?.status ? { status: options.status } : {}),
         ...(options?.severity ? { severity: options.severity } : {}),
-        ...(options?.search
-          ? {
-              OR: [
-                { reason: { contains: options.search, mode: 'insensitive' as const } },
-                ...(searchEntityIds.length ? [{ entityId: { in: searchEntityIds } }] : []),
-              ],
-            }
-          : {}),
+        ...(await this.exceptionSearchWhere(tenantId, options?.search)),
       },
       ...(limit !== undefined ? { take: limit } : {}),
       ...(offset !== undefined ? { skip: offset } : {}),

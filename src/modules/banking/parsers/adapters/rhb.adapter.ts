@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { normalizeDate, parseMonetaryCents } from '../csv-statement.parser';
+import { isStatementSummaryLine } from '../statement-summary';
 
 import type { IBankStatementAdapter } from './bank-adapter.interface';
 import type {
@@ -70,6 +71,11 @@ export class RhbAdapter implements IBankStatementAdapter {
         }
 
         if (/BEGINNING\s*BALANCE|OPENING\s*BALANCE|BAKI\s*AWAL/i.test(line)) {
+          continue;
+        }
+
+        // Footer summary is not a row and must not pollute the last row.
+        if (isStatementSummaryLine(line)) {
           continue;
         }
 

@@ -11,6 +11,54 @@ export interface FilterableGroup {
   payee: string;
   direction: 'INFLOW' | 'OUTFLOW';
   category?: string;
+  currency?: string;
+  /** Distinct row amounts in the group (cents, absolute). */
+  rowAmountsCents?: string[];
+  /** More distinct amounts than listed; money match is unknown. */
+  amountsTruncated?: boolean;
+}
+
+const GROUP_CURRENCY_CODES: Record<string, string> = {
+  rm: 'MYR',
+  myr: 'MYR',
+  usd: 'USD',
+  us$: 'USD',
+  $: 'USD',
+  eur: 'EUR',
+  '€': 'EUR',
+  gbp: 'GBP',
+  '£': 'GBP',
+  sgd: 'SGD',
+  s$: 'SGD',
+};
+
+/**
+ * Same money rules as server search: RM120 / 120.5 / -120.50 are
+ * exact amounts, sign and currency respected. Returns null for a
+ * plain text word.
+ */
+export function parseGroupMoneyWord(
+  word: string,
+): { amountCents: bigint; signedCents?: bigint; currency?: string } | null {
+  const match = word.match(
+    /^([+-]?)(rm|myr|usd|us\$|\$|eur|€|gbp|£|sgd|s\$)?([+-]?)([\d,]+(?:\.\d{1,2})?)([+-]?)(rm|myr|usd|eur|gbp|sgd)?$/i,
+  );
+  if (!match) return null;
+  const [, signBefore, prefix, signAfterPrefix, amount, signAfter, suffix] = match;
+  if (!amount || (prefix && suffix)) return null;
+  const currencyWord = (prefix || suffix || '').toLowerCase();
+  if (!currencyWord && !amount.includes('.') && !amount.includes(',')) return null;
+  const signs = [signBefore, signAfterPrefix, signAfter].filter(Boolean);
+  if (signs.length > 1) return null;
+  const [wholeRaw, fractionRaw = ''] = amount.replace(/,/g, '').split('.');
+  const amountCents =
+    BigInt((wholeRaw || '0').replace(/^0+(?=\d)/, '')) * BigInt(100) +
+    BigInt((fractionRaw + '00').slice(0, 2));
+  return {
+    amountCents,
+    signedCents: signs[0] ? (signs[0] === '-' ? -amountCents : amountCents) : undefined,
+    currency: currencyWord ? GROUP_CURRENCY_CODES[currencyWord] : undefined,
+  };
 }
 
 export function filterGroups<T extends FilterableGroup>(
@@ -18,11 +66,32 @@ export function filterGroups<T extends FilterableGroup>(
   search: string,
   direction: GroupDirectionFilter,
 ): T[] {
-  const q = search.trim().toLowerCase();
+  const raw = search.trim();
+  const words = raw.toLowerCase().split(/\s+/).filter(Boolean);
+  // Same caps as server: over-cap search matches nothing.
+  if (raw.length > 200 || words.length > 8) return [];
   return groups.filter((g) => {
     if (direction !== 'ALL' && g.direction !== direction) return false;
-    if (!q) return true;
-    return g.payee.toLowerCase().includes(q) || (g.category || '').toLowerCase().includes(q);
+    if (words.length === 0) return true;
+    // Every word must match (same rule as server search). Money
+    // words match a row amount in the group, not the group total
+    // and not digits inside the payee name.
+    const haystack = `${g.payee} ${g.category || ''}`.toLowerCase();
+    return words.every((w) => {
+      const money = parseGroupMoneyWord(w);
+      if (!money) return haystack.includes(w);
+      if (money.currency && g.currency && g.currency.toUpperCase() !== money.currency) {
+        return false;
+      }
+      if (money.signedCents !== undefined) {
+        const wantOutflow = money.signedCents < BigInt(0);
+        if (wantOutflow !== (g.direction === 'OUTFLOW')) return false;
+      }
+      // Unknown row amounts (older server / truncated list) must
+      // never hide a group the server already matched.
+      if (!g.rowAmountsCents || g.amountsTruncated) return true;
+      return g.rowAmountsCents.some((cents) => BigInt(cents) === money.amountCents);
+    });
   });
 }
 

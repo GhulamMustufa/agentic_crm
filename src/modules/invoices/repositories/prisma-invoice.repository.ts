@@ -374,6 +374,17 @@ export class PrismaInvoiceRepository implements IInvoiceRepository {
       return false;
     }
     await this.prisma.$transaction(async (tx) => {
+      const allocs = await tx.paymentAllocation.findMany({
+        where: { tenantId, invoiceId: id },
+        select: { paymentId: true },
+      });
+      await tx.paymentAllocation.deleteMany({ where: { tenantId, invoiceId: id } });
+      for (const paymentId of [...new Set(allocs.map((a) => a.paymentId))]) {
+        const remaining = await tx.paymentAllocation.count({ where: { tenantId, paymentId } });
+        if (remaining === 0) {
+          await tx.payment.deleteMany({ where: { tenantId, id: paymentId } });
+        }
+      }
       await tx.invoiceLine.deleteMany({ where: { invoiceId: id } });
       await tx.invoice.delete({ where: { id } });
     });
