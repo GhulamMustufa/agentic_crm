@@ -88,6 +88,13 @@ import type {
   PatternBulkPattern,
 } from '../dto/banking.dto';
 
+/** A user stop is not a failure: it must pass through parse and
+ * categorizing untouched — no FAILED record, no AI_FAILURE, no
+ * auto-retry. Saved rows stay as the retry checkpoint. */
+export function isStoppedByUserError(err: unknown): boolean {
+  return err instanceof Error && /stopped by you/i.test(err.message);
+}
+
 export function computeSha256(data: string | Buffer): string {
   return crypto.createHash('sha256').update(data).digest('hex');
 }
@@ -511,6 +518,9 @@ export class BankProcessingService {
           });
         }
       } catch (err) {
+        if (isStoppedByUserError(err)) {
+          throw err;
+        }
         // Create temporary statement record in FAILED state for auditing
         const failedStatement = await this.bankingRepo.createBankStatement({
           tenantId,
@@ -1272,6 +1282,10 @@ export class BankProcessingService {
           await new Promise((resolve) => setImmediate(resolve));
         }
       } catch (aiErr) {
+        if (isStoppedByUserError(aiErr)) {
+          // Statement stays PROCESSING with saved rows; Retry resumes.
+          throw aiErr;
+        }
         // AI Failure / Timeout Recovery
         const errorMsg = aiErr instanceof Error ? aiErr.message : 'AI Processing Error';
         const isTimeout = errorMsg.includes('timed out');

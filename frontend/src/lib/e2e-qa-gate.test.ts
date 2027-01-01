@@ -19,7 +19,8 @@ describe('3 Enter approve guard + false All done', () => {
     metaKey: false,
     altKey: false,
     repeat: false,
-    targetTag: 'BODY',
+    targetTag: 'DIV',
+    focusInReviewCard: true,
     targetIsContentEditable: false,
     modalOpen: false,
     pending: false,
@@ -27,7 +28,7 @@ describe('3 Enter approve guard + false All done', () => {
     categoryCode: '4010',
     direction: 'INFLOW' as const,
   };
-  it('plain Enter on body approves money-in as Sales', () => {
+  it('Enter inside review card approves money-in as Sales', () => {
     expect(shouldApproveOnEnter(base)).toBe(true);
   });
   it('Enter on a button/link/input/select never double-approves', () => {
@@ -174,7 +175,8 @@ describe('8 contacts directory', () => {
 describe('round2 Enter role/stale/overall-unknown, contacts currency/duplicate, part-paid', () => {
   const base = {
     key: 'Enter',
-    targetTag: 'BODY',
+    targetTag: 'DIV',
+    focusInReviewCard: true,
     selectedId: 'e1',
     categoryCode: '4010',
     direction: 'INFLOW' as const,

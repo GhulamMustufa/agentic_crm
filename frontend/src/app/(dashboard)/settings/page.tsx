@@ -42,6 +42,7 @@ import {
 } from '@/components/ui/table';
 import { apiClient } from '@/lib/api-client';
 import { Chip } from '@/components/shared/chip';
+import { refreshJobCenter } from '@/components/shared/job-center';
 import { PageHeader } from '@/components/shared/page-header';
 import { SkeletonList } from '@/components/shared/skeleton-list';
 import { EmptyState } from '@/components/shared/empty-state';
@@ -171,7 +172,12 @@ export default function SettingsPage() {
         confirmPhrase: clearPhrase,
       });
       clearLocalUploadQueue();
-      toast.success('All company data cleared. Company and login stay.');
+      // Background job now: confirm returns fast, bell shows progress.
+      toast.info('Deleting old data in the background. You can keep working — check the bell.', {
+        id: 'clear-all-started',
+        duration: 8000,
+      });
+      refreshJobCenter();
       setClearName('');
       setClearPhrase('');
     } catch (e) {

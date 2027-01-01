@@ -55,6 +55,7 @@ import {
 } from '@/components/ui/table';
 import { apiClient } from '@/lib/api-client';
 import { ConfirmModal } from '@/components/shared/confirm-modal';
+import { refreshJobCenter } from '@/components/shared/job-center';
 import { formatCurrency, formatIsoDate } from '@/lib/formatters';
 import { BATCH_QUEUE_STORAGE_KEY, pruneFinishedQueue } from '@/lib/heavy-e2e';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
@@ -631,6 +632,12 @@ export default function BankingPage() {
 
         const jobId = queueRes.data.jobId;
         updateItem({ jobId });
+        // Background job: user can leave; bell keeps true status.
+        toast.info('Reading your file in the background. You can keep working.', {
+          id: `upload-started-${jobId}`,
+          duration: 6000,
+        });
+        refreshJobCenter();
 
         await pollStatementJob(jobId, { ...item, jobId });
       } catch (err: unknown) {
@@ -937,8 +944,32 @@ export default function BankingPage() {
   };
 
   const handleRemoveQueueItem = (id: string) => {
+    const item = batchQueue.find((q) => q.id === id);
+    const running =
+      item &&
+      item.status !== 'COMPLETED' &&
+      item.status !== 'FAILED' &&
+      item.jobId;
     inFlightIdsRef.current.delete(id);
-    setBatchQueue((prev) => prev.filter((item) => item.id !== id));
+    setBatchQueue((prev) => prev.filter((q) => q.id !== id));
+    if (running) {
+      // Real cancel on the server, not just removing the card.
+      // Worker stops at next safe point; saved rows are kept.
+      void apiClient
+        .post<{ data: { message: string } }>(
+          `/jobs/statement/${encodeURIComponent(item.jobId!)}/cancel`,
+          {},
+        )
+        .then((res) => {
+          toast.info('Stopping at the next safe point. Saved rows are kept.', {
+            id: `upload-cancel-${item.jobId}`,
+          });
+          refreshJobCenter();
+        })
+        .catch((err: unknown) => {
+          showFriendlyError(err, { fallbackTitle: 'Could not stop this file' });
+        });
+    }
   };
 
   const handleRetryStatement = async (statementId: string) => {

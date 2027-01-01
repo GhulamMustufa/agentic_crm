@@ -176,7 +176,7 @@ describe('R2-3/7 group category direction + easy pick words', () => {
 });
 
 describe('R2-8 Enter guard: every new code, both directions', () => {
-  const base = { key: 'Enter', selectedId: 'row-1', categoryForId: 'row-1' };
+  const base = { key: 'Enter', selectedId: 'row-1', categoryForId: 'row-1', focusInReviewCard: true };
   const inflowCodes = categoriesForDirection('INFLOW').map((c) => c.code);
   const outflowCodes = categoriesForDirection('OUTFLOW').map((c) => c.code);
   it.each(inflowCodes)(

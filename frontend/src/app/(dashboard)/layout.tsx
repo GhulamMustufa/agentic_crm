@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { JobCenter } from '@/components/shared/job-center';
 import { ThemeToggle } from '@/components/shared/theme-toggle';
 import { authStorage, AuthUser } from '@/lib/auth-storage';
 import { apiClient } from '@/lib/api-client';
@@ -277,6 +278,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <Menu className="w-5 h-5" />
           </Button>
           <div className="flex-1" />
+          <JobCenter />
           <ThemeToggle />
           <Button
             variant="ghost"

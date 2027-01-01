@@ -63,12 +63,13 @@ export class WorkspaceClearService {
     @Optional() @Inject(OBJECT_STORAGE_TOKEN) private readonly storage?: IObjectStorage,
   ) {}
 
-  async clearAllData(
+  /** Fast check before queueing: owner + exact confirm words. */
+  async assertCanClear(
     tenantId: string,
     userId: string,
     confirmName?: string,
     confirmPhrase?: string,
-  ) {
+  ): Promise<void> {
     const membership = await this.tenantRepo.findMembership(tenantId, userId);
     if (!membership || membership.roleCode !== 'OWNER') {
       throw new AuthorizationError('Only the workspace owner can clear all data.');
@@ -81,6 +82,67 @@ export class WorkspaceClearService {
     if (err) {
       throw new ValidationError(err);
     }
+  }
+
+  /** How long a confirmed clear may wait in the queue before the
+   * owner must confirm again. Retry re-authorizes (owner-checked). */
+  static readonly AUTHORIZATION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+  /**
+   * Run a queued clear. Confirm words were checked before queueing
+   * and are never stored in Redis; here we recheck the user is
+   * still OWNER at run time and the confirmation is still fresh.
+   */
+  async clearAllDataAuthorized(
+    tenantId: string,
+    userId: string,
+    authorizedAt?: number,
+    opts?: {
+      onProgress?: (p: { percent: number; step: number; totalSteps: number }) => Promise<void>;
+      shouldCancel?: () => Promise<boolean>;
+    },
+  ) {
+    const membership = await this.tenantRepo.findMembership(tenantId, userId);
+    if (!membership || membership.roleCode !== 'OWNER') {
+      throw new AuthorizationError(
+        'Only the workspace owner can clear all data. Nothing was deleted.',
+      );
+    }
+    if (
+      !authorizedAt ||
+      !Number.isFinite(authorizedAt) ||
+      Date.now() - authorizedAt > WorkspaceClearService.AUTHORIZATION_MAX_AGE_MS ||
+      authorizedAt > Date.now() + 5 * 60 * 1000
+    ) {
+      throw new ValidationError(
+        'This delete confirmation is too old. Please confirm again in Settings. Nothing was deleted.',
+      );
+    }
+    return this.runClear(tenantId, userId, opts);
+  }
+
+  async clearAllData(
+    tenantId: string,
+    userId: string,
+    confirmName?: string,
+    confirmPhrase?: string,
+    opts?: {
+      onProgress?: (p: { percent: number; step: number; totalSteps: number }) => Promise<void>;
+      shouldCancel?: () => Promise<boolean>;
+    },
+  ) {
+    await this.assertCanClear(tenantId, userId, confirmName, confirmPhrase);
+    return this.runClear(tenantId, userId, opts);
+  }
+
+  private async runClear(
+    tenantId: string,
+    userId: string,
+    opts?: {
+      onProgress?: (p: { percent: number; step: number; totalSteps: number }) => Promise<void>;
+      shouldCancel?: () => Promise<boolean>;
+    },
+  ) {
     const statements = await this.prisma.bankStatement.findMany({
       where: { tenantId },
       select: { metadata: true },
@@ -95,8 +157,28 @@ export class WorkspaceClearService {
           string,
           { deleteMany: (a: { where: { tenantId: string } }) => Promise<{ count: number }> }
         >;
-        for (const model of CLEAR_ORDER) {
+        for (let i = 0; i < CLEAR_ORDER.length; i++) {
+          // Safe cancel point between steps: throwing rolls the whole
+          // transaction back, so a stopped clear deletes nothing.
+          if (opts?.shouldCancel && (await opts.shouldCancel())) {
+            throw new Error('Stopped by you. Nothing was deleted — the clear was rolled back.');
+          }
+          const model = CLEAR_ORDER[i]!;
           deleted[model] = (await models[model]!.deleteMany({ where: { tenantId } })).count;
+          // Progress is best-effort: a Redis hiccup must not roll
+          // back a delete that is otherwise fine (round 2).
+          await opts
+            ?.onProgress?.({
+              percent: Math.round(((i + 1) / CLEAR_ORDER.length) * 100),
+              step: i + 1,
+              totalSteps: CLEAR_ORDER.length,
+            })
+            .catch(() => undefined);
+        }
+        // Final cancel check before commit: a stop that landed
+        // during the last step still rolls everything back.
+        if (opts?.shouldCancel && (await opts.shouldCancel())) {
+          throw new Error('Stopped by you. Nothing was deleted — the clear was rolled back.');
         }
       },
       { timeout: 120000 },
