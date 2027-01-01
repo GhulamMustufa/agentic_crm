@@ -11,10 +11,12 @@ const INFLOW_CODES = new Set(categoriesForDirection('INFLOW').map((c) => c.code)
 const OUTFLOW_CODES = new Set(categoriesForDirection('OUTFLOW').map((c) => c.code));
 
 /**
- * Enter = Approve, but only when it is safe: plain Enter on the page
- * body, no modal, nothing already sending, and the picked category
- * matches money direction. Enter on a button/link/input already does
- * that control's job, so it must never also approve a row.
+ * Enter = Approve, but only when it is safe (Phase 2 tightened):
+ * focus must be inside the review card (documented shortcut), no
+ * modal, nothing already sending, picked category matches direction.
+ * Bare Enter on the page body never approves. Enter in search/input/
+ * select/textarea never approves. Enter on a button/link does that
+ * control's job only (approve button focused = its own click).
  */
 export function shouldApproveOnEnter(input: {
   key: string;
@@ -28,6 +30,8 @@ export function shouldApproveOnEnter(input: {
   /** Target is inside a button/link/role control (closest() check). */
   targetInteractive?: boolean;
   targetIsContentEditable?: boolean;
+  /** Focus is inside the review card (closest('[data-review-card]')). */
+  focusInReviewCard?: boolean;
   modalOpen?: boolean;
   pending?: boolean;
   /** List on screen is placeholder/stale (new search still loading). */
@@ -69,6 +73,7 @@ export function shouldApproveOnEnter(input: {
     return false;
   }
   if (input.targetInteractive || input.targetIsContentEditable) return false;
+  if (!input.focusInReviewCard) return false;
   if (input.modalOpen || input.pending || input.staleData || !input.selectedId) return false;
   // Category picked for a previous card must never approve this one.
   if (input.categoryForId !== undefined && input.categoryForId !== input.selectedId) {
@@ -92,9 +97,12 @@ export function allDoneState(input: {
   search?: string;
   overallCount?: number | null;
   filteredCount: number;
+  /** A background job is still running: rows may still arrive. */
+  jobsRunning?: boolean;
 }): 'error' | 'search-empty' | 'more-left' | 'all-done' | 'has-rows' | 'unknown' {
   if (input.filteredCount > 0) return 'has-rows';
   if (input.loadError) return 'error';
+  if (input.jobsRunning) return 'unknown';
   if ((input.search || '').trim()) return 'search-empty';
   // Unknown overall count is not zero: never claim "All done".
   if (input.overallCount === undefined || input.overallCount === null) return 'unknown';

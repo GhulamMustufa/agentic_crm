@@ -1,6 +1,6 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger, Optional } from '@nestjs/common';
-import { Job, UnrecoverableError } from 'bullmq';
+import { Job, Queue, UnrecoverableError } from 'bullmq';
 
 import { EmailService } from '../../../core/email/email.service';
 import { PrismaService } from '../../../core/prisma/prisma.service';
@@ -16,7 +16,11 @@ interface StatementJobData {
   tenantId: string;
   userId: string;
   dto: QueueStatementUploadInput;
+  cancelRequested?: boolean;
 }
+
+export const STATEMENT_STOPPED_MESSAGE =
+  'Stopped by you. Rows saved so far are kept — Retry continues from them, no duplicates.';
 
 @Processor('statement-processing', {
   concurrency: 1,
@@ -35,6 +39,7 @@ export class StatementProcessor extends WorkerHost {
     @Inject(OBJECT_STORAGE_TOKEN) private readonly storageService: IObjectStorage,
     @Optional() private readonly emailService?: EmailService,
     @Optional() private readonly prisma?: PrismaService,
+    @InjectQueue('statement-processing') private readonly queue?: Queue,
   ) {
     super();
   }
@@ -47,9 +52,14 @@ export class StatementProcessor extends WorkerHost {
     let maxRowsSoFar = 0;
 
     try {
+      // Cancelled while waiting: stop before touching anything,
+      // leaving a true Stopped record that can retry (round 2).
+      if (job.data.cancelRequested || (await this.isCancelRequested(job))) {
+        throw new UnrecoverableError(STATEMENT_STOPPED_MESSAGE);
+      }
       // 1. Download from S3/Neon Object Storage
       this.logger.debug(`Downloading object ${dto.objectKey} from storage...`);
-      await job.updateProgress({
+      await this.reportProgress(job, {
         stage: 'DOWNLOADING',
         percent: 15,
         message: 'Downloading statement from secure storage...',
@@ -83,6 +93,11 @@ export class StatementProcessor extends WorkerHost {
           jobId: job.id,
           storedObjectKey: dto.objectKey,
           onProgress: async (progress) => {
+            // Safe cancel point: stop between parse batches. Saved
+            // rows stay as checkpoint; Retry resumes, no duplicates.
+            if (await this.isCancelRequested(job)) {
+              throw new UnrecoverableError(STATEMENT_STOPPED_MESSAGE);
+            }
             // Early results: rows-so-far only ever grows for the user.
             const rowsSoFar =
               typeof progress.rowsSoFar === 'number'
@@ -91,14 +106,20 @@ export class StatementProcessor extends WorkerHost {
             if (rowsSoFar !== undefined) {
               maxRowsSoFar = rowsSoFar;
             }
-            await job.updateProgress(
+            await this.reportProgress(
+              job,
               rowsSoFar === undefined ? progress : { ...progress, rowsSoFar },
             );
           },
         },
       );
 
-      await job.updateProgress({
+      // Final cancel check: a stop that landed during the last
+      // batch is honoured instead of claiming Done (round 2).
+      if (await this.isCancelRequested(job)) {
+        throw new UnrecoverableError(STATEMENT_STOPPED_MESSAGE);
+      }
+      await this.reportProgress(job, {
         stage: 'COMPLETE',
         percent: 100,
         message: 'Statement processing complete',
@@ -136,9 +157,16 @@ export class StatementProcessor extends WorkerHost {
         error instanceof Error ? error.stack : undefined,
       );
 
+      // A stop request wins even if a layer wrapped the stopped
+      // error in other words: no auto-retry, no false Failed
+      // email for a job the user stopped (round 2).
+      if (await this.isCancelRequested(job)) {
+        throw new UnrecoverableError(STATEMENT_STOPPED_MESSAGE);
+      }
       // Prevent retrying non-retryable domain exceptions (e.g. duplicate files, missing storage objects, validation errors, OOM crashes)
       const errorMsg = String(err?.message || '');
       const isUnrecoverable =
+        errorMsg.includes('Stopped by you') ||
         errorMsg.includes('Duplicate statement') ||
         errorMsg.includes('Date collision') ||
         errorMsg.includes('Period collision') ||
@@ -160,7 +188,7 @@ export class StatementProcessor extends WorkerHost {
 
       const attempts = job.opts?.attempts ?? 1;
       const isFinalAttempt = isUnrecoverable || (job.attemptsMade ?? 0) + 1 >= attempts;
-      if (isFinalAttempt) {
+      if (isFinalAttempt && !errorMsg.includes('Stopped by you')) {
         await this.notifyUser(job, userId, 'failed');
       }
 
@@ -169,6 +197,25 @@ export class StatementProcessor extends WorkerHost {
       }
 
       throw error; // Let BullMQ handle network/transient retries
+    }
+  }
+
+  /** Progress is best-effort: a Redis hiccup must not fail a
+   * statement that is otherwise fine (round 2). The cancel check
+   * above it stays strict. */
+  private async reportProgress(
+    job: Job<StatementJobData, unknown, string>,
+    progress: Record<string, unknown>,
+  ): Promise<void> {
+    await job.updateProgress(progress as never).catch(() => undefined);
+  }
+
+  private async isCancelRequested(job: Job<StatementJobData>): Promise<boolean> {
+    try {
+      const fresh = await this.queue?.getJob(String(job.id));
+      return Boolean((fresh?.data as StatementJobData | undefined)?.cancelRequested);
+    } catch {
+      return false;
     }
   }
 

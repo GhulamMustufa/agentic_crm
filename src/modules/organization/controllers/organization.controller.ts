@@ -1,3 +1,4 @@
+import { InjectQueue } from '@nestjs/bullmq';
 import {
   Controller,
   Post,
@@ -10,7 +11,10 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { Queue } from 'bullmq';
 
+import { ConflictError } from '../../../core/errors/app-error';
+import { hasTenantRunningJob } from '../../../core/queue/tenant-jobs';
 import { CurrentUser } from '../../../core/security/decorators/auth.decorators';
 import { JwtAuthGuard } from '../../../core/security/guards/jwt-auth.guard';
 import { OrganizationService } from '../services/organization.service';
@@ -29,6 +33,8 @@ export class OrganizationController {
   constructor(
     private readonly orgService: OrganizationService,
     private readonly clearService: WorkspaceClearService,
+    @InjectQueue('workspace-jobs') private readonly workspaceQueue: Queue,
+    @InjectQueue('statement-processing') private readonly statementQueue: Queue,
   ) {}
 
   @Post()
@@ -136,18 +142,41 @@ export class OrganizationController {
   }
 
   @Post(':id/clear-all-data')
-  @HttpCode(HttpStatus.OK)
+  @HttpCode(HttpStatus.ACCEPTED)
   async clearAllData(
     @CurrentUser() user: TenantSessionContext,
     @Param('id') tenantId: string,
     @Body() dto: { confirmName?: string; confirmPhrase?: string },
   ) {
-    const result = await this.clearService.clearAllData(
+    // Fast check first (owner + confirm words), then background job:
+    // confirm returns in well under 10s, Job Center shows progress.
+    await this.clearService.assertCanClear(
       tenantId,
       user.userId,
       dto?.confirmName,
       dto?.confirmPhrase,
     );
-    return { data: result };
+    // Never delete under a running statement job (it would keep
+    // writing rows back), and never queue two clears (round 2).
+    if (await hasTenantRunningJob(this.statementQueue, tenantId)) {
+      throw new ConflictError(
+        'A bank file is still being read. Wait for it to finish, or stop it in Background jobs, then delete.',
+      );
+    }
+    if (await hasTenantRunningJob(this.workspaceQueue, tenantId)) {
+      throw new ConflictError('Old data is already being deleted. Wait a moment.');
+    }
+    // Confirm words stop here: Redis only gets who + when the
+    // owner confirmed. The worker rechecks OWNER at run time.
+    const job = await this.workspaceQueue.add(
+      'clear-all-data',
+      {
+        tenantId,
+        userId: user.userId,
+        authorizedAt: Date.now(),
+      },
+      { attempts: 1 },
+    );
+    return { data: { jobId: job.id, status: 'QUEUED' } };
   }
 }

@@ -52,6 +52,8 @@ import { formatCurrency, formatIsoDate } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import { ExceptionClustersBanner } from './exception-clusters-banner';
 import { stableButtonCount } from '@/lib/group-list';
+import { apiClient } from '@/lib/api-client';
+import { hasRunningJob, type JobCenterJob } from '@/lib/job-center';
 import { allDoneState, shouldApproveOnEnter } from '@/lib/qa-gate';
 import { STANDARD_CATEGORIES, categoriesForDirection, categoryLabel } from '@/lib/categories';
 import { searchCountLabel } from '@/lib/review-search';
@@ -148,6 +150,16 @@ export function ExceptionListClient({
       }),
     placeholderData: keepPreviousData,
   });
+
+  // Never "All done" while a background job may still add rows.
+  const { data: jobsData } = useQuery({
+    queryKey: ['job-center-running'],
+    queryFn: () =>
+      apiClient.get<{ data: { jobs: JobCenterJob[] } }>('/jobs', { silent: true }),
+    refetchInterval: 15000,
+    retry: false,
+  });
+  const jobsRunning = hasRunningJob(jobsData?.data?.jobs || []);
 
   // Shown rows may be the previous search's (placeholder), still
   // fetching, first-loading, or the top search was just typed/cleared
@@ -876,6 +888,7 @@ export function ExceptionListClient({
               'button, a, input, textarea, select, summary, label, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="option"], [tabindex]:not([tabindex="-1"])',
             ),
             targetIsContentEditable: !!target?.isContentEditable,
+            focusInReviewCard: !!target?.closest?.('[data-review-card]'),
             modalOpen,
             pending: resolveMutation.isPending,
             staleData,
@@ -1028,6 +1041,7 @@ export function ExceptionListClient({
       search: searchTerm,
       overallCount: exceptionData?.overallCount,
       filteredCount: 0,
+      jobsRunning,
     });
     if (emptyKind === 'error') {
       return (
@@ -1079,8 +1093,12 @@ export function ExceptionListClient({
           {approveGroupsAnchor}
           <EmptyState
             icon={Loader2}
-            title="Checking your review list…"
-            description="We do not know yet if rows are left. Nothing was approved or lost."
+            title={jobsRunning ? 'Still working in the background…' : 'Checking your review list…'}
+            description={
+              jobsRunning
+                ? 'A bank file is still being read. Rows will appear here when ready — check the bell for progress.'
+                : 'We do not know yet if rows are left. Nothing was approved or lost.'
+            }
             actionLabel="Refresh"
             onAction={() => void refetch()}
           />
@@ -1198,7 +1216,7 @@ export function ExceptionListClient({
           </div>
 
           <div className="hidden lg:flex items-center gap-2 text-xs text-muted-foreground border-l border-border/60 pl-2.5">
-            <span>Shortcuts:</span>
+            <span>Shortcuts (click card first):</span>
             <kbd className="px-1.5 py-0.5 text-xs font-mono bg-muted rounded border border-border font-semibold">
               Enter
             </kbd>

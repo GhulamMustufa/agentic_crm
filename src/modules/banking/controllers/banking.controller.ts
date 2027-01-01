@@ -110,14 +110,21 @@ export function plainStatementError(message: string): string {
   if (lower.includes('no good rows') || lower.includes('bad rows')) {
     return message.length > 900 ? `${message.slice(0, 900)}…` : message;
   }
-  const cleaned = message
-    .replace(/\b[0-9a-f]{32,}\b/gi, '')
-    .replace(/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/gi, '')
-    .replace(/\[Exception[^\]]*\]/gi, '')
-    .replace(/\(Exception:[^)]*\)/gi, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-  return cleaned.length > 220 ? `${cleaned.slice(0, 220)}…` : cleaned;
+  // Easy errors we wrote ourselves may pass; anything else is
+  // server internals and becomes one safe line (allowlist,
+  // round 2 — never cleaned-up raw text).
+  const friendly = [
+    'stopped by you',
+    'could not find any rows',
+    'could not finish sorting',
+    'could not read this photo',
+    'bank file is still being read',
+    'old data is being deleted',
+  ];
+  if (friendly.some((phrase) => lower.includes(phrase))) {
+    return message.length > 400 ? `${message.slice(0, 400)}…` : message;
+  }
+  return 'Something went wrong on our side. Your data is safe. Try again.';
 }
 
 @UseGuards(JwtAuthGuard)

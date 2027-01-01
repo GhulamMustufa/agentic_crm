@@ -25,8 +25,10 @@ import { ExceptionsModule } from './modules/exceptions/exceptions.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { InvoiceModule } from './modules/invoices/invoice.module';
+import { JobsModule } from './modules/jobs/jobs.module';
 import { LedgerModule } from './modules/ledger/ledger.module';
 import { OrganizationModule } from './modules/organization/organization.module';
+import { WorkspaceClearProcessor } from './modules/organization/queues/workspace-clear.processor';
 import { PayrollModule } from './modules/payroll/payroll.module';
 
 @Module({
@@ -65,6 +67,7 @@ import { PayrollModule } from './modules/payroll/payroll.module';
     CounterpartyModule,
     InvoiceModule,
     BankingModule,
+    JobsModule,
     PayrollModule,
     InventoryModule,
     AgentsModule,
@@ -83,11 +86,17 @@ export class AppModule implements OnModuleInit {
   constructor(
     private readonly bullRegistrar: BullRegistrar,
     private readonly config: AppConfigService,
+    private readonly workspaceClearProcessor: WorkspaceClearProcessor,
   ) {}
 
   onModuleInit(): void {
     if (this.config.get('BANKING_WORKER_ENABLED')) {
       this.bullRegistrar.register();
+    } else {
+      // Api-only: statement jobs wait for the worker process, but
+      // clear-all must still run — never queue it into silence.
+      // Fails fast at boot if Redis is not configured.
+      this.workspaceClearProcessor.startStandalone();
     }
   }
 }

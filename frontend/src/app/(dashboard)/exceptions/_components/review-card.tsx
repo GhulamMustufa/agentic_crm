@@ -81,7 +81,12 @@ export function ReviewCard({
   const isSample = /sample/i.test(item.cleanPayee) || /sample/i.test(item.rawMemo || '');
 
   return (
-    <div className="mx-auto w-full max-w-xl space-y-3">
+    <div
+      data-review-card
+      tabIndex={-1}
+      aria-label="Review card. Press Enter here to approve."
+      className="mx-auto w-full max-w-xl space-y-3 outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
+    >
       {/* Progress */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-xs text-muted-foreground">
