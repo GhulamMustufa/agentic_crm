@@ -91,7 +91,9 @@ describe('Phase2 JobsService tenant safety + cancel/retry', () => {
         const out: unknown[] = [];
         for (const j of jobs) {
           const st = await (j as { getState: () => Promise<string> }).getState();
-          if (states.includes(st)) out.push(j);
+          if (states.includes(st)) {
+            out.push(j);
+          }
         }
         return out;
       }),

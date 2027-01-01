@@ -74,7 +74,12 @@ async function setup(page: import('@playwright/test').Page) {
     localStorage.setItem('agentic_os_tenant_id', 'org-1');
     localStorage.setItem(
       'agentic_os_user',
-      JSON.stringify({ id: 'usr-1', email: 'founder@omnicorp.io', fullName: 'Founder', tenantId: 'org-1' }),
+      JSON.stringify({
+        id: 'usr-1',
+        email: 'founder@omnicorp.io',
+        fullName: 'Founder',
+        tenantId: 'org-1',
+      }),
     );
     document.cookie = 'token=mock-token-xyz; path=/';
     document.cookie = 'tenantId=org-1; path=/';
