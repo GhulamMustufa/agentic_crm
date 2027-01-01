@@ -24,7 +24,11 @@ describe('Accounting Period Locking & GAAP Compliance', () => {
   });
 
   it('1. should initialize 12 open accounting periods for the fiscal year', async () => {
-    const periods = await ledgerService.listPeriods(tenantId);
+    // Seeding also creates the current year's 12 periods, so from
+    // 2027 on listPeriods holds two years. Count only fiscal 2026.
+    const periods = (await ledgerService.listPeriods(tenantId)).filter((p) =>
+      p.startDate.startsWith('2026-'),
+    );
     expect(periods).toHaveLength(12);
 
     for (const p of periods) {

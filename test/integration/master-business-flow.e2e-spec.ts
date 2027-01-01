@@ -325,21 +325,19 @@ describe('Master End-to-End Business Lifecycle (10 Domains Unified)', () => {
       .expect(200);
 
     const proposals = proposalsRes.body.data;
-    if (proposals.length > 0) {
-      const p = proposals[0];
-      if (p.status === 'PENDING') {
-        const approveRes = await request(app.getHttpServer())
-          .post(`/api/v1/banking/proposals/${p.id}/approve`)
-          .set('Authorization', `Bearer ${userToken}`)
-          .set('x-tenant-id', tenantId)
-          .expect(200);
+    expect(proposals.length).toBeGreaterThan(0);
+    const p = proposals[0];
+    // Safe AI (Phase 1): upload never records a row by itself, however
+    // sure the match is. It waits as PROPOSED until a human approves.
+    expect(p.status).toBe('PROPOSED');
 
-        expect(approveRes.body.data.status).toBe('APPROVED');
-      } else {
-        // High confidence match was autonomously approved by deterministic gate
-        expect(p.status).toBe('APPROVED');
-      }
-    }
+    const approveRes = await request(app.getHttpServer())
+      .post(`/api/v1/banking/proposals/${p.id}/approve`)
+      .set('Authorization', `Bearer ${userToken}`)
+      .set('x-tenant-id', tenantId)
+      .expect(200);
+
+    expect(approveRes.body.data.status).toBe('APPROVED');
   });
 
   it('7. Deterministic Payroll Lifecycle', async () => {

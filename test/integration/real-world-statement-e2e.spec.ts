@@ -220,8 +220,20 @@ describe('Real-World End-to-End Master Scenarios (6 Variations & Object Storage)
     const exceptions = excRes.body.data;
     expect(exceptions.length).toBeGreaterThanOrEqual(1);
 
-    // Human supervisor resolves an exception
-    const firstException = exceptions[0];
+    // Safe AI (Phase 1): Variation 1 rows also wait in Review now, so
+    // exceptions[0] may be an October money-in row, and resolving that
+    // as an expense is rightly rejected. Pick a November ambiguous
+    // money-out row by its memo.
+    const firstException = exceptions.find(
+      (e: {
+        evidence?: unknown;
+        proposedResolution?: { transactionDate?: string; signedAmountCents?: string };
+      }) =>
+        JSON.stringify(e.evidence ?? []).match(/UNKNOWN LOCATION|UNRECOGNIZED/) ||
+        (e.proposedResolution?.transactionDate?.startsWith('2026-11') &&
+          Number(e.proposedResolution?.signedAmountCents ?? 0) < 0),
+    );
+    expect(firstException).toBeDefined();
     const resolveRes = await request(app.getHttpServer())
       .post(`/api/v1/banking/exceptions/${firstException.id}/resolve`)
       .set('Authorization', `Bearer ${tenantAToken}`)
