@@ -108,8 +108,11 @@ describe('admin clear test data', () => {
     expect(res.deleted.bankTransaction).toBe(3);
     for (const [name, m] of Object.entries(tx)) {
       // Audit history stays (round 2 safe default, hash chain).
-      if (name === 'auditEvent') {expect(m.deleteMany).not.toHaveBeenCalled();}
-      else {expect(m.deleteMany).toHaveBeenCalledWith({ where: { tenantId: 't1' } });}
+      if (name === 'auditEvent') {
+        expect(m.deleteMany).not.toHaveBeenCalled();
+      } else {
+        expect(m.deleteMany).toHaveBeenCalledWith({ where: { tenantId: 't1' } });
+      }
     }
     expect(storage.deleteObject).toHaveBeenCalledTimes(1);
     expect(storage.deleteObject).toHaveBeenCalledWith('tenants/t1/a.pdf');

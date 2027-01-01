@@ -122,8 +122,11 @@ describe('admin safety', () => {
       string,
       { deleteMany: ReturnType<typeof vi.fn> },
     ][]) {
-      if (name === 'auditEvent') {expect(m.deleteMany).not.toHaveBeenCalled();}
-      else {expect(m.deleteMany).toHaveBeenCalledWith({ where: { tenantId: 't1' } });}
+      if (name === 'auditEvent') {
+        expect(m.deleteMany).not.toHaveBeenCalled();
+      } else {
+        expect(m.deleteMany).toHaveBeenCalledWith({ where: { tenantId: 't1' } });
+      }
     }
     expect(storage.deleteObject).toHaveBeenCalledWith('tenants/t1/a.pdf');
   });
