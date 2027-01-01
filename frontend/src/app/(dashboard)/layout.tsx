@@ -23,17 +23,28 @@ import { ThemeToggle } from '@/components/shared/theme-toggle';
 import { authStorage, AuthUser } from '@/lib/auth-storage';
 import { apiClient } from '@/lib/api-client';
 import { BrandLogo } from '@/components/brand/brand-logo';
+import { isNavItemActive, NAV_STEPS } from '@/lib/easy-words';
 
-const navigation = [
-  { name: 'Home', href: '/overview', icon: LayoutDashboard },
-  { name: 'Need your OK', href: '/exceptions', icon: CheckCircle },
-  { name: 'Statements', href: '/banking', icon: Building2 },
-  { name: 'All rows', href: '/transactions', icon: Receipt },
-  { name: 'Invoices', href: '/invoices', icon: FileText },
-  { name: 'Contacts', href: '/contacts', icon: Users },
-  { name: 'Profit report', href: '/reports', icon: BarChart3 },
-  { name: 'Settings', href: '/settings', icon: Settings },
-];
+const NAV_ICONS: Record<string, typeof LayoutDashboard> = {
+  '/banking': Building2,
+  '/exceptions': CheckCircle,
+  '/exceptions#approve-groups': CheckCircle,
+  '/reports': BarChart3,
+  '/overview': LayoutDashboard,
+  '/transactions': Receipt,
+  '/invoices': FileText,
+  '/contacts': Users,
+  '/settings': Settings,
+};
+
+// One flow first: Upload -> Check -> Approve -> Reports.
+// Quiet second menu after, so main buttons do not fight.
+const navigation = NAV_STEPS.map((item) => ({
+  name: item.label,
+  href: item.href,
+  icon: NAV_ICONS[item.href] || LayoutDashboard,
+  step: item.step,
+}));
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -43,6 +54,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [isCheckingAuth, setIsCheckingAuth] = React.useState(true);
   const [isAdmin, setIsAdmin] = React.useState(false);
   const [announcement, setAnnouncement] = React.useState('');
+  const [hash, setHash] = React.useState('');
+  React.useEffect(() => {
+    const sync = () => setHash(window.location.hash);
+    sync();
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, [pathname]);
   React.useEffect(() => {
     apiClient
       .get<{ data: { announcement?: string } }>('/public/settings', { silent: true })
@@ -120,8 +138,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             ...navigation,
             ...(isAdmin ? [{ name: 'Admin', href: '/admin', icon: ShieldCheck }] : []),
           ].map((item) => {
-            const isActive =
-              pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href));
+            const isActive = isNavItemActive(item.href, pathname, hash);
             return (
               <Link
                 key={item.name}
@@ -190,8 +207,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             ...navigation,
             ...(isAdmin ? [{ name: 'Admin', href: '/admin', icon: ShieldCheck }] : []),
           ].map((item) => {
-            const isActive =
-              pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href));
+            const isActive = isNavItemActive(item.href, pathname, hash);
             return (
               <Link
                 key={item.name}

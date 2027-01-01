@@ -23,6 +23,7 @@ type ForgotPasswordFormValues = z.infer<typeof forgotPasswordSchema>;
 
 export default function ForgotPasswordPage() {
   const [isLoading, setIsLoading] = React.useState(false);
+  const [formError, setFormError] = React.useState('');
   const [isSubmitted, setIsSubmitted] = React.useState(false);
   const [submittedEmail, setSubmittedEmail] = React.useState('');
   const [countdown, setCountdown] = React.useState(0);
@@ -61,7 +62,7 @@ export default function ForgotPasswordPage() {
     } catch (err: unknown) {
       console.error(err);
       // Even on error, we don't leak user existence
-      toast.error('Unable to process password reset request. Please try again.');
+      setFormError('We could not send the link. Your account is safe. Try again in a minute.');
     } finally {
       setIsLoading(false);
     }
@@ -154,6 +155,11 @@ export default function ForgotPasswordPage() {
                 </div>
                 {errors.email && (
                   <p className="text-xs text-destructive font-medium">{errors.email.message}</p>
+                )}
+                {formError && (
+                  <p role="alert" className="text-xs text-destructive font-medium">
+                    {formError}
+                  </p>
                 )}
               </div>
 

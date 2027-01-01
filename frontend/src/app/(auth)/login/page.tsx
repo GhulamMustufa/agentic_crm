@@ -8,6 +8,7 @@ import { useForm } from 'react-hook-form';
 import * as z from 'zod';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { showFriendlyError } from '@/lib/friendly-toast';
 import { BrandLogo } from '@/components/brand/brand-logo';
 
 import { Button } from '@/components/ui/button';
@@ -39,7 +40,9 @@ export default function LoginPage() {
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.get('expired') === 'true') {
         setFormInfo('Your session ended. Please sign in again.');
-        toast.error('Your session has expired. Please sign in again.');
+        showFriendlyError(new Error('Session expired'), {
+          onAction: () => document.getElementById('email')?.focus(),
+        });
         // Clean up the URL
         window.history.replaceState({}, '', '/login');
       }
@@ -168,7 +171,10 @@ export default function LoginPage() {
           </form>
         </CardContent>
         <CardFooter className="flex flex-col gap-4 text-center text-sm">
-          <Link href="/forgot-password" className="inline-flex min-h-11 items-center text-primary hover:underline underline-offset-4">
+          <Link
+            href="/forgot-password"
+            className="inline-flex min-h-11 items-center text-primary hover:underline underline-offset-4"
+          >
             Forgot your password?
           </Link>
           <div className="text-muted-foreground">

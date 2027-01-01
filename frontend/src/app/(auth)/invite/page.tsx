@@ -19,6 +19,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { showFriendlyError } from '@/lib/friendly-toast';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -95,6 +96,7 @@ function InviteContent() {
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors },
   } = useForm<AcceptInviteFormValues>({
     resolver: zodResolver(acceptInviteSchema),
@@ -128,8 +130,7 @@ function InviteContent() {
       } catch (err: any) {
         if (isMounted) {
           setDetailsError(
-            err?.message ||
-              'This invitation link is invalid, expired, or has already been accepted.',
+            'This invitation link is not valid, or it was already used. Ask for a new invite.',
           );
           setIsLoadingDetails(false);
         }
@@ -147,11 +148,11 @@ function InviteContent() {
 
     if (!inviteDetails?.isExistingUser) {
       if (!values.fullName || values.fullName.trim().length < 2) {
-        toast.error('Please enter your full name (at least 2 characters)');
+        setError('fullName', { message: 'Please enter your full name (at least 2 characters)' });
         return;
       }
       if (!values.password || values.password.length < 8) {
-        toast.error('Please enter a secure password (at least 8 characters)');
+        setError('password', { message: 'Password must be at least 8 characters' });
         return;
       }
     }
@@ -198,7 +199,10 @@ function InviteContent() {
         router.push('/overview');
       }, 1200);
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to accept invitation. Please try again.');
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not join yet',
+        onAction: () => void onSubmit(values),
+      });
     } finally {
       setIsSubmitting(false);
     }

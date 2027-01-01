@@ -36,6 +36,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { showFriendlyError } from '@/lib/friendly-toast';
+import { skippedRowReasonText, translateError } from '@/lib/friendly-error';
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -54,7 +56,7 @@ import {
 import { apiClient } from '@/lib/api-client';
 import { ConfirmModal } from '@/components/shared/confirm-modal';
 import { formatCurrency, formatIsoDate } from '@/lib/formatters';
-import { BATCH_QUEUE_STORAGE_KEY, pruneFinishedQueue, staleCopyFix } from '@/lib/heavy-e2e';
+import { BATCH_QUEUE_STORAGE_KEY, pruneFinishedQueue } from '@/lib/heavy-e2e';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import {
   formatProgressDetail,
@@ -452,10 +454,22 @@ export default function BankingPage() {
             });
             invalidateBanking();
             refetchStatements();
-            toast.error(
-              `"${item.fileName}": ${plainUploadError(failedReason || 'Statement parsing failed')}`,
-              { id: 'upload-error' },
-            );
+            showFriendlyError(new Error(failedReason || 'Statement parsing failed'), {
+              upload: true,
+              onAction: () => {
+                const label = translateError(failedReason || '', undefined, {
+                  upload: true,
+                }).actionLabel;
+                if (label === 'Open it') {
+                  document
+                    .getElementById('bank-files')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                } else if (fileInputRef.current) {
+                  fileInputRef.current.value = '';
+                  fileInputRef.current.click();
+                }
+              },
+            });
             completed = true;
             break;
           } else if (state === 'active' && !(progress && typeof progress === 'object')) {
@@ -489,7 +503,7 @@ export default function BankingPage() {
         if (attempts === 120) {
           updateItem({
             stageName:
-              'Still processing — you can leave this page and check Statement History later.',
+              'Still processing — you can leave this page and check Your bank files later.',
           });
         }
         // Fast checks first (~5 min), then slow checks so the card never
@@ -498,8 +512,7 @@ export default function BankingPage() {
       }
       if (!completed && isMountedRef.current) {
         updateItem({
-          stageName:
-            'Still processing — you can leave this page and check Statement History later.',
+          stageName: 'Still processing — you can leave this page and check Your bank files later.',
         });
         refetchStatements();
       }
@@ -620,10 +633,8 @@ export default function BankingPage() {
         updateItem({ jobId });
 
         await pollStatementJob(jobId, { ...item, jobId });
-      } catch (err: any) {
-        const errorMsg = plainUploadError(
-          err?.data?.message || err?.message || 'Upload processing failed',
-        );
+      } catch (err: unknown) {
+        const errorMsg = plainUploadError(err);
         updateItem({
           status: 'FAILED',
           stageName: 'Failed',
@@ -631,7 +642,27 @@ export default function BankingPage() {
           errorMessage: errorMsg,
         });
         invalidateBanking();
-        toast.error(`"${item.fileName}": ${errorMsg}`, { id: 'upload-error' });
+        const label = translateError(err, undefined, { upload: true }).actionLabel;
+        showFriendlyError(err, {
+          upload: true,
+          onAction: () => {
+            if (label === 'Open it') {
+              document
+                .getElementById('bank-files')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } else if (label === 'Try again' && item.file) {
+              // Real retry: put the same file back in the queue.
+              setBatchQueue((prev) =>
+                prev.map((q) =>
+                  q.id === item.id ? { ...q, status: 'QUEUED', progress: 0, errorMessage: '' } : q,
+                ),
+              );
+            } else if (fileInputRef.current) {
+              fileInputRef.current.value = '';
+              fileInputRef.current.click();
+            }
+          },
+        });
       } finally {
         inFlightIdsRef.current.delete(item.id);
       }
@@ -748,7 +779,10 @@ export default function BankingPage() {
       toast.success('Account name saved');
     } catch (err) {
       console.error(err);
-      toast.error('Failed to save bank account');
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not save bank account',
+        onAction: () => void handleCreateAccount(e),
+      });
     } finally {
       setIsSubmittingAccount(false);
     }
@@ -772,6 +806,19 @@ export default function BankingPage() {
     return 'text/csv';
   };
 
+  const triggerUploadClick = React.useCallback(() => {
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('choose') === '1') {
+      triggerUploadClick();
+    }
+  }, [triggerUploadClick]);
+
   const handleFilesProcess = (files: FileList | File[]) => {
     const fileList = Array.from(files);
     const validFiles = fileList.filter((f) => {
@@ -790,18 +837,18 @@ export default function BankingPage() {
     });
 
     if (validFiles.length === 0) {
-      toast.error(
-        'We cannot read this kind of file. Please upload a PDF, CSV, or photo (PNG/JPG) of your bank statement.',
-        { id: 'upload-error' },
-      );
+      showFriendlyError(new Error('Unsupported file type'), {
+        upload: true,
+        onAction: triggerUploadClick,
+      });
       return;
     }
     const nonEmpty = validFiles.filter((f) => f.size > 0);
     if (nonEmpty.length < validFiles.length) {
-      toast.error(
-        'This file is empty, so there is nothing to sort. Please download the statement again from your bank, or upload a CSV instead.',
-        { id: 'upload-error' },
-      );
+      showFriendlyError(new Error('This file is empty'), {
+        upload: true,
+        onAction: triggerUploadClick,
+      });
       if (nonEmpty.length === 0) return;
     }
 
@@ -810,10 +857,10 @@ export default function BankingPage() {
       return file.size <= (isImage ? 10 : 25) * 1024 * 1024;
     });
     if (uploadable.length < nonEmpty.length) {
-      toast.error(
-        'Some files were skipped: limit is 25 MB (10 MB for photos). A CSV from your bank is much smaller.',
-        { id: 'upload-error' },
-      );
+      showFriendlyError(new Error('File too large: limit is 25 MB'), {
+        upload: true,
+        onAction: triggerUploadClick,
+      });
     }
     if (uploadable.length === 0) return;
 
@@ -847,7 +894,10 @@ export default function BankingPage() {
       toast.info('SAMPLE data: 6 example rows will be added so you can try review.');
       handleFilesProcess([file]);
     } catch {
-      toast.error('Could not load the sample. Please upload your own statement instead.');
+      showFriendlyError(new Error('sample'), {
+        fallbackTitle: 'Could not load the sample',
+        onAction: triggerUploadClick,
+      });
     } finally {
       setSampleLoading(false);
     }
@@ -882,13 +932,6 @@ export default function BankingPage() {
     }
   };
 
-  const triggerUploadClick = () => {
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-      fileInputRef.current.click();
-    }
-  };
-
   const handleClearCompleted = () => {
     setBatchQueue((prev) => prev.filter((item) => item.status !== 'COMPLETED'));
   };
@@ -904,8 +947,11 @@ export default function BankingPage() {
       await apiClient.post(`/banking/statements/${statementId}/retry`, {});
       toast.success('Statement re-queued for processing');
       invalidateBanking();
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to retry statement');
+    } catch (err: unknown) {
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not retry this file',
+        onAction: () => void handleRetryStatement(statementId),
+      });
     } finally {
       setRetryingId(null);
     }
@@ -934,7 +980,10 @@ export default function BankingPage() {
       invalidateBanking();
       await Promise.all([refetchStatements(), refetchAccounts()]);
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Could not delete. Nothing was changed.');
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not delete',
+        onAction: () => void handleDeleteConfirmed(),
+      });
     } finally {
       setIsDeleting(false);
     }
@@ -946,7 +995,7 @@ export default function BankingPage() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <h1 className="text-3xl font-bold tracking-tight">Bank Accounts & Statements</h1>
+            <h1 className="text-3xl font-bold tracking-tight">1 · Upload bank file</h1>
             <Badge
               variant="secondary"
               className="gap-1 px-2.5 py-0.5 font-medium text-xs bg-primary/10 text-primary border-primary/20"
@@ -1469,7 +1518,7 @@ export default function BankingPage() {
                           <p className="text-xs text-muted-foreground break-words">
                             {item.progressDetail ? `${item.progressDetail} · ` : ''}
                             You can leave this page — we keep working, email you when it is ready,
-                            and it will show in Statement History below.
+                            and it will show in Your bank files below.
                           </p>
                         </div>
                       )}
@@ -1535,7 +1584,7 @@ export default function BankingPage() {
                       {isFail && (
                         <div className="mt-2.5 pt-2 border-t border-destructive/20 flex items-center justify-between gap-2 text-xs">
                           <span className="text-destructive font-medium break-words min-w-0">
-                            {staleCopyFix(item.errorMessage || 'Statement processing failed')}
+                            {plainUploadError(item.errorMessage || 'Statement processing failed')}
                           </span>
                           {isRetryableUploadError(item.errorMessage || '') ? (
                             <Button
@@ -1709,16 +1758,16 @@ export default function BankingPage() {
       )}
 
       {/* Statement History & Upload Activity Section */}
-      <Card className="border-border/70 shadow-sm">
+      <Card id="bank-files" className="border-border/70 shadow-sm scroll-mt-24">
         <CardHeader className="pb-3 border-b border-border/40">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <CardTitle className="text-base font-semibold flex items-center gap-2">
                 <FileText className="w-4 h-4 text-primary" />
-                Statement Upload & Processing History
+                Your bank files
               </CardTitle>
               <CardDescription className="text-xs mt-0.5">
-                Every statement you uploaded, and what happened to it.
+                Every bank file you added, and what happened to it.
               </CardDescription>
             </div>
             <div className="flex items-center gap-2">
@@ -1735,7 +1784,7 @@ export default function BankingPage() {
                 <RefreshCw
                   className={`w-3.5 h-3.5 mr-1 ${isLoadingStatements ? 'animate-spin' : ''}`}
                 />
-                Refresh History
+                Refresh
               </Button>
             </div>
           </div>
@@ -1744,14 +1793,14 @@ export default function BankingPage() {
           {isLoadingStatements ? (
             <div className="py-12 flex flex-col items-center justify-center text-muted-foreground gap-2">
               <Loader2 className="w-5 h-5 animate-spin text-primary" />
-              <span className="text-xs">Loading statement history...</span>
+              <span className="text-xs">Loading your bank files…</span>
             </div>
           ) : statements.length === 0 ? (
             <div className="py-12 text-center text-muted-foreground space-y-2">
               <FileText className="w-8 h-8 mx-auto text-muted-foreground" aria-hidden="true" />
-              <p className="text-sm font-medium text-foreground">No statements uploaded yet</p>
+              <p className="text-sm font-medium text-foreground">No bank files yet</p>
               <p className="text-xs max-w-sm mx-auto">
-                Upload your first bank statement above and we will sort the rows for you history.
+                Add your first bank file above. We sort the rows, you approve.
               </p>
             </div>
           ) : (
@@ -1764,7 +1813,7 @@ export default function BankingPage() {
                       onClick={() => toggleStatementSort('filename')}
                     >
                       <div className="flex items-center">
-                        Statement File
+                        Bank file
                         {renderStatementSortIcon('filename')}
                       </div>
                     </TableHead>
@@ -1915,7 +1964,7 @@ export default function BankingPage() {
                                   {stmt.metadata?.skippedRowCount} bad rows skipped:{' '}
                                   {(stmt.metadata?.skippedRows ?? [])
                                     .slice(0, 5)
-                                    .map((r) => `Row ${r.row} (${r.reason})`)
+                                    .map((r) => `Row ${r.row} (${skippedRowReasonText(r.reason)})`)
                                     .join('; ')}
                                   {(stmt.metadata?.skippedRows?.length ?? 0) > 5
                                     ? '; and more'
@@ -1924,7 +1973,7 @@ export default function BankingPage() {
                               )}
                               {stmt.errorMessage && (
                                 <span className="text-xs text-destructive break-words block max-w-[200px]">
-                                  {staleCopyFix(plainUploadError(stmt.errorMessage))}
+                                  {plainUploadError(stmt.errorMessage)}
                                 </span>
                               )}
                             </div>

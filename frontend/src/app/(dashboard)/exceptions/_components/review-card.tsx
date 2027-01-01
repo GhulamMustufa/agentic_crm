@@ -38,9 +38,9 @@ function plainReason(item: ExceptionItem): string {
     return 'This looks like it may have been paid twice. Check before approving.';
   }
   if (item.direction === 'INFLOW') {
-    return 'Money came in and we are not sure what it is for. Confirm the category and it will be recorded.';
+    return 'Money came in and we are not sure what it is for. Confirm what it was for, then we record it.';
   }
-  return 'We are not sure who this was paid to. Confirm the category and it will be recorded.';
+  return 'We are not sure who this was paid to. Confirm what it was for, then we record it.';
 }
 
 export function ReviewCard({
@@ -179,18 +179,18 @@ export function ReviewCard({
           {needsAccount ? (
             <div className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
               <p className="text-sm font-medium text-foreground">
-                No category yet — assign a bank account first.
+                No choice yet — add a bank account first.
               </p>
               <Button asChild size="sm" variant="outline">
                 <Link href="/banking">
-                  Go to Banking <ArrowRight className="ml-1 h-3.5 w-3.5" />
+                  Go to Upload <ArrowRight className="ml-1 h-3.5 w-3.5" />
                 </Link>
               </Button>
             </div>
           ) : (
             <div className="space-y-2 rounded-xl bg-muted/50 p-4">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Suggested category
+                We think it was for
               </p>
               <p className="break-words text-base font-semibold text-foreground">
                 {selectedCategory ? selectedCategory.name : plainCategoryName(item)}
@@ -202,7 +202,7 @@ export function ReviewCard({
               </p>
               {changing ? (
                 <select
-                  aria-label="Choose category"
+                  aria-label="Choose what it was for"
                   className="flex h-10 w-full rounded-md border border-input bg-background px-2 py-1 text-sm"
                   value={selectedCategoryCode}
                   onChange={(e) => onCategoryChange(e.target.value)}
@@ -219,7 +219,7 @@ export function ReviewCard({
                   onClick={() => setChanging(true)}
                   className="text-sm font-medium text-primary underline underline-offset-4"
                 >
-                  Change category
+                  Change
                 </button>
               )}
             </div>

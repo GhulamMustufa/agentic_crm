@@ -22,7 +22,12 @@ export function isTestWorkspace(name: string, slug: string, ownerEmails: string[
   return ownerEmails.some((e) => /\+agentic-test@|(^|[+._-])test([+._-]|@)|@example\./i.test(e));
 }
 
-const EMPTY_ORDER = [
+/**
+ * Admin clear list is SEPARATE from owner clear-all (round 2):
+ * changing one must never silently change the other. Audit history
+ * stays in both (hash chain); deleting it needs an explicit call.
+ */
+export const ADMIN_CLEAR_ORDER = [
   'paymentAllocation',
   'payment',
   'invoiceLine',
@@ -269,7 +274,7 @@ export class AdminService {
         string,
         { deleteMany: (args: { where: { tenantId: string } }) => Promise<{ count: number }> }
       >;
-      for (const model of EMPTY_ORDER) {
+      for (const model of ADMIN_CLEAR_ORDER) {
         const res = await models[model]!.deleteMany({ where: { tenantId } });
         deleted[model] = res.count;
       }

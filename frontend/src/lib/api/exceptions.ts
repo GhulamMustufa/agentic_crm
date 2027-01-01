@@ -121,6 +121,7 @@ export interface PendingExceptionsOptions {
   status?: string;
   fallbackCurrency?: string;
   search?: string;
+  signal?: AbortSignal;
 }
 
 export async function getPendingExceptions(
@@ -160,6 +161,9 @@ export async function getPendingExceptions(
       };
     }>('/banking/exceptions', {
       params,
+      signal: options.signal,
+      // List shows its own error state; no extra toast.
+      silent: true,
     });
     const list = (res.data || []).filter(
       (item) => !item.status || item.status === 'OPEN' || status === 'ALL',
@@ -441,16 +445,18 @@ export interface ExceptionCluster {
   amountsTruncated?: boolean;
 }
 
-export async function getExceptionClusters(search = ''): Promise<ExceptionCluster[]> {
-  try {
-    const res = await apiClient.get<{ data: ExceptionCluster[] }>('/banking/exceptions/clusters', {
-      params: search.trim() ? { search: search.trim() } : undefined,
-    });
-    return res.data || [];
-  } catch (err) {
-    console.warn('Could not fetch exception clusters:', err);
-    return [];
-  }
+export async function getExceptionClusters(
+  search = '',
+  signal?: AbortSignal,
+): Promise<ExceptionCluster[]> {
+  // Errors surface to the groups card (inline easy words). Returning
+  // [] hid failures and fell back to unfiltered page rows.
+  const res = await apiClient.get<{ data: ExceptionCluster[] }>('/banking/exceptions/clusters', {
+    params: search.trim() ? { search: search.trim() } : undefined,
+    signal,
+    silent: true,
+  });
+  return res.data || [];
 }
 
 export async function resolveExceptionCluster(params: {
@@ -513,6 +519,8 @@ export async function undoExceptionResolutions(exceptionIds: string[]): Promise<
   const res = await apiClient.post<{ data: { undoneCount: number; failedCount: number } }>(
     '/banking/exceptions/undo-batch',
     { exceptionIds },
+    // Callers show the error once (toast or inline), never both.
+    { silent: true },
   );
   return res.data;
 }
@@ -544,6 +552,7 @@ export async function getPatternBulkPreview(
     const res = await apiClient.post<{ data: PatternBulkPreview }>(
       '/banking/exceptions/pattern-preview',
       { maxAmountCents, search: search.trim() || undefined },
+      { silent: true },
     );
     // Guard against a malformed payload: hide the card, never crash.
     if (!res.data || !Array.isArray(res.data.patterns)) return null;
@@ -581,6 +590,6 @@ export async function resolvePatternBulk(params: {
       remainingCount: number;
       message: string;
     };
-  }>('/banking/exceptions/resolve-pattern', params);
+  }>('/banking/exceptions/resolve-pattern', params, { silent: true });
   return res.data;
 }

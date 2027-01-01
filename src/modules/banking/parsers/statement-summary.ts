@@ -42,12 +42,60 @@ function isSummarySegment(segment: string): boolean {
   return AMOUNT_TAIL.test(text.slice(match[0].length));
 }
 
+const AMOUNT_TOKEN =
+  /^\s*(?:[:|=()\-\u2013\u2014]|\b(?:rm|myr|usd|eur|gbp|sgd)\b|\$|\u20ac|\u00a3|[\d,]+(?:\.\d+)?[+-]?|\b(?:dr|cr|transactions?|items?|entries|records?)\b)/i;
+
+/**
+ * A run of summary labels + amounts, nothing else. Banks print the
+ * whole footer on one line: "TOTAL DEBIT 114,626.60 TOTAL CREDIT
+ * 120,092.95 ENDING BALANCE 19,329.35" (PR46 retest). The old
+ * one-label check missed that, so the line was glued onto the last
+ * real row. Bilingual pairs ("JUMLAH KELUAR / TOTAL DEBIT ...")
+ * count as one label. At least one amount must be present, so
+ * "TOTAL DEBIT CARD PAYMENT" is never a summary.
+ */
+function isSummaryRun(text: string): boolean {
+  let rest = text.trim().replace(DATE_PREFIX, '');
+  let labels = 0;
+  let amounts = 0;
+  while (rest) {
+    const label = rest.match(LABEL_AT_START);
+    if (!label) {
+      return false;
+    }
+    labels++;
+    rest = rest.slice(label[0].length).trimStart();
+    // Bilingual second label after a slash, before the amount.
+    if (rest.startsWith('/')) {
+      const second = rest.slice(1).trimStart().match(LABEL_AT_START);
+      if (second) {
+        rest = rest.slice(1).trimStart().slice(second[0].length).trimStart();
+      }
+    }
+    // Consume amount/count tokens until the next label or the end.
+    for (;;) {
+      if (!rest || LABEL_AT_START.test(rest)) {
+        break;
+      }
+      const token = rest.match(AMOUNT_TOKEN);
+      if (!token || !token[0].trim()) {
+        return false;
+      }
+      if (/\d/.test(token[0])) {
+        amounts++;
+      }
+      rest = rest.slice(token[0].length).trimStart();
+    }
+  }
+  return labels > 0 && amounts > 0;
+}
+
 export function isStatementSummaryLine(line: string): boolean {
   const text = (line || '').trim();
   if (!text) {
     return false;
   }
-  if (isSummarySegment(text)) {
+  if (isSummarySegment(text) || isSummaryRun(text)) {
     return true;
   }
   // Bilingual footer: every side of the slash must itself be a
@@ -60,7 +108,43 @@ export function isStatementSummaryLine(line: string): boolean {
   return false;
 }
 
+const LABEL_ANYWHERE = new RegExp(`\\b${SUMMARY_LABEL}\\b`, 'gi');
+
+/**
+ * Cut footer totals glued onto a real row's memo:
+ * "DUITNOW TO ALI TOTAL DEBIT 114,626.60 TOTAL CREDIT ..." keeps
+ * only "DUITNOW TO ALI". The row itself is kept; only the summary
+ * suffix goes. A memo that merely mentions totals with no amount
+ * ("TOTAL DEBIT CARD PAYMENT") is returned whole.
+ */
+export function stripStatementSummarySuffix(description: string): string {
+  const text = (description || '').trim();
+  if (!text) {
+    return text;
+  }
+  if (isStatementSummaryLine(text)) {
+    return '';
+  }
+  LABEL_ANYWHERE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = LABEL_ANYWHERE.exec(text)) !== null) {
+    if (match.index === 0) {
+      continue;
+    }
+    const suffix = text.slice(match.index);
+    if (isSummaryRun(suffix)) {
+      return text
+        .slice(0, match.index)
+        .replace(/[\s|*\u2013\u2014-]+$/, '')
+        .trim();
+    }
+  }
+  return text;
+}
+
 /** Drop AI-returned summary rows before totals are counted. */
 export function dropSummaryTransactions<T extends { description: string }>(rows: T[]): T[] {
-  return rows.filter((r) => !isStatementSummaryLine(r.description));
+  return rows
+    .filter((r) => !isStatementSummaryLine(r.description))
+    .map((r) => ({ ...r, description: stripStatementSummarySuffix(r.description) }));
 }

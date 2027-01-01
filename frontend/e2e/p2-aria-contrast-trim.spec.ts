@@ -229,7 +229,7 @@ test.describe('P2 aria, contrast, trim, print, easy words', () => {
     await mockSignedIn(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/transactions');
-    await expect(page.getByRole('heading', { name: /^all rows$/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /all money rows/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /download csv/i })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: /^name/i })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: /money in/i })).toBeVisible();
@@ -255,14 +255,14 @@ test.describe('P2 aria, contrast, trim, print, easy words', () => {
     await mockSignedIn(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/reports');
-    await expect(page.getByRole('heading', { name: /profit report/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /4 · reports/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /download csv/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /print \/ pdf/i })).toBeVisible();
     await expectAllButtonsNamed(page);
     await shot(page, 'profit-desktop-light');
     await page.emulateMedia({ media: 'print' });
     await expect(page.getByRole('button', { name: /print \/ pdf/i })).toBeHidden();
-    await expect(page.getByRole('heading', { name: /profit report/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /4 · reports/i })).toBeVisible();
     const sidebarVisible = await page.evaluate(() => {
       const aside = document.querySelector('aside');
       return aside ? getComputedStyle(aside).display !== 'none' : false;

@@ -4,6 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
+import { showFriendlyError } from '@/lib/friendly-toast';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -84,10 +85,11 @@ export default function ContactsPage() {
       toast.success(`Deleted ${pendingDelete.name}.`);
       setPendingDelete(null);
       await refetch();
-    } catch (e) {
-      const err = e as { data?: { message?: string }; message?: string };
-      toast.error(err.data?.message || err.message || 'Cannot delete yet');
-      setPendingDelete(null);
+    } catch (err) {
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not delete contact',
+        onAction: () => void handleDelete(),
+      });
     }
   };
 

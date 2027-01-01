@@ -76,14 +76,14 @@ export default function DashboardPage() {
             </p>
             {freeUsage && (
               <p className="text-sm font-medium text-primary">
-                {freeUsage.remaining} free statement{freeUsage.remaining === 1 ? '' : 's'} left
-                this month
+                {freeUsage.remaining} free statement{freeUsage.remaining === 1 ? '' : 's'} left this
+                month
               </p>
             )}
             {exceptionsCount > 0 && (
               <p className="text-sm text-amber-700 dark:text-amber-300">
-                {exceptionsCount} item{exceptionsCount === 1 ? '' : 's'} from an earlier upload
-                need{exceptionsCount === 1 ? 's' : ''} review.{' '}
+                {exceptionsCount} item{exceptionsCount === 1 ? '' : 's'} from an earlier upload need
+                {exceptionsCount === 1 ? 's' : ''} review.{' '}
                 <Link href="/exceptions" className="font-medium underline underline-offset-4">
                   Review now
                 </Link>
@@ -108,8 +108,8 @@ export default function DashboardPage() {
               <div className="font-semibold text-sm flex items-center gap-2">
                 <span>
                   {exceptionsCount.toLocaleString()}{' '}
-                  {exceptionsCount === 1 ? 'row needs' : 'rows need'} your OK — no rush, do a few
-                  at a time
+                  {exceptionsCount === 1 ? 'row needs' : 'rows need'} your OK — no rush, do a few at
+                  a time
                 </span>
                 <Badge
                   variant="outline"
@@ -129,7 +129,8 @@ export default function DashboardPage() {
             className="bg-amber-600 hover:bg-amber-700 text-white shadow-sm shrink-0"
           >
             <Link href="/exceptions">
-              Review rows ({exceptionsCount.toLocaleString()}) <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+              Review rows ({exceptionsCount.toLocaleString()}){' '}
+              <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
             </Link>
           </Button>
         </div>
@@ -180,7 +181,7 @@ export default function DashboardPage() {
         <Card className="relative overflow-hidden border-border/70 hover:border-border transition-colors">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1.5 sm:pb-2 p-3.5 sm:p-5">
             <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
-              Workspace
+              Your company
             </CardTitle>
             <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center shrink-0">
               <ShieldCheck className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-500" />
@@ -285,7 +286,11 @@ export default function DashboardPage() {
                 exceptionsCount > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-foreground'
               }`}
             >
-              {loading ? 'Loading…' : exceptionsCount > 0 ? `${exceptionsCount.toLocaleString()} waiting` : 'All clear'}
+              {loading
+                ? 'Loading…'
+                : exceptionsCount > 0
+                  ? `${exceptionsCount.toLocaleString()} waiting`
+                  : 'All clear'}
             </div>
             <p
               className={`text-xs mt-1 sm:mt-1.5 truncate ${
@@ -313,9 +318,7 @@ export default function DashboardPage() {
           <CardHeader className="pb-3 border-b border-border/40">
             <div className="flex items-center justify-between">
               <div>
-                <CardTitle className="text-base font-semibold">
-                  Recent Transactions
-                </CardTitle>
+                <CardTitle className="text-base font-semibold">Recent Transactions</CardTitle>
                 <CardDescription className="text-xs mt-0.5">
                   The latest rows from your uploaded statements.
                 </CardDescription>
@@ -351,9 +354,7 @@ export default function DashboardPage() {
                       </span>
                     </div>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      {tx.transactionDate
-                        ? new Date(tx.transactionDate).toLocaleDateString()
-                        : ''}{' '}
+                      {tx.transactionDate ? new Date(tx.transactionDate).toLocaleDateString() : ''}{' '}
                       · {tx.status}
                     </p>
                   </div>
@@ -428,9 +429,7 @@ export default function DashboardPage() {
                     <Activity className="w-4 h-4 text-muted-foreground" />
                     Transactions & Payees
                   </p>
-                  <p className="text-xs text-muted-foreground">
-                    See every row and note.
-                  </p>
+                  <p className="text-xs text-muted-foreground">See every row and note.</p>
                 </div>
                 <ArrowUpRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
               </Link>
@@ -443,7 +442,7 @@ export default function DashboardPage() {
                 <div className="space-y-0.5">
                   <p className="text-sm font-medium leading-none group-hover:text-primary transition-colors flex items-center gap-1.5">
                     <Receipt className="w-4 h-4 text-muted-foreground" />
-                    Customer Invoices & Vendor Bills
+                    Customer invoices & supplier bills
                   </p>
                   <p className="text-xs text-muted-foreground">
                     Money customers owe you, and bills you owe.
@@ -463,7 +462,8 @@ export default function DashboardPage() {
                     Accountant check (trial balance) & Financial Package
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Export audit-ready P&L, What you own and owe (balance sheet), and Accountant check (trial balance).
+                    Export audit-ready P&L, What you own and owe (balance sheet), and Accountant
+                    check (trial balance).
                   </p>
                 </div>
                 <ArrowUpRight className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />

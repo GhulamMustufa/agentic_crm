@@ -8,7 +8,11 @@ import {
   type ITenantRepository,
 } from '../domain/tenant.repository.interface';
 
-/** Children first. Company, users, memberships, settings, chart stay. */
+/** Children first. Company, users, memberships, settings, chart stay.
+ * Learned rules (counterparty default category) and approvals
+ * (proposal/exception/reconciled/journal) go. Audit history STAYS:
+ * it is the hash-chained record of what happened (round 2 safe
+ * default; deleting it needs Ghulam's explicit decision). */
 export const CLEAR_ORDER = [
   'paymentAllocation',
   'payment',

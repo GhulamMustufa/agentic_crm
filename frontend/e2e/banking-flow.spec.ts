@@ -77,7 +77,7 @@ test.describe('Banking & Statement Ingestion Flow', () => {
   test('should display connected bank accounts and statement upload dropzone', async ({ page }) => {
     // 1. Visit Banking Page
     await page.goto('/banking');
-    await expect(page.getByRole('heading', { name: /bank accounts/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /1 · upload bank file/i })).toBeVisible();
 
     // 2. Verify Connected Accounts
     await expect(page.getByText('Chase Business Checking')).toBeVisible();

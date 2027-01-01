@@ -114,19 +114,19 @@ test.describe('Dashboard & Navigation Flow', () => {
     await expect(page.getByRole('heading', { name: /^home$/i })).toBeVisible();
 
     // 2. Verify Key Metric Cards with exact match
-    await expect(page.getByText('Workspace', { exact: true })).toBeVisible();
+    await expect(page.getByText('Your company', { exact: true })).toBeVisible();
     await expect(page.getByText('Total Cash Balance', { exact: true })).toBeVisible();
     await expect(page.getByText('42 rows sorted')).toBeVisible();
 
     // 3. Test Sidebar Navigation: Approvals
-    await page.getByRole('link', { name: 'Need your OK' }).click();
+    await page.getByRole('link', { name: '2 · Check' }).click();
     await expect(page).toHaveURL(/\/exceptions/);
-    await expect(page.getByRole('heading', { name: /review & approvals/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /2 · check & 3 · approve/i })).toBeVisible();
 
     // 4. Test Sidebar Navigation: Banking
-    await page.getByRole('link', { name: 'Statements' }).click();
+    await page.getByRole('link', { name: '1 · Upload' }).click();
     await expect(page).toHaveURL(/\/banking/);
-    await expect(page.getByRole('heading', { name: /bank accounts/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /1 · upload bank file/i })).toBeVisible();
 
     // 5. Test Sidebar Navigation: Overview
     await page.getByRole('link', { name: 'Home' }).click();

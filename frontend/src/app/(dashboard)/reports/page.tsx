@@ -339,7 +339,7 @@ export default function ReportsPage() {
         ],
       ];
       downloadCsvFile(`trial_balance_${cleanPeriod}.csv`, rows);
-      toast.success('Trial balance downloaded as CSV');
+      toast.success('Books balance check downloaded as CSV');
     }
   };
 
@@ -354,7 +354,7 @@ export default function ReportsPage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Profit report</h1>
+          <h1 className="text-3xl font-bold tracking-tight">4 · Reports</h1>
           <p className="text-muted-foreground text-sm mt-1">
             Your profit, from the rows you approved.
           </p>
@@ -523,7 +523,7 @@ export default function ReportsPage() {
                         <TableCell className="font-medium text-sm py-2.5">
                           <div>{item.accountName}</div>
                           <span className="text-xs font-mono text-muted-foreground">
-                            Account #{item.accountCode}
+                            Code {item.accountCode}
                           </span>
                         </TableCell>
                         <TableCell className="text-right font-mono tabular-nums text-sm py-2.5 font-medium">
@@ -556,7 +556,7 @@ export default function ReportsPage() {
                         <TableCell className="font-medium text-sm py-2.5">
                           <div>{item.accountName}</div>
                           <span className="text-xs font-mono text-muted-foreground">
-                            Account #{item.accountCode}
+                            Code {item.accountCode}
                           </span>
                         </TableCell>
                         <TableCell className="text-right font-mono tabular-nums text-sm py-2.5 font-medium">
@@ -604,7 +604,7 @@ export default function ReportsPage() {
             </div>
 
             <AccountantAccordion
-              title="Balance sheet"
+              title="What you own and owe (Balance sheet)"
               help="What you own and what you owe."
               open={openSection === 'balance'}
               onToggle={() => toggleSection('balance')}
@@ -620,7 +620,7 @@ export default function ReportsPage() {
                           <TableCell className="font-medium text-sm py-2.5">
                             <div>{item.accountName}</div>
                             <span className="text-xs font-mono text-muted-foreground">
-                              Account #{item.accountCode}
+                              Code {item.accountCode}
                             </span>
                           </TableCell>
                           <TableCell className="text-right font-mono tabular-nums text-sm py-2.5 font-medium">
@@ -647,7 +647,7 @@ export default function ReportsPage() {
                           <TableCell className="font-medium text-sm py-2.5">
                             <div>{item.accountName}</div>
                             <span className="text-xs font-mono text-muted-foreground">
-                              Account #{item.accountCode}
+                              Code {item.accountCode}
                             </span>
                           </TableCell>
                           <TableCell className="text-right font-mono tabular-nums text-sm py-2.5 font-medium">
@@ -674,7 +674,7 @@ export default function ReportsPage() {
                           <TableCell className="font-medium text-sm py-2.5">
                             <div>{item.accountName}</div>
                             <span className="text-xs font-mono text-muted-foreground">
-                              Account #{item.accountCode}
+                              Code {item.accountCode}
                             </span>
                           </TableCell>
                           <TableCell className="text-right font-mono tabular-nums text-sm py-2.5 font-medium">
@@ -695,7 +695,7 @@ export default function ReportsPage() {
             </AccountantAccordion>
 
             <AccountantAccordion
-              title="Trial balance"
+              title="Books balance check (Trial Balance)"
               help="Accountant check: both sides must match."
               open={openSection === 'trial'}
               onToggle={() => toggleSection('trial')}
@@ -708,8 +708,12 @@ export default function ReportsPage() {
                       <TableHead className="w-28">Account code</TableHead>
                       <TableHead>Account name</TableHead>
                       <TableHead>Type</TableHead>
-                      <TableHead className="text-right">Debit</TableHead>
-                      <TableHead className="text-right">Credit</TableHead>
+                      <TableHead className="text-right">
+                        Money out <span className="font-normal text-muted-foreground">(Debit)</span>
+                      </TableHead>
+                      <TableHead className="text-right">
+                        Money in <span className="font-normal text-muted-foreground">(Credit)</span>
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>

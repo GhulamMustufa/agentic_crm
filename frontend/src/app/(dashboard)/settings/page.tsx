@@ -25,6 +25,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { showFriendlyError } from '@/lib/friendly-toast';
 import { clearLocalUploadQueue } from '@/lib/heavy-e2e';
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -165,14 +166,23 @@ export default function SettingsPage() {
     if (!tenantId) return;
     setClearing(true);
     try {
-      await apiClient.post(`/organizations/${tenantId}/clear-all-data`, { confirmName: clearName, confirmPhrase: clearPhrase });
+      await apiClient.post(`/organizations/${tenantId}/clear-all-data`, {
+        confirmName: clearName,
+        confirmPhrase: clearPhrase,
+      });
       clearLocalUploadQueue();
-      toast.success('All workspace data cleared. Company and login stay.');
-      setClearName(''); setClearPhrase('');
+      toast.success('All company data cleared. Company and login stay.');
+      setClearName('');
+      setClearPhrase('');
     } catch (e) {
       const err = e as { data?: { message?: string }; message?: string };
-      toast.error(err.data?.message || err.message || 'Could not clear data');
-    } finally { setClearing(false); }
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not clear data',
+        onAction: () => void handleClearAll(),
+      });
+    } finally {
+      setClearing(false);
+    }
   };
 
   const loadPeriods = React.useCallback(async () => {
@@ -183,7 +193,10 @@ export default function SettingsPage() {
         setPeriods(res.data);
       }
     } catch {
-      toast.error('Failed to load accounting periods');
+      showFriendlyError(new Error('load failed'), {
+        fallbackTitle: 'Could not load periods',
+        onAction: () => window.location.reload(),
+      });
     } finally {
       setLoadingPeriods(false);
     }
@@ -197,7 +210,10 @@ export default function SettingsPage() {
       toast.success(`Fiscal Year ${currentYear} initialized with 12 monthly periods`);
       await loadPeriods();
     } catch (err: unknown) {
-      toast.error((err as Error)?.message || 'Failed to initialize fiscal year');
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not set up the year',
+        onAction: () => void handleInitializeFiscalYear(),
+      });
     } finally {
       setInitializingFiscalYear(false);
     }
@@ -220,7 +236,10 @@ export default function SettingsPage() {
           : `Period ${period.periodName} has been REOPENED.`,
       );
     } catch (err: unknown) {
-      toast.error((err as Error)?.message || `Failed to update period ${period.periodName}`);
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not change period',
+        onAction: () => void handleTogglePeriodStatus(period),
+      });
     } finally {
       setUpdatingPeriodId(null);
     }
@@ -267,7 +286,10 @@ export default function SettingsPage() {
         setPeriods(periodsRes.value.data);
       }
     } catch {
-      toast.error('Failed to load organization settings');
+      showFriendlyError(new Error('load failed'), {
+        fallbackTitle: 'Could not load company',
+        onAction: () => window.location.reload(),
+      });
     } finally {
       setLoading(false);
     }
@@ -301,7 +323,10 @@ export default function SettingsPage() {
       setSaveError(null);
     } catch (err: any) {
       setSaveError('Could not save. Check your connection and tap Save again.');
-      toast.error(err?.message || 'Failed to update AI settings');
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not save safety settings',
+        onAction: () => void handleSaveAiGuardrails(),
+      });
     } finally {
       setSavingSettings(false);
     }
@@ -325,7 +350,10 @@ export default function SettingsPage() {
       setSaveError(null);
     } catch (err: any) {
       setSaveError('Could not save. Check your connection and tap Save again.');
-      toast.error(err?.message || 'Failed to update organization');
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not save company',
+        onAction: () => void handleSaveOrgDetails(),
+      });
     } finally {
       setSavingOrg(false);
     }
@@ -334,7 +362,7 @@ export default function SettingsPage() {
   const handleInviteMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!tenantId || !inviteEmail.trim()) {
-      toast.error('Please enter a valid email address');
+      showFriendlyError(new Error('Please enter a valid email address'));
       return;
     }
 
@@ -374,7 +402,10 @@ export default function SettingsPage() {
         setPendingInvitations(invitesRes.value.data);
       }
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to invite team member');
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not send invitation',
+        onAction: () => void handleInviteMember(e),
+      });
     } finally {
       setInvitingMember(false);
     }
@@ -388,7 +419,10 @@ export default function SettingsPage() {
       toast.success('Invitation revoked');
       setPendingInvitations((prev) => prev.filter((inv) => inv.id !== invitationId));
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to revoke invitation');
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not cancel invitation',
+        onAction: () => void handleRevokeInvitation(invitationId),
+      });
     } finally {
       setRevokingInviteId(null);
     }
@@ -1493,16 +1527,30 @@ export default function SettingsPage() {
         </details>
       )}
 
-      
       <Card className="border-red-300">
         <CardHeader>
-          <CardTitle>Clear all workspace data</CardTitle>
-          <CardDescription>Deletes statements, rows, invoices, bills, customers and books in this workspace only. Company, login and settings stay. This cannot be undone.</CardDescription>
+          <CardTitle>Clear all company data</CardTitle>
+          <CardDescription>
+            Deletes bank files, rows, invoices, bills, customers, books and learned name choices in
+            this company only. Company, login and settings stay. This cannot be undone.
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <Input placeholder="Type exact company name" value={clearName} onChange={(e) => setClearName(e.target.value)} />
-          <Input placeholder="Type CLEAR ALL DATA" value={clearPhrase} onChange={(e) => setClearPhrase(e.target.value)} />
-          <Button variant="destructive" disabled={clearing || !clearName || clearPhrase !== 'CLEAR ALL DATA'} onClick={handleClearAll}>
+          <Input
+            placeholder="Type exact company name"
+            value={clearName}
+            onChange={(e) => setClearName(e.target.value)}
+          />
+          <Input
+            placeholder="Type CLEAR ALL DATA"
+            value={clearPhrase}
+            onChange={(e) => setClearPhrase(e.target.value)}
+          />
+          <Button
+            variant="destructive"
+            disabled={clearing || !clearName || clearPhrase !== 'CLEAR ALL DATA'}
+            onClick={handleClearAll}
+          >
             {clearing ? 'Clearing...' : 'Clear all data'}
           </Button>
         </CardContent>

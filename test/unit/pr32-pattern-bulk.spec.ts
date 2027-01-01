@@ -302,7 +302,7 @@ describe('PR32 pattern bulk approve', () => {
         maxAmountCents: 10000,
         currency: 'MYR',
       }),
-    ).rejects.toThrow(/category/i);
+    ).rejects.toThrow(/what it was for/i);
     // Sales code on money-out pattern blocked.
     await expect(
       bank.resolvePatternBulk(tenantId, userId, {
@@ -311,7 +311,7 @@ describe('PR32 pattern bulk approve', () => {
         currency: 'MYR',
         accountCode: '4010',
       }),
-    ).rejects.toThrow(/expense/i);
+    ).rejects.toThrow(/what it was for/i);
     // Personal code is not an expense category.
     await expect(
       bank.resolvePatternBulk(tenantId, userId, {
@@ -320,7 +320,7 @@ describe('PR32 pattern bulk approve', () => {
         currency: 'MYR',
         accountCode: '3020',
       }),
-    ).rejects.toThrow(/expense/i);
+    ).rejects.toThrow(/what it was for/i);
     expect(await bank.listExceptions(tenantId, { status: 'OPEN' })).toHaveLength(3);
 
     const result = await bank.resolvePatternBulk(tenantId, userId, {

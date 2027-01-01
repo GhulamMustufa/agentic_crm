@@ -1,3 +1,5 @@
+import { friendlyText, translateError } from './friendly-error';
+
 /**
  * Plain-words helpers for large statement uploads.
  * Pure functions only — no money maths beyond adding up amounts the
@@ -66,70 +68,9 @@ export function formatProgressDetail(progress?: UploadProgressFields | null): st
   return parts.join(' · ');
 }
 
-/** Plain words for users: no hashes, IDs or raw server text. */
-export function plainUploadError(message: string): string {
-  const lower = (message || '').toLowerCase();
-  if (lower.includes('empty') || lower.includes('no rows') || lower.includes('no transactions')) {
-    return 'This file is empty, so there is nothing to sort. Please download the statement again from your bank, or upload a CSV instead.';
-  }
-  if (
-    lower.includes('unsupported') ||
-    lower.includes('file type') ||
-    lower.includes('invalid request') ||
-    lower.includes('bad request')
-  ) {
-    return 'We cannot read this kind of file. Please upload a PDF, CSV, or photo (PNG/JPG) of your bank statement.';
-  }
-  if (lower.includes('duplicate') || lower.includes('already uploaded')) {
-    return 'This statement was already uploaded. Check Statement History below.';
-  }
-  if (lower.includes('free statements')) {
-    return message;
-  }
-  if (lower.includes('page')) {
-    return 'This PDF is too big to read here (limit 2,000 pages). Please upload a CSV from your bank instead — it is faster — or split the PDF by year.';
-  }
-  if (lower.includes('password') || lower.includes('encrypt') || lower.includes('locked')) {
-    return 'This PDF needs a password to open. Please remove the password in your PDF app, or upload a CSV from your bank instead. Never share your bank password or IC number here.';
-  }
-  if (
-    lower.includes('scanned') ||
-    lower.includes('no extractable text') ||
-    lower.includes('no text') ||
-    lower.includes('image-only') ||
-    lower.includes('image only')
-  ) {
-    return 'This looks like a scanned PDF (pictures of pages, no readable text), so we cannot read it safely. Please upload a CSV from your bank instead.';
-  }
-  if (lower.includes('corrupt') || lower.includes('invalid pdf') || lower.includes('damaged')) {
-    return 'This file looks damaged and cannot be opened. Please download it again from your bank, or upload a CSV instead.';
-  }
-  if (
-    lower.includes('balance') &&
-    (lower.includes('mismatch') || lower.includes('does not match') || lower.includes('not match'))
-  ) {
-    return 'The totals in this statement do not add up, so nothing was approved automatically. Please check the statement, or upload a CSV from your bank.';
-  }
-  if (
-    lower.includes('too large') ||
-    lower.includes('over 15 mb') ||
-    lower.includes('over 10 mb') ||
-    lower.includes('file size')
-  ) {
-    return 'This file is too big (limit 25 MB, 10 MB for photos). A CSV from your bank is much smaller and faster.';
-  }
-  if (lower.includes('rows')) {
-    return 'This file has too many rows to read in one go. Please split it by year, or upload a CSV for a shorter period.';
-  }
-  const cleaned = (message || '')
-    .replace(/\b[0-9a-f]{32,}\b/gi, '')
-    .replace(/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/gi, '')
-    .replace(/\[Exception[^\]]*\]/gi, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-  return cleaned.length > 220
-    ? `${cleaned.slice(0, 220)}…`
-    : cleaned || 'Processing failed. Please try again.';
+/** Plain words for users: the one translator, upload context. */
+export function plainUploadError(message: unknown): string {
+  return friendlyText(message, 'Could not read this file', { upload: true });
 }
 
 /** Types that must never be approved as a group — check one by one. */
@@ -241,6 +182,9 @@ const NON_RETRYABLE = [
   'too big',
   'too many rows',
   'cannot read this kind',
+  'unsupported',
+  'too large',
+  'file is too big',
   'do not add up',
   'free statements',
 ];
@@ -248,5 +192,5 @@ const NON_RETRYABLE = [
 export function isRetryableUploadError(message: string): boolean {
   const lower = (message || '').toLowerCase();
   if (NON_RETRYABLE.some((m) => lower.includes(m))) return false;
-  return true;
+  return translateError(message, 'Could not read this file', { upload: true }).retryable;
 }

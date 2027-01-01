@@ -1,4 +1,4 @@
-import { toast } from 'sonner';
+import { hideWakingNote, showFriendlyError, showWakingNote } from './friendly-toast';
 import { authStorage } from './auth-storage';
 import { isRetryableRequest, isWakeStatus, WAKE_MESSAGE, withWakeRetry } from './wake-retry';
 
@@ -12,9 +12,8 @@ const API_BASE_URL =
 
 function requireApiBaseUrl(): string {
   if (!API_BASE_URL) {
-    const msg =
-      'App is not configured: the API address (NEXT_PUBLIC_API_URL) is missing. Please contact support.';
-    toast.error(msg);
+    const msg = 'Something went wrong. Your data is safe.';
+    showFriendlyError(new Error(msg));
     throw new ApiError(msg, 0, null);
   }
   return API_BASE_URL;
@@ -157,22 +156,23 @@ export const apiClient = {
           onWaiting: () => {
             if (!options.silent && !waitingToastShown) {
               waitingToastShown = true;
-              toast.loading(WAKE_MESSAGE, { id: 'server-waking' });
+              showWakingNote(WAKE_MESSAGE);
             }
           },
         },
       );
     } catch (netErr) {
-      if (waitingToastShown) toast.dismiss('server-waking');
+      if (waitingToastShown) hideWakingNote();
       // User cancelled: pass through without an error toast.
       if (config.signal?.aborted) throw netErr;
       const msg = 'Could not reach the server. Please try again in a minute.';
       if (!options.silent) {
-        toast.error(msg);
+        // Screen may toast the same error; dedupe shows it once.
+        showFriendlyError(new ApiError(msg, 0, netErr));
       }
       throw new ApiError(msg, 0, netErr);
     }
-    if (waitingToastShown) toast.dismiss('server-waking');
+    if (waitingToastShown) hideWakingNote();
 
     if (!response.ok) {
       if (response.status === 401 && typeof window !== 'undefined') {
@@ -241,7 +241,7 @@ export const apiClient = {
         : extractReadableError(errorData, response.status, response.statusText);
 
       if (response.status !== 401 && !options.silent) {
-        toast.error(message);
+        showFriendlyError(new ApiError(message, response.status, errorData));
       }
       throw new ApiError(message, response.status, errorData);
     }

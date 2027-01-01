@@ -81,7 +81,7 @@ describe('PR23 QA P0 fixes', () => {
 
     await expect(
       bank.resolveException(tenantId, userId, exc.id, { status: 'RESOLVED' }),
-    ).rejects.toThrow(/pick a.*category/i);
+    ).rejects.toThrow(/pick what it was for/i);
 
     const after = await bank.listExceptions(tenantId);
     expect(after.find((e) => e.id === exc.id)?.status).toBe('OPEN');

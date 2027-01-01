@@ -37,26 +37,32 @@ export function evaluateGroupSafety(input: GroupSafetyInput): GroupSafety {
   if (isDangerCategory(input.category, input.accountCode)) {
     return {
       safe: false,
-      reason: 'Suggested category is not safe for group approve. Pick a real category first.',
+      reason: 'Not sure yet — pick what it was for first.',
     };
   }
   if (typeof input.minConfidence !== 'number' || input.minConfidence < GROUP_SAFE_MIN_CONFIDENCE) {
     return {
       safe: false,
-      reason: `Not sure enough for group approve (needs ${GROUP_SAFE_MIN_CONFIDENCE}%+ on every row). Pick a category first.`,
+      reason: `Not sure enough for group approve (needs ${GROUP_SAFE_MIN_CONFIDENCE}%+ on every row). Pick what it was for first.`,
     };
   }
   return { safe: true };
 }
 
-/** Categories the user can pick once for a whole group. */
-export const GROUP_CATEGORY_OPTIONS = [
-  { code: '4010', name: 'Sales / customer income' },
-  { code: '5010', name: 'Cost of goods / supplies' },
-  { code: '5020', name: 'Subcontractor & freelancer fees' },
-  { code: '6010', name: 'Software & subscriptions' },
-  { code: '6020', name: 'Office & equipment' },
-  { code: '6030', name: 'Bank & processing fees' },
-  { code: '6040', name: 'Professional services' },
-  { code: '6050', name: 'Travel, meals & entertainment' },
-] as const;
+import { categoriesForDirection, STANDARD_CATEGORIES } from './categories';
+
+/** All pickable choices (label lookup). Pickers must use the
+ * direction list below, never this full list. */
+export const GROUP_CATEGORY_OPTIONS = STANDARD_CATEGORIES.map((c) => ({
+  code: c.code,
+  name: c.name,
+}));
+
+/**
+ * Choices for one group, by money direction (round 2):
+ * money in = 4010-4040 + customer paid invoice (1200) + Personal;
+ * money out = expense codes + Personal. Nothing else is offered.
+ */
+export function groupCategoryOptionsForDirection(direction: 'INFLOW' | 'OUTFLOW') {
+  return categoriesForDirection(direction).map((c) => ({ code: c.code, name: c.name }));
+}

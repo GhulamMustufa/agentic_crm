@@ -412,7 +412,7 @@ export class CsvStatementParser implements IStatementParser {
         try {
           parsedDate = normalizeDate(rawDate, options);
         } catch {
-          throw new ValidationError(`date '${rawDate}' is not a real date we can read`);
+          throw new ValidationError('date could not be read');
         }
 
         let amountCents = 0n;
@@ -459,7 +459,11 @@ export class CsvStatementParser implements IStatementParser {
       } catch (err) {
         skippedRows.push({
           row: rowNumber,
-          reason: err instanceof Error ? err.message : 'row could not be read',
+          // Easy words only: never echo typed cell text back.
+          reason:
+            err instanceof Error && /^(date|amount|date or description)/.test(err.message)
+              ? err.message
+              : 'row could not be read',
         });
       }
     }

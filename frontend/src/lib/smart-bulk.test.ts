@@ -37,11 +37,16 @@ describe('selectionSummary', () => {
 });
 
 describe('bulkActionsFor', () => {
-  it('money in only: Sales + Personal, never Expense', () => {
+  it('money in only: Sales + other money in pick + Personal, never Expense', () => {
     const actions = bulkActionsFor(selectionSummary([inflow('A', 2, 10)]));
-    expect(actions.map((a) => a.label)).toEqual(['Approve as Sales', 'Approve as Personal']);
+    expect(actions.map((a) => a.label)).toEqual([
+      'Approve as Sales',
+      'Approve as other money in…',
+      'Approve as Personal',
+    ]);
     expect(actions[0].code).toBe('4010');
-    expect(actions[1].code).toBe('3020');
+    expect(actions[1]).toMatchObject({ code: null, pickDirection: 'INFLOW' });
+    expect(actions[2].code).toBe('3020');
   });
   it('money out only: Expense pick + Personal, never Sales', () => {
     const actions = bulkActionsFor(selectionSummary([outflow('A', 2, 10)]));

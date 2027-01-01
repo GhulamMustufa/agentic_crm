@@ -88,9 +88,9 @@ test.describe('Clean group list', () => {
   test('one warning, compact rows, chips, search, filter, see more', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto('/exceptions');
-    await expect(page.getByText('Approve in groups')).toBeVisible();
+    await expect(page.getByText('Approve same-name groups')).toBeVisible();
     // One top warning only — repeated red text is gone.
-    await expect(page.getByText(/not sure yet — pick a category first/)).toHaveCount(1);
+    await expect(page.getByText(/not sure yet — pick what it was for first/)).toHaveCount(1);
     await expect(page.getByText('Suggested category is not safe')).toHaveCount(0);
     await expect(page.getByText('Retained Earnings')).toHaveCount(0);
     // Show 10 first.
@@ -120,5 +120,14 @@ test.describe('Clean group list', () => {
       expect(overflow).toBeLessThanOrEqual(0);
       await page.screenshot({ path: `${SHOT_DIR}/groups-mobile-${width}.png`, fullPage: true });
     }
+  });
+  test('approve-groups anchor exists and hash scrolls to it', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.goto('/exceptions#approve-groups');
+    await expect(page.getByText('Approve same-name groups')).toBeVisible();
+    await expect(page.locator('#approve-groups')).toHaveCount(1);
+    await expect
+      .poll(async () => (await page.locator('#approve-groups').boundingBox())?.y ?? 9999)
+      .toBeLessThan(300);
   });
 });

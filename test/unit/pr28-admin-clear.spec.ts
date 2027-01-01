@@ -27,6 +27,7 @@ const MODELS = [
   'stockMovement',
   'stockBatch',
   'product',
+  'auditEvent',
 ];
 function make() {
   const tx: Record<string, { deleteMany: ReturnType<typeof vi.fn> }> = {};
@@ -105,8 +106,10 @@ describe('admin clear test data', () => {
     prisma.tenant.findUnique.mockResolvedValue(realTenant);
     const res = await s.clearTestData(admin, 't1', 'GM Labs', 'CLEAR ALL DATA');
     expect(res.deleted.bankTransaction).toBe(3);
-    for (const m of Object.values(tx)) {
-      expect(m.deleteMany).toHaveBeenCalledWith({ where: { tenantId: 't1' } });
+    for (const [name, m] of Object.entries(tx)) {
+      // Audit history stays (round 2 safe default, hash chain).
+      if (name === 'auditEvent') {expect(m.deleteMany).not.toHaveBeenCalled();}
+      else {expect(m.deleteMany).toHaveBeenCalledWith({ where: { tenantId: 't1' } });}
     }
     expect(storage.deleteObject).toHaveBeenCalledTimes(1);
     expect(storage.deleteObject).toHaveBeenCalledWith('tenants/t1/a.pdf');

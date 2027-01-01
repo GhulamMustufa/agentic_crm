@@ -435,7 +435,7 @@ describe('BankProcessingService - AI Accountant Workflow', () => {
   // =========================================================================
   // 6. INTERNAL TRANSFER TEST
   // =========================================================================
-  it('should identify internal transfer between bank accounts and autonomously post transfer journal entry', async () => {
+  it('should identify internal transfer, wait for OK, then post transfer journal entry', async () => {
     // Outflow from Checking with description mentioning Savings last 4 digits
     const csvContent = `Date,Description,Amount
 2026-03-15,ONLINE TRANSFER TO RESERVE SAVINGS 4321,-2000.00`;
@@ -451,7 +451,17 @@ describe('BankProcessingService - AI Accountant Workflow', () => {
     expect(proposal).toBeDefined();
     expect(proposal!.proposalType).toBe('TRANSFER');
     expect(proposal!.confidenceScore).toBe(0.98);
-    expect(proposal!.status).toBe('APPROVED'); // Auto-posted!
+
+    // Safe AI: upload never records alone. User approves first.
+    expect(proposal!.status).toBe('PROPOSED');
+    const exc = (await bankProcessingService.listExceptions(tenantId)).find(
+      (e) => e.entityId === proposal!.id,
+    );
+    await bankProcessingService.resolveException(tenantId, userId, exc!.id, {
+      status: 'RESOLVED',
+    });
+    const approved = await bankingRepo.findProposalById(tenantId, proposal!.id);
+    expect(approved!.status).toBe('APPROVED');
 
     // Verify Journal Entry posted between the two bank cash accounts:
     // Debit Savings (1020), Credit Checking (1010)
@@ -480,7 +490,17 @@ describe('BankProcessingService - AI Accountant Workflow', () => {
     expect(proposal).toBeDefined();
     expect(proposal!.proposalType).toBe('REFUND');
     expect(proposal!.confidenceScore).toBe(0.95);
-    expect(proposal!.status).toBe('APPROVED');
+
+    // Safe AI: upload never records alone. User approves first.
+    expect(proposal!.status).toBe('PROPOSED');
+    const exc = (await bankProcessingService.listExceptions(tenantId)).find(
+      (e) => e.entityId === proposal!.id,
+    );
+    await bankProcessingService.resolveException(tenantId, userId, exc!.id, {
+      status: 'RESOLVED',
+    });
+    const approved = await bankingRepo.findProposalById(tenantId, proposal!.id);
+    expect(approved!.status).toBe('APPROVED');
 
     // Debit Operating Cash, Credit Expense
     expect(proposal!.debitAccountId).toBe(checkingLedgerAccId);
@@ -491,7 +511,7 @@ describe('BankProcessingService - AI Accountant Workflow', () => {
   // =========================================================================
   // 8. INVOICE MATCH TEST
   // =========================================================================
-  it('should accurately match customer deposit to open invoice, auto-post reconciliation, and update invoice status', async () => {
+  it('should match customer deposit to open invoice, wait for OK, then reconcile and update invoice', async () => {
     // Deposit matching open invoice INV-2026-001 for $1,500.00
     const csvContent = `Date,Description,Amount
 2026-03-20,ACME CORP PAYMENT FOR INV-2026-001,1500.00`;
@@ -508,15 +528,25 @@ describe('BankProcessingService - AI Accountant Workflow', () => {
     expect(proposal!.proposalType).toBe('INVOICE_MATCH');
     expect(proposal!.invoiceId).toBe(openInvoiceId);
     expect(proposal!.confidenceScore).toBeGreaterThanOrEqual(0.95);
-    expect(proposal!.status).toBe('APPROVED');
+
+    // Safe AI: upload never records alone. User approves first.
+    expect(proposal!.status).toBe('PROPOSED');
+    const exc = (await bankProcessingService.listExceptions(tenantId)).find(
+      (e) => e.entityId === proposal!.id,
+    );
+    await bankProcessingService.resolveException(tenantId, userId, exc!.id, {
+      status: 'RESOLVED',
+    });
+    const approved = await bankingRepo.findProposalById(tenantId, proposal!.id);
+    expect(approved!.status).toBe('APPROVED');
 
     // Verify invoice is marked PAID and amount due is 0
     const inv = await invoiceRepo.findInvoiceById(tenantId, openInvoiceId);
     expect(inv?.status).toBe('PAID');
     expect(inv?.amountDueCents).toBe(0n);
 
-    // Verify ReconciledTransaction record
-    const tx = result.transactions[0];
+    // Verify ReconciledTransaction record after user OK
+    const tx = await bankingRepo.findBankTransactionById(tenantId, result.transactions[0]!.id);
     expect(tx!.status).toBe('RECONCILED');
   });
 

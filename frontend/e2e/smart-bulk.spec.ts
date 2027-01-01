@@ -101,7 +101,7 @@ test.describe('Smart bulk approve', () => {
   test('select money-in groups, confirm totals, approve as Sales, Undo bar', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto('/exceptions');
-    await expect(page.getByText('Approve in groups')).toBeVisible();
+    await expect(page.getByText('Approve same-name groups')).toBeVisible();
 
     // Two money-in groups: Customer 0 (8 rows) + Customer 1 (7 rows).
     await page.getByLabel('Select group Sample Customer 0').check();
@@ -135,7 +135,7 @@ test.describe('Smart bulk approve', () => {
   test('mixed money in + out: Personal only, no Sales/Expense', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 900 });
     await page.goto('/exceptions');
-    await expect(page.getByText('Approve in groups')).toBeVisible();
+    await expect(page.getByText('Approve same-name groups')).toBeVisible();
     // Customer 0 money in, Customer 2 money out.
     await page.getByLabel('Select group Sample Customer 0').check();
     await page.getByLabel('Select group Sample Customer 2').check();
@@ -166,7 +166,7 @@ test.describe('Smart bulk approve', () => {
     await expect(dialog).toBeVisible();
     // Confirm blocked until category picked.
     await expect(dialog.getByRole('button', { name: /Confirm — approve/ })).toBeDisabled();
-    await dialog.getByLabel('Expense category').selectOption('6030');
+    await dialog.getByLabel(/what was it for/i).selectOption('6030');
     await dialog.getByRole('button', { name: /Confirm — approve/ }).click();
     await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
     expect(resolveCalls).toHaveLength(1);

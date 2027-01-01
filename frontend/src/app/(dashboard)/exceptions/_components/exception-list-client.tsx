@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { showFriendlyError } from '@/lib/friendly-toast';
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -52,6 +53,8 @@ import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import { ExceptionClustersBanner } from './exception-clusters-banner';
 import { stableButtonCount } from '@/lib/group-list';
 import { allDoneState, shouldApproveOnEnter } from '@/lib/qa-gate';
+import { STANDARD_CATEGORIES, categoriesForDirection, categoryLabel } from '@/lib/categories';
+import { searchCountLabel } from '@/lib/review-search';
 import { PatternBulkCard } from './pattern-bulk-card';
 import { ReviewCard, type LastApproved } from './review-card';
 import {
@@ -66,35 +69,15 @@ import {
   SplitAllocationPayload,
 } from '@/lib/api/exceptions';
 
-const STANDARD_CATEGORIES = [
-  { code: '3020', name: "Owner's Equity Draw (Personal / Non-Business)", type: 'EQUITY' },
-  { code: '5020', name: 'Subcontractor & Freelancer Fees', type: 'EXPENSE' },
-  { code: '5010', name: 'Cost of Goods Sold & Operating Supplies', type: 'EXPENSE' },
-  { code: '6010', name: 'Software, Cloud & SaaS Subscriptions', type: 'EXPENSE' },
-  { code: '6020', name: 'Office Supplies & Equipment', type: 'EXPENSE' },
-  { code: '6030', name: 'Bank Charges & Payment Processing Fees', type: 'EXPENSE' },
-  { code: '6040', name: 'Professional Legal & Accounting Services', type: 'EXPENSE' },
-  { code: '6050', name: 'Travel, Meals & Entertainment', type: 'EXPENSE' },
-  { code: '1200', name: 'Customer Accounts Receivable (AR Match)', type: 'ASSET' },
-  { code: '4010', name: 'Direct Customer Revenue', type: 'REVENUE' },
-];
-
-/** Categories that fit money direction (same guard as server). */
-function categoriesForDirection(direction?: 'INFLOW' | 'OUTFLOW') {
-  return STANDARD_CATEGORIES.filter((cat) => {
-    if (cat.code === '3020') return true;
-    if (direction === 'INFLOW') return cat.type === 'REVENUE' || cat.code === '1200';
-    if (direction === 'OUTFLOW') return cat.type === 'EXPENSE';
-    return true;
-  });
-}
-
 export function ExceptionListClient({
   initialData,
   searchTerm = '',
+  searchPending = false,
 }: {
   initialData?: ExceptionItem[];
   searchTerm?: string;
+  /** Top search typed/cleared but not applied yet (debounce). */
+  searchPending?: boolean;
 }) {
   const queryClient = useQueryClient();
   const tenantCurrency = useTenantCurrency();
@@ -155,20 +138,60 @@ export function ExceptionListClient({
     refetch,
   } = useQuery<PaginatedExceptionsResult>({
     queryKey: [...exceptionKeys.lists(), tenantCurrency, currentPage, pageSize, searchTerm],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       getPendingExceptions({
         page: currentPage,
         pageSize,
         fallbackCurrency: tenantCurrency,
         search: searchTerm,
+        signal,
       }),
     placeholderData: keepPreviousData,
   });
+
+  // Shown rows may be the previous search's (placeholder), still
+  // fetching, first-loading, or the top search was just typed/cleared
+  // and has not applied yet. While stale, nothing approves/dismisses:
+  // the user must never act on rows they are not looking at (round 3).
+  const staleData = isPlaceholderData || isFetching || isLoading || searchPending;
+  const blockIfStale = (): boolean => {
+    if (!staleData) return false;
+    toast.info('Searching… approve waits until the latest rows are ready.');
+    return true;
+  };
+
+  // "3 · Approve" anchor: rendered in EVERY state (loading, empty,
+  // all-done, loaded) so the menu step always lands somewhere.
+  const approveGroupsAnchor = (
+    <div id="approve-groups" className="scroll-mt-24" aria-hidden="true" />
+  );
 
   const exceptions = React.useMemo(
     () => exceptionData?.items || initialData || [],
     [exceptionData?.items, initialData],
   );
+  // Scroll to the groups anchor when it appears (after load), and
+  // when the hash changes while already on this page. Once per hash.
+  const scrolledToGroupsRef = React.useRef(false);
+  React.useEffect(() => {
+    const scrollToGroups = () => {
+      if (window.location.hash !== '#approve-groups') return;
+      document
+        .getElementById('approve-groups')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    const onHashChange = () => {
+      scrolledToGroupsRef.current = true;
+      scrollToGroups();
+    };
+    window.addEventListener('hashchange', onHashChange);
+    if (!isLoading && !scrolledToGroupsRef.current && window.location.hash === '#approve-groups') {
+      scrolledToGroupsRef.current = true;
+      requestAnimationFrame(scrollToGroups);
+    }
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [isLoading, exceptions.length]);
+
   const serverTotalCount = exceptionData?.totalCount ?? exceptions.length;
   const serverTotalPages = exceptionData?.totalPages ?? 1;
 
@@ -239,6 +262,7 @@ export function ExceptionListClient({
   }
 
   const [splittingItem, setSplittingItem] = React.useState<ExceptionItem | null>(null);
+  const [splitError, setSplitError] = React.useState('');
   const [splitRows, setSplitRows] = React.useState<SplitRow[]>([
     { accountCode: '6010', amountStr: '', memo: '' },
     { accountCode: '6020', amountStr: '', memo: '' },
@@ -265,6 +289,24 @@ export function ExceptionListClient({
       ]);
     }
   }, [splittingItem?.id]);
+
+  // Counts come from the server answer, never local maths that
+  // drifts after approve/undo (PR46 retest).
+  const applyRemainingCount = (data: unknown) => {
+    const remaining = (data as { data?: { remainingCount?: number } })?.data?.remainingCount;
+    if (typeof remaining !== 'number') return;
+    queryClient.setQueriesData<PaginatedExceptionsResult>(
+      { queryKey: exceptionKeys.lists() },
+      (old) =>
+        old && !Array.isArray(old)
+          ? {
+              ...old,
+              overallCount: remaining,
+              totalCount: searchTerm.trim() ? old.totalCount : remaining,
+            }
+          : old,
+    );
+  };
 
   // Optimistic Mutation: Approve
   const resolveMutation = useMutation({
@@ -340,7 +382,8 @@ export function ExceptionListClient({
 
       return { previousQueries, doneItem };
     },
-    onSuccess: (_data, variables, context) => {
+    onSuccess: (data, variables, context) => {
+      applyRemainingCount(data);
       const done = context?.doneItem || exceptions.find((e) => e.id === variables.id);
       if (done) {
         const cat = STANDARD_CATEGORIES.find((c) => c.code === variables.category);
@@ -357,24 +400,23 @@ export function ExceptionListClient({
         setSessionReviewed((n) => n + 1);
       }
       if (variables?.splits) {
-        toast.success(
-          `Transaction successfully split across ${variables.splits.length} accounts & recorded in your books`,
-        );
+        toast.success(`Split into ${variables.splits.length} parts and recorded in your books`);
       } else if (variables?.category === '3020') {
-        toast.success("Recorded as Owner's Personal Draw (Account 3020) - 100% Tax Compliant");
+        toast.success('Recorded as Personal (not business).');
       } else {
         toast.success('Approved & recorded in your books');
       }
     },
-    onError: (err: unknown, _variables, context) => {
+    onError: (err: unknown, variables, context) => {
       if (context?.previousQueries) {
         context.previousQueries.forEach(([key, val]) => {
           queryClient.setQueryData(key, val);
         });
       }
-      const errObj = err as { data?: { message?: string }; message?: string };
-      const msg = errObj?.data?.message || errObj?.message || 'Failed to approve transaction.';
-      toast.error(msg);
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not approve this row',
+        onAction: () => resolveMutation.mutate(variables),
+      });
       console.error('Failed to resolve exception item:', err);
     },
     onSettled: () => {
@@ -447,7 +489,10 @@ export function ExceptionListClient({
           queryClient.setQueryData(key, val);
         });
       }
-      toast.error('Failed to update transaction.');
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not update this row',
+        onAction: () => dismissMutation.mutate(id),
+      });
       console.error('Failed to dismiss exception item:', err);
     },
     onSettled: () => {
@@ -541,9 +586,12 @@ export function ExceptionListClient({
       const resolved = data?.resolvedCount ?? 0;
       const failed = data?.failedCount ?? variables.ids.length - resolved;
       if (resolved === 0) {
-        toast.error(
-          'Nothing was recorded. These rows need a category pick first — please review them one by one or in groups.',
-        );
+        showFriendlyError(new Error('Pick what it was for first. Nothing was recorded.'), {
+          onAction: () =>
+            document
+              .getElementById('approve-groups')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+        });
         return;
       }
       if (variables.action === 'APPROVE') {
@@ -552,22 +600,22 @@ export function ExceptionListClient({
         toast.success(`Excluded ${resolved} ${resolved === 1 ? 'row' : 'rows'} from books.`);
       }
       if (failed > 0) {
-        toast.error(
-          `${failed} ${failed === 1 ? 'row was' : 'rows were'} not recorded and ${failed === 1 ? 'is' : 'are'} back in your review list.`,
-        );
+        showFriendlyError(new Error('rows were not recorded'), {
+          fallbackTitle: `${failed} ${failed === 1 ? 'row was' : 'rows were'} not recorded`,
+          onAction: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
+        });
       }
     },
-    onError: (err, _, context) => {
+    onError: (err, variables, context) => {
       if (context?.previousQueries) {
         context.previousQueries.forEach(([key, val]) => {
           queryClient.setQueryData(key, val);
         });
       }
-      toast.error(
-        err instanceof Error && err.message
-          ? err.message
-          : 'Failed to complete batch resolution. Nothing was recorded.',
-      );
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not approve these rows',
+        onAction: () => batchResolveMutation.mutate(variables),
+      });
       console.error('Batch resolution error:', err);
     },
     onSettled: () => {
@@ -617,6 +665,7 @@ export function ExceptionListClient({
   }, [filteredExceptions]);
 
   const selectAllHighConfidence = () => {
+    if (blockIfStale()) return;
     setSelectedExceptionIds(new Set(highConfidenceExceptions.map((e) => e.id)));
     toast.info(`Selected ${highConfidenceExceptions.length} high-confidence exceptions (≥90%).`);
   };
@@ -666,18 +715,21 @@ export function ExceptionListClient({
   }, [selectedExceptionIds, exceptions]);
 
   const handleOpenBatchApprove = () => {
+    if (blockIfStale()) return;
     if (selectedExceptionIds.size === 0) return;
     setBatchActionType('APPROVE');
     setConfirmBatchModalOpen(true);
   };
 
   const handleOpenBatchDismiss = () => {
+    if (blockIfStale()) return;
     if (selectedExceptionIds.size === 0) return;
     setBatchActionType('REJECT');
     setConfirmBatchModalOpen(true);
   };
 
   const handleBatchApproveHighConfidence = () => {
+    if (blockIfStale()) return;
     if (highConfidenceExceptions.length === 0 || batchResolveMutation.isPending) return;
     setSelectedExceptionIds(new Set(highConfidenceExceptions.map((e) => e.id)));
     setBatchActionType('APPROVE');
@@ -685,12 +737,16 @@ export function ExceptionListClient({
   };
 
   const handleExecuteBatch = () => {
+    // Confirm modal may be open when fresh data starts loading:
+    // keep it open, approve nothing until rows are fresh again.
+    if (blockIfStale()) return;
     setConfirmBatchModalOpen(false);
     if (batchActionType === 'APPROVE') {
       if (batchItems.approvable.length === 0) {
-        toast.error(
-          'No approvable transactions in selection. Critical anomalies must be reviewed individually.',
-        );
+        showFriendlyError(new Error('Pick what it was for first. Nothing was recorded.'), {
+          fallbackTitle: 'Check these rows one by one',
+          onAction: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
+        });
         return;
       }
       const idsToApprove = batchItems.approvable.map((e) => e.id);
@@ -732,14 +788,17 @@ export function ExceptionListClient({
 
   const undoMutation = useMutation({
     mutationFn: (id: string) => undoExceptionResolution(id),
-    onSuccess: () => {
+    onSuccess: (data) => {
+      applyRemainingCount(data);
       toast.success('Undone — entry reversed, card is back in your review list.');
       setLastApproved(null);
       setSessionReviewed((n) => Math.max(0, n - 1));
     },
-    onError: (err: unknown) => {
-      const errObj = err as { data?: { message?: string }; message?: string };
-      toast.error(errObj?.data?.message || errObj?.message || 'Could not undo. Please retry.');
+    onError: (err: unknown, id) => {
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not undo',
+        onAction: () => undoMutation.mutate(id),
+      });
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: exceptionKeys.all });
@@ -749,18 +808,34 @@ export function ExceptionListClient({
   });
 
   const handleApprove = () => {
-    if (isPlaceholderData || isFetching) {
-      toast.info('Still loading the latest rows — please wait a moment.');
-      return;
-    }
+    if (blockIfStale()) return;
     if (selectedId && !resolveMutation.isPending) {
       resolveMutation.mutate({ id: selectedId, category: selectedCategoryCode });
     }
   };
 
   const handleDismiss = () => {
+    if (blockIfStale()) return;
     if (selectedId && !dismissMutation.isPending) {
       dismissMutation.mutate(selectedId);
+    }
+  };
+
+  const handlePersonal = (id: string) => {
+    if (blockIfStale()) return;
+    if (!resolveMutation.isPending) {
+      resolveMutation.mutate({
+        id,
+        category: '3020',
+        note: 'Personal / non-business (owner draw)',
+      });
+    }
+  };
+
+  const handleApproveRow = (exc: ExceptionItem) => {
+    if (blockIfStale()) return;
+    if (!resolveMutation.isPending) {
+      resolveMutation.mutate({ id: exc.id, category: exc.suggestedAccountCode || '5020' });
     }
   };
 
@@ -803,7 +878,7 @@ export function ExceptionListClient({
             targetIsContentEditable: !!target?.isContentEditable,
             modalOpen,
             pending: resolveMutation.isPending,
-            staleData: isPlaceholderData || isFetching || isLoading,
+            staleData,
             selectedId,
             categoryCode: selectedCategoryCode,
             categoryForId,
@@ -884,35 +959,8 @@ export function ExceptionListClient({
 
   if (isLoading && exceptions.length === 0) {
     return (
-      <div className="flex flex-col md:flex-row gap-4 flex-1 min-h-0">
-        <div className="w-full md:w-5/12 flex flex-col gap-2.5">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="p-3.5 rounded-xl border border-border/70 bg-card space-y-2.5">
-              <div className="flex justify-between items-center">
-                <div className="h-4 w-32 bg-muted animate-pulse rounded" />
-                <div className="h-4 w-16 bg-muted animate-pulse rounded" />
-              </div>
-              <div className="h-3 w-48 bg-muted/60 animate-pulse rounded" />
-              <div className="flex justify-between items-center pt-1">
-                <div className="h-4 w-20 bg-muted animate-pulse rounded" />
-                <div className="h-3 w-14 bg-muted/60 animate-pulse rounded" />
-              </div>
-            </div>
-          ))}
-        </div>
-        <div className="hidden md:flex w-full md:w-7/12 flex-col bg-card border border-border/80 rounded-2xl p-6 space-y-4">
-          <div className="h-8 w-48 bg-muted animate-pulse rounded" />
-          <div className="h-4 w-64 bg-muted/60 animate-pulse rounded" />
-          <div className="h-28 bg-muted/40 animate-pulse rounded-xl" />
-          <div className="h-10 w-full bg-muted animate-pulse rounded-lg mt-auto" />
-        </div>
-      </div>
-    );
-  }
-
-  if (exceptions.length === 0) {
-    if (serverTotalCount > 0 || batchResolveMutation.isPending || isFetching) {
-      return (
+      <>
+        {approveGroupsAnchor}
         <div className="flex flex-col md:flex-row gap-4 flex-1 min-h-0">
           <div className="w-full md:w-5/12 flex flex-col gap-2.5">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -929,13 +977,49 @@ export function ExceptionListClient({
               </div>
             ))}
           </div>
-          <div className="hidden md:flex w-full md:w-7/12 flex-col bg-card border border-border/80 rounded-2xl p-6 items-center justify-center space-y-3">
-            <Loader2 className="w-8 h-8 animate-spin text-primary" />
-            <p className="text-sm font-medium text-muted-foreground">
-              Loading next batch of exceptions...
-            </p>
+          <div className="hidden md:flex w-full md:w-7/12 flex-col bg-card border border-border/80 rounded-2xl p-6 space-y-4">
+            <div className="h-8 w-48 bg-muted animate-pulse rounded" />
+            <div className="h-4 w-64 bg-muted/60 animate-pulse rounded" />
+            <div className="h-28 bg-muted/40 animate-pulse rounded-xl" />
+            <div className="h-10 w-full bg-muted animate-pulse rounded-lg mt-auto" />
           </div>
         </div>
+      </>
+    );
+  }
+
+  if (exceptions.length === 0) {
+    if (serverTotalCount > 0 || batchResolveMutation.isPending || isFetching) {
+      return (
+        <>
+          {approveGroupsAnchor}
+          <div className="flex flex-col md:flex-row gap-4 flex-1 min-h-0">
+            <div className="w-full md:w-5/12 flex flex-col gap-2.5">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="p-3.5 rounded-xl border border-border/70 bg-card space-y-2.5"
+                >
+                  <div className="flex justify-between items-center">
+                    <div className="h-4 w-32 bg-muted animate-pulse rounded" />
+                    <div className="h-4 w-16 bg-muted animate-pulse rounded" />
+                  </div>
+                  <div className="h-3 w-48 bg-muted/60 animate-pulse rounded" />
+                  <div className="flex justify-between items-center pt-1">
+                    <div className="h-4 w-20 bg-muted animate-pulse rounded" />
+                    <div className="h-3 w-14 bg-muted/60 animate-pulse rounded" />
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="hidden md:flex w-full md:w-7/12 flex-col bg-card border border-border/80 rounded-2xl p-6 items-center justify-center space-y-3">
+              <Loader2 className="w-8 h-8 animate-spin text-primary" />
+              <p className="text-sm font-medium text-muted-foreground">
+                Loading next batch of exceptions...
+              </p>
+            </div>
+          </div>
+        </>
       );
     }
 
@@ -948,6 +1032,7 @@ export function ExceptionListClient({
     if (emptyKind === 'error') {
       return (
         <div className="flex flex-col h-full pt-12">
+          {approveGroupsAnchor}
           <EmptyState
             icon={AlertTriangle}
             title="Could not load your review list"
@@ -961,6 +1046,7 @@ export function ExceptionListClient({
     if (emptyKind === 'search-empty') {
       return (
         <div className="flex flex-col h-full pt-12">
+          {approveGroupsAnchor}
           <EmptyState
             icon={CheckCircle2}
             title={`No rows match “${searchTerm.trim()}”`}
@@ -976,6 +1062,7 @@ export function ExceptionListClient({
     if (emptyKind === 'more-left') {
       return (
         <div className="flex flex-col h-full pt-12">
+          {approveGroupsAnchor}
           <EmptyState
             icon={Loader2}
             title="Loading more rows…"
@@ -989,6 +1076,7 @@ export function ExceptionListClient({
     if (emptyKind === 'unknown') {
       return (
         <div className="flex flex-col h-full pt-12">
+          {approveGroupsAnchor}
           <EmptyState
             icon={Loader2}
             title="Checking your review list…"
@@ -1001,6 +1089,7 @@ export function ExceptionListClient({
     }
     return (
       <div className="flex flex-col h-full pt-12">
+        {approveGroupsAnchor}
         <EmptyState
           icon={CheckCircle2}
           title="All done"
@@ -1022,10 +1111,25 @@ export function ExceptionListClient({
   return (
     <div className="flex flex-col flex-1 min-h-0 space-y-3">
       {/* Approve by pattern first: many new names on a first statement */}
-      <PatternBulkCard topSearch={searchTerm} />
+      <PatternBulkCard topSearch={searchTerm} staleData={staleData} />
 
-      {/* Smart Payee Clusters Banner for bulk approvals */}
-      <ExceptionClustersBanner items={filteredExceptions} topSearch={searchTerm} />
+      {/* Smart Payee Clusters Banner for bulk approvals.
+          Anchor for the "3 · Approve" menu step. */}
+      {approveGroupsAnchor}
+      <ExceptionClustersBanner
+        items={filteredExceptions}
+        topSearch={searchTerm}
+        listStale={staleData}
+      />
+
+      <p aria-live="polite" className="text-xs font-medium text-muted-foreground">
+        {searchCountLabel({
+          search: searchTerm,
+          matching: serverTotalCount,
+          overall: exceptionData?.overallCount ?? serverTotalCount,
+          searching: staleData,
+        })}
+      </p>
 
       {/* Filter Tabs Bar (Scrollable on Mobile) */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-0.5">
@@ -1036,7 +1140,7 @@ export function ExceptionListClient({
             onClick={() => setStatusFilter('ALL')}
             className="min-h-11 text-xs font-semibold rounded-lg shrink-0"
           >
-            All Items (
+            All rows (
             {stableButtonCount(
               exceptionData?.overallCount,
               Math.max(serverTotalCount, exceptions.length),
@@ -1057,7 +1161,7 @@ export function ExceptionListClient({
             onClick={() => setStatusFilter('NEEDS_CATEGORY')}
             className="min-h-11 text-xs font-semibold rounded-lg shrink-0"
           >
-            ⚡ Category Needed
+            ⚡ What was it for?
           </Button>
         </div>
 
@@ -1113,11 +1217,17 @@ export function ExceptionListClient({
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-primary shrink-0" />
             <span className="text-foreground">
-              <strong>
-                {highConfidenceExceptions.length}{' '}
-                {highConfidenceExceptions.length === 1 ? 'item looks' : 'items look'} clear
-              </strong>{' '}
-              — AI is fairly sure (90%+) about the category.
+              {staleData ? (
+                <strong>Searching… clear items will show when the latest rows are ready.</strong>
+              ) : (
+                <>
+                  <strong>
+                    {highConfidenceExceptions.length}{' '}
+                    {highConfidenceExceptions.length === 1 ? 'item looks' : 'items look'} clear
+                  </strong>{' '}
+                  — AI is fairly sure (90%+) about the category.
+                </>
+              )}
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -1126,21 +1236,24 @@ export function ExceptionListClient({
               variant="outline"
               className="min-h-11 text-xs px-2.5 border-primary/30 text-primary hover:bg-primary/20"
               onClick={selectAllHighConfidence}
+              disabled={staleData}
             >
-              Select High Confidence ({highConfidenceExceptions.length})
+              {staleData
+                ? 'Searching…'
+                : `Select High Confidence (${highConfidenceExceptions.length})`}
             </Button>
             <Button
               size="sm"
               className="min-h-11 text-xs px-3 bg-primary text-primary-foreground font-medium shadow-xs"
               onClick={handleBatchApproveHighConfidence}
-              disabled={batchResolveMutation.isPending}
+              disabled={batchResolveMutation.isPending || staleData}
             >
               {batchResolveMutation.isPending ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
               ) : (
                 <Check className="w-3.5 h-3.5 mr-1" />
               )}
-              Approve All {highConfidenceExceptions.length}
+              {staleData ? 'Searching…' : `Approve All ${highConfidenceExceptions.length}`}
             </Button>
           </div>
         </div>
@@ -1177,15 +1290,9 @@ export function ExceptionListClient({
             setCategoryForId(selectedException.id);
           }}
           onApprove={handleApprove}
-          onPersonal={() =>
-            resolveMutation.mutate({
-              id: selectedException.id,
-              category: '3020',
-              note: 'Personal / non-business (owner draw)',
-            })
-          }
+          onPersonal={() => handlePersonal(selectedException.id)}
           onSkip={handleSkip}
-          busy={resolveMutation.isPending}
+          busy={resolveMutation.isPending || staleData}
           lastApproved={lastApproved}
           onUndo={lastApproved ? () => undoMutation.mutate(lastApproved.exceptionId) : undefined}
           undoBusy={undoMutation.isPending}
@@ -1341,14 +1448,8 @@ export function ExceptionListClient({
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => {
-                                resolveMutation.mutate({
-                                  id: exc.id,
-                                  category: '3020',
-                                  note: "Classified as Owner's Equity Draw (Personal / Non-Business)",
-                                });
-                              }}
-                              disabled={resolveMutation.isPending}
+                              onClick={() => handlePersonal(exc.id)}
+                              disabled={resolveMutation.isPending || staleData}
                               className="min-h-11 text-xs px-2 text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 font-medium cursor-pointer"
                               title="1-Click Owner Draw (Account 3020)"
                             >
@@ -1360,10 +1461,11 @@ export function ExceptionListClient({
                             variant="outline"
                             size="sm"
                             onClick={() => {
+                              setSplitError('');
                               setSplittingItem(exc);
                             }}
                             className="min-h-11 text-xs px-2 text-indigo-600 dark:text-indigo-400 border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 font-medium cursor-pointer"
-                            title="Split into multiple  allocations"
+                            title="Split into parts"
                           >
                             <Split className="w-3 h-3 mr-1" />
                             Split
@@ -1381,13 +1483,8 @@ export function ExceptionListClient({
                           </Button>
                           <Button
                             size="sm"
-                            onClick={() => {
-                              resolveMutation.mutate({
-                                id: exc.id,
-                                category: exc.suggestedAccountCode || '5020',
-                              });
-                            }}
-                            disabled={resolveMutation.isPending}
+                            onClick={() => handleApproveRow(exc)}
+                            disabled={resolveMutation.isPending || staleData}
                             className="min-h-11 text-xs px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
                           >
                             <Check className="w-3 h-3 mr-1" />
@@ -1735,7 +1832,7 @@ export function ExceptionListClient({
                   <div className="p-3.5 sm:p-4 rounded-xl border border-border/80 bg-card space-y-3 shrink-0 shadow-none">
                     <div>
                       <label className="text-xs font-semibold text-foreground mb-1.5 flex items-center justify-between">
-                        <span>Assign your books Category:</span>
+                        <span>What was it for?</span>
                         <span className="text-xs font-semibold text-muted-foreground font-mono">
                           Code: {selectedCategoryCode}
                         </span>
@@ -1750,7 +1847,7 @@ export function ExceptionListClient({
                       >
                         {categoriesForDirection(selectedException.direction).map((cat) => (
                           <option key={cat.code} value={cat.code}>
-                            {cat.code} — {cat.name} ({cat.type})
+                            {categoryLabel(cat)}
                           </option>
                         ))}
                       </select>
@@ -1768,7 +1865,7 @@ export function ExceptionListClient({
                         htmlFor="rememberRule"
                         className="text-xs text-foreground font-medium cursor-pointer"
                       >
-                        Always remember this category for future &ldquo;
+                        Always remember this choice for future &ldquo;
                         {selectedException.cleanPayee}
                         &rdquo; transfers
                       </label>
@@ -1778,8 +1875,11 @@ export function ExceptionListClient({
                     <div className="p-2.5 rounded-lg bg-muted/40 border border-border/60 text-xs text-muted-foreground flex items-center gap-2">
                       <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                       <span>
-                        Records Debit <strong>{selectedCategoryObj.name}</strong> & Credit{' '}
-                        <strong>Operating Cash (1010)</strong>.
+                        Money {selectedException.direction === 'OUTFLOW' ? 'out' : 'in'} ·{' '}
+                        <strong>{selectedCategoryObj.name}</strong>{' '}
+                        <span className="text-muted-foreground">
+                          (Debit/Credit kept for your accountant)
+                        </span>
                       </span>
                     </div>
                   </div>
@@ -1795,7 +1895,7 @@ export function ExceptionListClient({
                     variant="ghost"
                     size="sm"
                     onClick={handleDismiss}
-                    disabled={dismissMutation.isPending || resolveMutation.isPending}
+                    disabled={dismissMutation.isPending || resolveMutation.isPending || staleData}
                     className="text-xs text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer h-8 px-2.5 justify-center sm:justify-start order-3 sm:order-1"
                     title="Exclude from books without recording to your books"
                   >
@@ -1809,16 +1909,8 @@ export function ExceptionListClient({
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => {
-                          if (selectedId && !resolveMutation.isPending) {
-                            resolveMutation.mutate({
-                              id: selectedId,
-                              category: '3020',
-                              note: "Classified as Owner's Equity Draw (Personal / Non-Business)",
-                            });
-                          }
-                        }}
-                        disabled={resolveMutation.isPending}
+                        onClick={() => selectedId && handlePersonal(selectedId)}
+                        disabled={resolveMutation.isPending || staleData}
                         className="text-xs cursor-pointer h-8 px-3 text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 font-medium"
                         title="1-Click Owner Draw: Categorizes personal debit to Equity Account 3020 with 100% tax compliance"
                       >
@@ -1833,12 +1925,13 @@ export function ExceptionListClient({
                       size="sm"
                       onClick={() => {
                         if (selectedException) {
+                          setSplitError('');
                           setSplittingItem(selectedException);
                         }
                       }}
                       disabled={resolveMutation.isPending}
                       className="text-xs cursor-pointer h-8 px-3 text-indigo-600 dark:text-indigo-400 border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 font-medium"
-                      title="Split single transaction into multiple  allocations"
+                      title="Split into parts"
                     >
                       <Split className="w-3.5 h-3.5 mr-1" />
                       Split
@@ -1859,7 +1952,7 @@ export function ExceptionListClient({
                       type="button"
                       size="sm"
                       onClick={handleApprove}
-                      disabled={resolveMutation.isPending}
+                      disabled={resolveMutation.isPending || staleData}
                       className="text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-semibold h-8 px-4 cursor-pointer shadow-sm flex-1 sm:flex-initial"
                     >
                       {resolveMutation.isPending ? (
@@ -1867,6 +1960,8 @@ export function ExceptionListClient({
                           <Loader2 className="w-3 h-3 mr-1.5 animate-spin" />
                           Recording...
                         </>
+                      ) : staleData ? (
+                        'Searching…'
                       ) : (
                         <>
                           <Check className="w-3.5 h-3.5 mr-1.5" />
@@ -1900,7 +1995,7 @@ export function ExceptionListClient({
           <Button
             size="sm"
             className="h-8 text-xs px-3 bg-primary hover:bg-primary/90 text-primary-foreground font-semibold gap-1.5 shadow-sm cursor-pointer"
-            disabled={batchResolveMutation.isPending}
+            disabled={batchResolveMutation.isPending || staleData}
             onClick={handleOpenBatchApprove}
           >
             {batchResolveMutation.isPending ? (
@@ -1908,13 +2003,13 @@ export function ExceptionListClient({
             ) : (
               <Check className="w-3.5 h-3.5" />
             )}
-            Approve Selected ({selectedExceptionIds.size})
+            {staleData ? 'Searching…' : `Approve Selected (${selectedExceptionIds.size})`}
           </Button>
           <Button
             size="sm"
             variant="outline"
             className="h-8 text-xs px-2.5 text-destructive border-destructive/30 hover:bg-destructive/10 gap-1.5 cursor-pointer"
-            disabled={batchResolveMutation.isPending}
+            disabled={batchResolveMutation.isPending || staleData}
             onClick={handleOpenBatchDismiss}
           >
             <XCircle className="w-3.5 h-3.5" />
@@ -2032,9 +2127,9 @@ export function ExceptionListClient({
                   {Object.keys(batchItems.categoryBreakdown).length > 0 && (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between text-xs font-semibold text-foreground px-0.5">
-                        <span>Ledger Account Allocation Breakdown</span>
+                        <span>What it was for — breakdown</span>
                         <span className="text-muted-foreground font-medium text-xs font-mono">
-                          Offset: Acct 1010
+                          Bank money (1010)
                         </span>
                       </div>
                       <div className="border border-border/70 rounded-xl divide-y divide-border/50 max-h-44 overflow-y-auto bg-muted/20">
@@ -2067,8 +2162,7 @@ export function ExceptionListClient({
                   <div className="text-xs text-muted-foreground flex items-center gap-1.5 px-0.5">
                     <ShieldCheck className="w-3.5 h-3.5 text-primary shrink-0" />
                     <span>
-                      Deterministic double-entry balanced postings (Debits = Credits). Auditable via
-                      your books journal records.
+                      Every row balances: money out equals money in. Your accountant can check it.
                     </span>
                   </div>
                 </>
@@ -2112,6 +2206,7 @@ export function ExceptionListClient({
                 onClick={handleExecuteBatch}
                 disabled={
                   batchResolveMutation.isPending ||
+                  staleData ||
                   (batchActionType === 'APPROVE' && batchItems.approvable.length === 0)
                 }
                 className={`h-8 text-xs font-semibold cursor-pointer ${
@@ -2125,6 +2220,8 @@ export function ExceptionListClient({
                     <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
                     Processing...
                   </>
+                ) : staleData ? (
+                  'Searching… approve waits'
                 ) : batchActionType === 'APPROVE' ? (
                   <>
                     <Check className="w-3.5 h-3.5 mr-1.5" />
@@ -2160,12 +2257,12 @@ export function ExceptionListClient({
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-                    Split Transaction: {splittingItem.cleanPayee}
+                    Split this row: {splittingItem.cleanPayee}
                     <Badge
                       variant="outline"
                       className="text-[10px] font-semibold bg-indigo-500/5 text-indigo-600 dark:text-indigo-400 border-indigo-500/20"
                     >
-                      Multi-Category
+                      Split into parts
                     </Badge>
                   </h3>
                   <p className="text-xs text-muted-foreground">
@@ -2205,7 +2302,7 @@ export function ExceptionListClient({
                 >
                   <div className="flex-1 min-w-[160px]">
                     <label className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider mb-1 block">
-                      Category / Account
+                      What was it for?
                     </label>
                     <select
                       value={row.accountCode}
@@ -2219,7 +2316,7 @@ export function ExceptionListClient({
                     >
                       {categoriesForDirection(splittingItem.direction).map((cat) => (
                         <option key={cat.code} value={cat.code}>
-                          {cat.code} - {cat.name}
+                          {categoryLabel(cat)}
                         </option>
                       ))}
                     </select>
@@ -2364,6 +2461,12 @@ export function ExceptionListClient({
               </div>
             </div>
 
+            {splitError && (
+              <p role="alert" className="mt-3 text-xs font-medium text-destructive">
+                {splitError}
+              </p>
+            )}
+
             {/* Modal Actions */}
             <div className="mt-6 pt-4 border-t border-border flex items-center justify-end gap-2.5">
               <Button
@@ -2380,13 +2483,14 @@ export function ExceptionListClient({
                 type="button"
                 size="sm"
                 onClick={() => {
+                  if (blockIfStale()) return;
                   const totalCents = Math.round(splittingItem.amount * 100);
                   const allocatedCents = splitRows.reduce((sum, r) => {
                     const parsed = parseFloat(r.amountStr);
                     return sum + (isNaN(parsed) ? 0 : Math.round(parsed * 100));
                   }, 0);
                   if (allocatedCents !== totalCents) {
-                    toast.error('Sum of split amounts must equal total transaction amount');
+                    setSplitError('Parts must equal the total. Check the amounts.');
                     return;
                   }
                   resolveMutation.mutate({
@@ -2401,6 +2505,7 @@ export function ExceptionListClient({
                 }}
                 disabled={
                   resolveMutation.isPending ||
+                  staleData ||
                   splitRows.length < 2 ||
                   splitRows.some((r) => !parseFloat(r.amountStr) || parseFloat(r.amountStr) <= 0) ||
                   splitRows.reduce(
@@ -2413,12 +2518,12 @@ export function ExceptionListClient({
                 {resolveMutation.isPending ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
-                    Posting Split...
+                    Saving…
                   </>
                 ) : (
                   <>
                     <Check className="w-3.5 h-3.5 mr-1.5" />
-                    Save & Post Split ({splitRows.length} Lines)
+                    Save split ({splitRows.length} parts)
                   </>
                 )}
               </Button>
