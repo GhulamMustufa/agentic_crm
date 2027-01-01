@@ -199,7 +199,9 @@ describe('Enterprise QA Architect: System Invariant Stress Test Suite', () => {
 
     it('QA-FAIL-05: Rejects posting to a LOCKED or CLOSED accounting period', async () => {
       const periods = await ledgerRepo.listPeriods(tenantA);
-      const janPeriod = periods[0];
+      // periods[0] is January of the current year (seeded first), which
+      // stopped being Jan 2026 at the 2027 rollover. Pick Jan 2026 by date.
+      const janPeriod = periods.find((p) => p.startDate === '2026-01-01');
       if (!janPeriod) {
         throw new Error('Jan period not found');
       }

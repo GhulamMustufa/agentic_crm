@@ -14,8 +14,9 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
 } from 'lucide-react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { showFriendlyError } from '@/lib/friendly-toast';
 
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -29,13 +30,18 @@ import {
   undoExceptionResolutions,
 } from '@/lib/api/exceptions';
 import { groupExceptionsForApproval, type ExceptionGroup } from '@/lib/upload-progress';
-import { evaluateGroupSafety, GROUP_CATEGORY_OPTIONS } from '@/lib/group-approval';
+import {
+  evaluateGroupSafety,
+  GROUP_CATEGORY_OPTIONS,
+  groupCategoryOptionsForDirection,
+} from '@/lib/group-approval';
 import {
   filterGroups,
   filterGroupsByTopAndOwn,
   topSearchForGroups,
   quickChipsFor,
   visibleGroups,
+  groupApproveBlocked,
   GROUP_PAGE_SIZE,
   type GroupDirectionFilter,
 } from '@/lib/group-list';
@@ -80,9 +86,12 @@ interface ApproveArgs {
 export function ExceptionClustersBanner({
   items = [],
   topSearch = '',
+  listStale = false,
 }: {
   items?: ExceptionItem[];
   topSearch?: string;
+  /** Review list rows are stale (search typed/cleared, fetching). */
+  listStale?: boolean;
 }) {
   const queryClient = useQueryClient();
   const tenantCurrency = useTenantCurrency();
@@ -94,15 +103,27 @@ export function ExceptionClustersBanner({
   const [lastBulk, setLastBulk] = React.useState<{ ids: string[]; label: string } | null>(null);
   // Smart bulk: tick many groups, approve once. Confirm shows totals first.
   const [selected, setSelected] = React.useState<Record<string, boolean>>({});
-  const [confirm, setConfirm] = React.useState<{ code: string | null; label: string } | null>(null);
+  const [confirm, setConfirm] = React.useState<{
+    code: string | null;
+    label: string;
+    pickDirection?: 'INFLOW' | 'OUTFLOW';
+  } | null>(null);
   const [expenseCode, setExpenseCode] = React.useState('');
   const [approveElapsed, setApproveElapsed] = React.useState(0);
 
   const topQuery = topSearchForGroups(topSearch);
-  const { data: clusters = [], isLoading } = useQuery<ExceptionCluster[]>({
+  const {
+    data: clusters = [],
+    isLoading,
+    isFetching,
+    isPlaceholderData,
+    isError,
+    refetch,
+  } = useQuery<ExceptionCluster[]>({
     queryKey: exceptionKeys.clusters(topQuery),
-    queryFn: () => getExceptionClusters(topQuery),
+    queryFn: ({ signal }) => getExceptionClusters(topQuery, signal),
     staleTime: 60 * 1000,
+    placeholderData: keepPreviousData,
   });
 
   const invalidate = () => {
@@ -135,7 +156,12 @@ export function ExceptionClustersBanner({
     onMutate: () => setApproveElapsed(0),
     onSuccess: ({ resolved, resolvedIds, seconds }, args) => {
       if (resolved === 0) {
-        toast.error('Nothing was recorded. Please pick a category for this group first.');
+        showFriendlyError(new Error('Pick what it was for first. Nothing was recorded.'), {
+          onAction: () =>
+            document
+              .getElementById('approve-groups')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+        });
         invalidate();
         return;
       }
@@ -148,12 +174,11 @@ export function ExceptionClustersBanner({
       setExpenseCode('');
       invalidate();
     },
-    onError: (err: unknown) => {
-      const message =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Could not approve this group. Nothing was changed for rows that failed — please try again.';
-      toast.error(message);
+    onError: (err: unknown, args) => {
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not approve this group',
+        onAction: () => approveMutation.mutate(args),
+      });
       invalidate();
     },
   });
@@ -168,8 +193,11 @@ export function ExceptionClustersBanner({
       setLastBulk(null);
       invalidate();
     },
-    onError: () => {
-      toast.error('Could not undo all rows. Please check the review list.');
+    onError: (err: unknown, ids) => {
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not undo all rows',
+        onAction: () => undoMutation.mutate(ids),
+      });
       invalidate();
     },
   });
@@ -211,7 +239,9 @@ export function ExceptionClustersBanner({
     });
 
   const localGroups: ExceptionGroup[] =
-    serverCards.length === 0 ? groupExceptionsForApproval(items) : [];
+    serverCards.length === 0 && !topQuery && !isError && !listStale
+      ? groupExceptionsForApproval(items)
+      : [];
   const localCards: GroupCard[] = localGroups.map((group) => {
     const categoryName = group.category.replace(/^\d+\s*-\s*/, '');
     const safety = evaluateGroupSafety({
@@ -251,7 +281,12 @@ export function ExceptionClustersBanner({
   const totalRows = filteredCards.reduce((sum, c) => sum + c.count, 0);
   const visibleCards = visibleGroups(filteredCards, showAll);
   const unsureCount = cards.filter((c) => !c.safe).length;
-  const busy = approveMutation.isPending || undoMutation.isPending;
+  // Stale shown groups (own query fetching/placeholder, or the list
+  // search just changed/cleared) block every group approve — chips,
+  // Personal, approve-all-safe and the confirm modal (busy below).
+  const searchingGroups =
+    listStale || groupApproveBlocked({ isFetching, isPlaceholderData, isLoading, topQuery });
+  const busy = approveMutation.isPending || undoMutation.isPending || searchingGroups;
   const selectedCards = cards.filter((c) => selected[c.key]);
   const summary = selectionSummary(selectedCards);
   const bulkActions = bulkActionsFor(summary);
@@ -268,13 +303,40 @@ export function ExceptionClustersBanner({
     return () => clearInterval(timer);
   }, [approveMutation.isPending]);
 
-  if (isLoading) return null;
+  if (isLoading || (isFetching && topQuery && cards.length === 0)) {
+    return (
+      <Card className="border-primary/20 bg-primary/5 shadow-xs shrink-0">
+        <CardContent className="p-3 text-xs text-muted-foreground flex items-center gap-2">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          {topQuery ? `Searching same-name groups for “${topQuery}”…` : 'Loading same-name groups…'}
+        </CardContent>
+      </Card>
+    );
+  }
+  if (isError) {
+    return (
+      <Card className="border-primary/20 bg-primary/5 shadow-xs shrink-0">
+        <CardContent className="p-3 text-xs text-muted-foreground flex items-center justify-between gap-2 flex-wrap">
+          <span>Could not load same-name groups. Your rows are safe below.</span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-11 text-xs"
+            onClick={() => void refetch()}
+          >
+            Try again
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
   if (cards.length === 0) {
     if (!topQuery) return null;
     return (
       <Card className="border-primary/20 bg-primary/5 shadow-xs shrink-0">
         <CardContent className="p-3 text-xs text-muted-foreground">
-          No groups match &ldquo;{topQuery}&rdquo;. Clear the top search to see all groups.
+          No same-name groups match &ldquo;{topQuery}&rdquo;. Clear the top search to see all
+          groups.
         </CardContent>
       </Card>
     );
@@ -341,16 +403,17 @@ export function ExceptionClustersBanner({
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-xs sm:text-sm font-semibold text-foreground tracking-tight">
-                Approve in groups
+                Approve same-name groups
               </h3>
               <Badge
                 variant="secondary"
                 className="text-xs bg-primary/15 text-primary border-none font-semibold px-2.5 py-0.5"
               >
-                {filteredCards.length} {filteredCards.length === 1 ? 'group' : 'groups'} ·{' '}
-                {totalRows.toLocaleString()} rows
+                {searchingGroups
+                  ? 'Searching groups…'
+                  : `${filteredCards.length} ${filteredCards.length === 1 ? 'group' : 'groups'} · ${totalRows.toLocaleString()} rows`}
               </Badge>
-              {safeCards.length > 0 && (
+              {!searchingGroups && safeCards.length > 0 && (
                 <Badge
                   variant="outline"
                   className="text-xs font-semibold border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/5 px-2 py-0.5"
@@ -359,11 +422,16 @@ export function ExceptionClustersBanner({
                 </Badge>
               )}
             </div>
-            <p className="text-xs text-muted-foreground hidden sm:block">
-              Safe groups approve in 1 tap. Unsure groups need a category pick first — no wrong
-              books.
-              {serverCards.length === 0 && ' Groups below are from rows loaded on this page.'}
-            </p>
+            {searchingGroups ? (
+              <p className="text-xs font-medium text-foreground" aria-live="polite">
+                Searching groups… approve waits until results are ready.
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground hidden sm:block">
+                Safe groups approve in 1 tap. Unsure groups: pick what it was for first.
+                {serverCards.length === 0 && ' Groups below are from rows loaded on this page.'}
+              </p>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -379,7 +447,9 @@ export function ExceptionClustersBanner({
               ) : (
                 <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
               )}
-              Approve all safe groups ({safeRows.toLocaleString()} rows)
+              {searchingGroups
+                ? 'Searching groups…'
+                : `Approve all safe groups (${safeRows.toLocaleString()} rows)`}
             </Button>
           )}
           <Button
@@ -432,8 +502,8 @@ export function ExceptionClustersBanner({
           {unsureCount > 0 && (
             <p className="flex items-center gap-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-xs font-medium text-foreground">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-              {unsureCount} {unsureCount === 1 ? 'group is' : 'groups are'} not sure yet — pick a
-              category first. Safe groups approve in 1 tap.
+              {unsureCount} {unsureCount === 1 ? 'group is' : 'groups are'} not sure yet — pick what
+              it was for first. Safe groups approve in 1 tap.
             </p>
           )}
 
@@ -548,7 +618,7 @@ export function ExceptionClustersBanner({
 
           {filteredCards.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
-              No groups match. Clear search or filter.
+              No same-name groups match. Clear search or filter.
             </p>
           ) : (
             <ul className="divide-y divide-border/70 rounded-xl border border-border/80 bg-background overflow-hidden">
@@ -663,7 +733,7 @@ export function ExceptionClustersBanner({
 
                     {!card.safe && picker && (
                       <label className="mt-2 block">
-                        <span className="sr-only">Pick category for {card.payee}</span>
+                        <span className="sr-only">Pick what it was for: {card.payee}</span>
                         <select
                           autoFocus
                           className="h-10 w-full sm:w-80 rounded-lg border border-input bg-background px-2 text-sm"
@@ -677,17 +747,15 @@ export function ExceptionClustersBanner({
                               code,
                               `${card.payee} as ${
                                 GROUP_CATEGORY_OPTIONS.find((o) => o.code === code)?.name ||
-                                'picked category'
+                                'picked choice'
                               }`,
                             );
                           }}
                         >
                           <option value="">
-                            Pick category for all {card.count.toLocaleString()} rows…
+                            Pick what it was for, all {card.count.toLocaleString()} rows…
                           </option>
-                          {GROUP_CATEGORY_OPTIONS.filter((option) =>
-                            moneyIn ? option.code === '4010' : option.code !== '4010',
-                          ).map((option) => (
+                          {groupCategoryOptionsForDirection(card.direction).map((option) => (
                             <option key={option.code} value={option.code}>
                               {option.name}
                             </option>
@@ -758,12 +826,16 @@ export function ExceptionClustersBanner({
               {confirm.code === '3020' &&
                 'Each row is recorded as Personal. Profit does not change. The system remembers these names as Personal next time.'}
               {confirm.code === null &&
-                'Each row is recorded as this expense. Profit goes down. The system remembers these names next time.'}{' '}
+                (confirm.pickDirection === 'INFLOW'
+                  ? 'Pick what the money in was for. The system remembers these names next time.'
+                  : 'Each row is recorded as what you pick below. The system remembers these names next time.')}{' '}
               Undo is available after.
             </p>
             {confirm.code === null && (
               <label className="block">
-                <span className="text-xs font-medium text-foreground">Expense category</span>
+                <span className="text-xs font-medium text-foreground">
+                  What was it for? ({confirm.pickDirection === 'INFLOW' ? 'money in' : 'money out'})
+                </span>
                 <select
                   autoFocus
                   className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-2 text-sm"
@@ -771,12 +843,14 @@ export function ExceptionClustersBanner({
                   disabled={busy}
                   onChange={(e) => setExpenseCode(e.target.value)}
                 >
-                  <option value="">Pick expense category…</option>
-                  {GROUP_CATEGORY_OPTIONS.filter((o) => o.code !== '4010').map((option) => (
-                    <option key={option.code} value={option.code}>
-                      {option.name}
-                    </option>
-                  ))}
+                  <option value="">Pick what it was for…</option>
+                  {groupCategoryOptionsForDirection(confirm.pickDirection ?? 'OUTFLOW').map(
+                    (option) => (
+                      <option key={option.code} value={option.code}>
+                        {option.name}
+                      </option>
+                    ),
+                  )}
                 </select>
               </label>
             )}
@@ -797,7 +871,9 @@ export function ExceptionClustersBanner({
                 {approveMutation.isPending && <Loader2 className="w-4 h-4 animate-spin mr-1" />}
                 {approveMutation.isPending
                   ? `Approving ${summary.rows.toLocaleString()} rows… ${approveElapsed}s`
-                  : `Confirm — approve ${summary.rows.toLocaleString()} rows`}
+                  : searchingGroups
+                    ? 'Searching groups… approve waits'
+                    : `Confirm — approve ${summary.rows.toLocaleString()} rows`}
               </Button>
             </div>
           </div>

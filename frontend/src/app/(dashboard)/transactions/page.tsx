@@ -38,6 +38,7 @@ import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 import { useBankTransactionsQuery, type TransactionItem } from '@/hooks/use-dashboard-queries';
 import { apiClient } from '@/lib/api-client';
 import { toast } from 'sonner';
+import { showFriendlyError } from '@/lib/friendly-toast';
 import {
   categoryDisplay,
   emptyStateKind,
@@ -66,12 +67,21 @@ export default function TransactionsPage() {
     setPendingUndo(null);
     setUndoingId(tx.id);
     try {
-      await apiClient.post(`/banking/transactions/${tx.id}/undo-approval`, {});
-      toast.success('Undone. Row is back in review.');
+      const res = await apiClient.post<{ data?: { undone?: boolean; message?: string } }>(
+        `/banking/transactions/${tx.id}/undo-approval`,
+        {},
+      );
+      toast.success(
+        res.data?.undone === false
+          ? 'Already back in your review list.'
+          : 'Undone. Row is back in review.',
+      );
       await refetch();
-    } catch (e) {
-      const err = e as { data?: { message?: string }; message?: string };
-      toast.error(err.data?.message || err.message || 'Could not undo');
+    } catch (err) {
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not undo',
+        onAction: () => void handleUndoApproval(tx),
+      });
     } finally {
       setUndoingId(null);
     }
@@ -227,7 +237,15 @@ export default function TransactionsPage() {
 
   const exportCsv = () => {
     if (transactions.length === 0) return;
-    const headers = ['Date', 'Name', 'Bank note', 'Category', 'Money in', 'Money out', 'Status'];
+    const headers = [
+      'Date',
+      'Name',
+      'Bank note',
+      'What it was for',
+      'Money in',
+      'Money out',
+      'Status',
+    ];
     const rows = filtered.map((t) => [
       `"${t.date}"`,
       `"${t.cleanPayee}"`,
@@ -256,7 +274,10 @@ export default function TransactionsPage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">All rows</h1>
+          <h1 className="text-3xl font-bold tracking-tight">
+            All money rows{' '}
+            <span className="text-base font-medium text-muted-foreground">(Ledger)</span>
+          </h1>
           <p className="text-muted-foreground mt-1">
             Every row from your bank statements, in one place.
           </p>
@@ -424,7 +445,7 @@ export default function TransactionsPage() {
         <div className="relative w-full sm:w-72">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Search name or category…"
+            placeholder="Search name…"
             aria-label="Search rows"
             className="pl-9"
             value={searchTerm}
@@ -444,7 +465,7 @@ export default function TransactionsPage() {
                   <TableRow>
                     <TableHead className="w-[120px]">Date</TableHead>
                     <TableHead>Name</TableHead>
-                    <TableHead>Category</TableHead>
+                    <TableHead>What it was for</TableHead>
                     <TableHead className="text-right text-emerald-600 dark:text-emerald-400 font-semibold">
                       Money in
                     </TableHead>

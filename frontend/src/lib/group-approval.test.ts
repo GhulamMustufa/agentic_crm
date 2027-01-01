@@ -9,7 +9,7 @@ describe('evaluateGroupSafety', () => {
       minConfidence: 45,
     });
     expect(r.safe).toBe(false);
-    expect(r.reason).toMatch(/category/i);
+    expect(r.reason).toMatch(/what it was for/i);
   });
 
   it('blocks owner equity and unsure categories', () => {

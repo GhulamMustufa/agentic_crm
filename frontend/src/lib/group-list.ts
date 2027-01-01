@@ -150,3 +150,21 @@ export function filterGroupsByTopAndOwn<T extends FilterableGroup>(
 export function stableButtonCount(overallCount: number | undefined, filteredCount: number): number {
   return overallCount && overallCount > 0 ? overallCount : filteredCount;
 }
+
+/**
+ * While shown groups/rows may be stale — a search still fetching,
+ * placeholder (previous search) data on screen, first load, or the
+ * top search just cleared/typed and not yet applied — approving
+ * could approve rows the user is not looking at. Block every
+ * approve/dismiss until fresh data lands, whatever the query is
+ * (round 3: clearing the search left old searched groups live).
+ * topQuery is kept for call-site clarity; it no longer unblocks.
+ */
+export function groupApproveBlocked(input: {
+  isFetching: boolean;
+  isPlaceholderData?: boolean;
+  isLoading?: boolean;
+  topQuery?: string;
+}): boolean {
+  return Boolean(input.isFetching || input.isPlaceholderData || input.isLoading);
+}

@@ -2,8 +2,9 @@
 
 import * as React from 'react';
 import { ArrowDownLeft, ArrowUpRight, CheckCircle2, Loader2, Undo2, UserRound } from 'lucide-react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { translateError } from '@/lib/friendly-error';
 
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -21,7 +22,8 @@ import {
   patternProfitWords,
   patternTitle,
 } from '@/lib/pattern-bulk';
-import { GROUP_CATEGORY_OPTIONS } from '@/lib/group-approval';
+import { groupCategoryOptionsForDirection } from '@/lib/group-approval';
+import { groupApproveBlocked } from '@/lib/group-list';
 import { formatCurrency, getCurrencySymbol } from '@/lib/formatters';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
 
@@ -33,7 +35,14 @@ import { useTenantCurrency } from '@/hooks/use-tenant-currency';
  * the client sends only pattern + limit + currency and the server
  * re-selects the rows. Big and danger rows stay one by one below.
  */
-export function PatternBulkCard({ topSearch = '' }: { topSearch?: string }) {
+export function PatternBulkCard({
+  topSearch = '',
+  staleData = false,
+}: {
+  topSearch?: string;
+  /** Review list search typed/cleared or fetching: shown counts stale. */
+  staleData?: boolean;
+}) {
   const queryClient = useQueryClient();
   const tenantCurrency = useTenantCurrency();
   const [threshold, setThreshold] = React.useState<number>(100);
@@ -47,10 +56,18 @@ export function PatternBulkCard({ topSearch = '' }: { topSearch?: string }) {
   // Same caps as server search. Never slice a long search: slicing
   // could match (and approve) more rows than the user asked for.
   const searchTooLong = search.length > 200 || search.split(/\s+/).filter(Boolean).length > 8;
-  const { data: preview } = useQuery({
+  const {
+    data: preview,
+    isFetching: previewFetching,
+    isPlaceholderData: previewPlaceholder,
+    isLoading: previewLoading,
+  } = useQuery({
     queryKey: [...exceptionKeys.all, 'pattern-preview', threshold, search],
     queryFn: () => getPatternBulkPreview(threshold * 100, search),
     staleTime: 30 * 1000,
+    // Keep old counts visible but blocked + labelled Searching
+    // while a new/cleared search loads (never silently vanish).
+    placeholderData: keepPreviousData,
     enabled: !searchTooLong,
   });
 
@@ -81,12 +98,18 @@ export function PatternBulkCard({ topSearch = '' }: { topSearch?: string }) {
     },
     onSuccess: (res, row) => {
       if (res.resolvedCount === 0) {
-        setError(res.message || 'No rows match this pattern now. Nothing was recorded.');
+        setError('No rows match this pattern now. Nothing was recorded.');
         setConfirm(null);
         invalidate();
         return;
       }
-      toast.success(`${res.message} Done in ${res.seconds}s.`);
+      // Own words + server counts only; raw server message never shown.
+      toast.success(
+        `Approved ${res.resolvedCount.toLocaleString()} rows in ${res.seconds}s.` +
+          (res.remainingCount > 0
+            ? ` ${res.remainingCount.toLocaleString()} more match — approve again for the next round.`
+            : ''),
+      );
       setLastBulk({
         ids: res.resolvedExceptionIds,
         label: patternLabel(row.pattern).replace('Approve all as ', ''),
@@ -96,13 +119,11 @@ export function PatternBulkCard({ topSearch = '' }: { topSearch?: string }) {
       invalidate();
     },
     onError: (err: unknown) => {
-      const message =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Could not approve these rows. Nothing was recorded — please try again.';
-      // Error stays on screen near the card, not only a toast.
-      setError(message);
-      toast.error(message);
+      // One place only: inline near the card, in easy words.
+      // The api call is silent, so no toast doubles this.
+      const t = translateError(err, 'Could not approve these rows');
+      setError(`${t.title}. ${t.body}`);
+      setConfirm(null);
       invalidate();
     },
   });
@@ -117,8 +138,9 @@ export function PatternBulkCard({ topSearch = '' }: { topSearch?: string }) {
       setLastBulk(null);
       invalidate();
     },
-    onError: () => {
-      setError('Could not undo all rows. Please check the review list.');
+    onError: (err: unknown) => {
+      const t = translateError(err, 'Could not undo all rows');
+      setError(`${t.title}. ${t.body}`);
       invalidate();
     },
   });
@@ -147,7 +169,15 @@ export function PatternBulkCard({ topSearch = '' }: { topSearch?: string }) {
   }
   if (!preview || (rows.length === 0 && !lastBulk)) return null;
 
-  const busy = approveMutation.isPending || undoMutation.isPending;
+  const searchingGroups =
+    staleData ||
+    groupApproveBlocked({
+      isFetching: previewFetching,
+      isPlaceholderData: previewPlaceholder,
+      isLoading: previewLoading,
+      topQuery: search,
+    });
+  const busy = approveMutation.isPending || undoMutation.isPending || searchingGroups;
   const symbol = getCurrencySymbol(tenantCurrency);
   const limitLabel = `${symbol}${threshold}`;
 
@@ -168,10 +198,12 @@ export function PatternBulkCard({ topSearch = '' }: { topSearch?: string }) {
             <h3 className="text-sm font-semibold text-foreground tracking-tight">
               Approve by pattern
             </h3>
-            <p className="text-xs text-muted-foreground">
-              {search
-                ? `Only rows matching your search “${search}”. Big rows stay one by one below.`
-                : 'Many new names? Approve small rows together. Big rows stay one by one below.'}
+            <p className="text-xs text-muted-foreground" aria-live="polite">
+              {searchingGroups
+                ? 'Searching groups… approve waits until results are ready.'
+                : search
+                  ? `Only rows matching your search “${search}”. Big rows stay one by one below.`
+                  : 'Many new names? Approve small rows together. Big rows stay one by one below.'}
             </p>
           </div>
           <div
@@ -246,7 +278,9 @@ export function PatternBulkCard({ topSearch = '' }: { topSearch?: string }) {
                     )}
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    {row.batchCount.toLocaleString()} rows ·{' '}
+                    {searchingGroups
+                      ? 'Searching groups… · '
+                      : `${row.batchCount.toLocaleString()} rows · `}
                     {formatCurrency(Number(row.batchTotalAmountCents) / 100, row.currency)} ·{' '}
                     {patternProfitWords(row.pattern)}
                     {row.count > row.batchCount &&
@@ -320,7 +354,9 @@ export function PatternBulkCard({ topSearch = '' }: { topSearch?: string }) {
             </p>
             {confirm.pattern === 'MONEY_OUT_EXPENSE' && (
               <label className="block">
-                <span className="text-xs font-medium text-foreground">Expense category</span>
+                <span className="text-xs font-medium text-foreground">
+                  What was it for? (money out)
+                </span>
                 <select
                   autoFocus
                   className="mt-1 h-11 w-full rounded-lg border border-input bg-background px-2 text-sm"
@@ -328,19 +364,16 @@ export function PatternBulkCard({ topSearch = '' }: { topSearch?: string }) {
                   disabled={busy}
                   onChange={(e) => setExpenseCode(e.target.value)}
                 >
-                  <option value="">Pick expense category…</option>
-                  {GROUP_CATEGORY_OPTIONS.filter((o) => o.code !== '4010').map((option) => (
-                    <option key={option.code} value={option.code}>
-                      {option.name}
-                    </option>
-                  ))}
+                  <option value="">Pick what it was for…</option>
+                  {groupCategoryOptionsForDirection('OUTFLOW')
+                    .filter((o) => o.code !== '3020')
+                    .map((option) => (
+                      <option key={option.code} value={option.code}>
+                        {option.name}
+                      </option>
+                    ))}
                 </select>
               </label>
-            )}
-            {error && (
-              <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
-                {error}
-              </p>
             )}
             <div className="flex gap-2 justify-end">
               <Button
@@ -359,7 +392,9 @@ export function PatternBulkCard({ topSearch = '' }: { topSearch?: string }) {
                 {approveMutation.isPending && <Loader2 className="w-4 h-4 animate-spin mr-1" />}
                 {approveMutation.isPending
                   ? `Approving ${confirm.batchCount.toLocaleString()} rows… ${approveElapsed}s`
-                  : `Confirm — approve ${confirm.batchCount.toLocaleString()} rows`}
+                  : searchingGroups
+                    ? 'Searching groups… approve waits'
+                    : `Confirm — approve ${confirm.batchCount.toLocaleString()} rows`}
               </Button>
             </div>
           </div>

@@ -3,8 +3,12 @@
  * Easy words: each helper fixes one way the screen could lie.
  */
 
-/** Category codes that are expenses (money out only). */
-const EXPENSE_CODES = new Set(['5010', '5020', '6010', '6020', '6030', '6040', '6050']);
+import { categoriesForDirection } from './categories';
+
+/** Money-in / money-out codes come from the one category list, so a
+ * new code (6060-6090, 4020-4040, 1200) can never slip the guard. */
+const INFLOW_CODES = new Set(categoriesForDirection('INFLOW').map((c) => c.code));
+const OUTFLOW_CODES = new Set(categoriesForDirection('OUTFLOW').map((c) => c.code));
 
 /**
  * Enter = Approve, but only when it is safe: plain Enter on the page
@@ -73,8 +77,8 @@ export function shouldApproveOnEnter(input: {
   if (!input.direction) return false;
   const code = (input.categoryCode || '').trim();
   if (!code || code === '3010' || code === '3999') return false;
-  if (input.direction === 'INFLOW' && EXPENSE_CODES.has(code)) return false;
-  if (input.direction === 'OUTFLOW' && code === '4010') return false;
+  if (input.direction === 'INFLOW' && !INFLOW_CODES.has(code)) return false;
+  if (input.direction === 'OUTFLOW' && !OUTFLOW_CODES.has(code)) return false;
   return true;
 }
 

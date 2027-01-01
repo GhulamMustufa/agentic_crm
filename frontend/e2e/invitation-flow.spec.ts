@@ -266,7 +266,9 @@ test.describe('Invitation System Flow', () => {
 
     await expect(page.getByRole('heading', { name: /invitation unavailable/i })).toBeVisible();
     await expect(
-      page.getByRole('paragraph').filter({ hasText: /this invitation link has expired/i }),
+      page
+        .getByRole('paragraph')
+        .filter({ hasText: /this invitation link is not valid, or it was already used/i }),
     ).toBeVisible();
 
     await page.getByRole('button', { name: /return to login/i }).click();

@@ -5,7 +5,7 @@
 // already have reached the server.
 
 export const WAKE_BUDGET_MS = 60_000;
-export const WAKE_MESSAGE = 'Starting up… wait about 30 seconds';
+export const WAKE_MESSAGE = 'Starting up… your data is safe. Wait a moment.';
 
 export function isWakeStatus(status: number): boolean {
   return status === 502 || status === 503 || status === 504;

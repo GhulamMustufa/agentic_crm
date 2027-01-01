@@ -5,9 +5,21 @@ import { Search, ShieldAlert, Sparkles } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { ExceptionListClient } from './_components/exception-list-client';
+import { SEARCH_DEBOUNCE_MS } from '@/lib/review-search';
 
 export default function ExceptionsPage() {
   const [searchTerm, setSearchTerm] = React.useState('');
+  // Wait 300ms after typing: one server search, not one per letter.
+  // While waiting, the list says "Searching…" instead of showing
+  // the old count as if it matched (PR46 retest).
+  const [debouncedSearch, setDebouncedSearch] = React.useState('');
+  React.useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchTerm), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [searchTerm]);
+  // "3 · Approve" anchor scroll lives in ExceptionListClient: it
+  // scrolls when the anchor/groups appear after load and on hash
+  // change (a fixed 350ms timer missed slow loads).
 
   return (
     <div className="flex flex-col min-h-full min-w-0 max-w-full overflow-x-auto space-y-4 pb-12">
@@ -16,7 +28,7 @@ export default function ExceptionsPage() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
-              Review & Approvals
+              2 · Check &amp; 3 · Approve
             </h1>
             <Badge
               variant="outline"
@@ -27,8 +39,7 @@ export default function ExceptionsPage() {
             </Badge>
           </div>
           <p className="text-sm text-muted-foreground">
-            Review and confirm new vendors, categories, and charges before they are recorded to your
-            your books.
+            Check each row, pick what it was for, then approve. Nothing is recorded without your OK.
           </p>
         </div>
 
@@ -40,6 +51,14 @@ export default function ExceptionsPage() {
               placeholder="Search by payee, amount or memo..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
+              onKeyDown={(e) => {
+                // Enter searches now. It never approves a row.
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  setDebouncedSearch(searchTerm);
+                }
+              }}
+              aria-label="Search rows by name, amount or memo"
               className="pl-9 bg-background min-h-11 text-xs rounded-lg border-border/80"
             />
           </div>
@@ -47,7 +66,10 @@ export default function ExceptionsPage() {
       </div>
 
       {/* Main Client Master-Detail View */}
-      <ExceptionListClient searchTerm={searchTerm} />
+      <ExceptionListClient
+        searchTerm={debouncedSearch}
+        searchPending={searchTerm !== debouncedSearch}
+      />
     </div>
   );
 }

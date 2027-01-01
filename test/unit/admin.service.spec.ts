@@ -30,6 +30,7 @@ function makePrisma() {
     'stockMovement',
     'stockBatch',
     'product',
+    'auditEvent',
   ]) {
     tx[m] = { deleteMany: del() };
   }
@@ -117,8 +118,15 @@ describe('admin safety', () => {
     await expect(s.emptyWorkspace(admin, 't1', 'nope')).rejects.toMatchObject({ statusCode: 400 });
     const res = await s.emptyWorkspace(admin, 't1', 'TEST Company');
     expect(res.deleted.bankTransaction).toBe(2);
-    for (const m of Object.values(tx) as { deleteMany: ReturnType<typeof vi.fn> }[]) {
-      expect(m.deleteMany).toHaveBeenCalledWith({ where: { tenantId: 't1' } });
+    for (const [name, m] of Object.entries(tx) as [
+      string,
+      { deleteMany: ReturnType<typeof vi.fn> },
+    ][]) {
+      if (name === 'auditEvent') {
+        expect(m.deleteMany).not.toHaveBeenCalled();
+      } else {
+        expect(m.deleteMany).toHaveBeenCalledWith({ where: { tenantId: 't1' } });
+      }
     }
     expect(storage.deleteObject).toHaveBeenCalledWith('tenants/t1/a.pdf');
   });

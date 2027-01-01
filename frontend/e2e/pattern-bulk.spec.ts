@@ -171,7 +171,7 @@ test.describe('Approve by pattern', () => {
     const dialog = page.getByRole('dialog', { name: 'Confirm pattern approve' });
     await expect(dialog.getByText(/Profit goes down/)).toBeVisible();
     await expect(dialog.getByRole('button', { name: /Confirm — approve/ })).toBeDisabled();
-    await dialog.getByLabel('Expense category').selectOption('6030');
+    await dialog.getByLabel(/what was it for/i).selectOption('6030');
     await expect(dialog.getByRole('button', { name: /Confirm — approve/ })).toBeEnabled();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
 

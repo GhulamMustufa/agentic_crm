@@ -33,6 +33,7 @@ import {
   Landmark,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { showFriendlyError } from '@/lib/friendly-toast';
 
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -620,7 +621,9 @@ export default function InvoicesPage() {
         (c) => c.legalName.trim().toLowerCase() === inv.counterpartyName.trim().toLowerCase(),
       )?.id;
     if (!cash || !cpId) {
-      toast.error('Cannot mark paid yet: customer or cash account not found.');
+      showFriendlyError(new Error('bank account not found'), {
+        fallbackTitle: 'Cannot mark paid yet',
+      });
       return;
     }
     const due = inv.amountDue > 0 ? inv.amountDue : inv.totalAmount;
@@ -654,7 +657,10 @@ export default function InvoicesPage() {
       await fetchInvoices();
     } catch (e) {
       const err = e as { data?: { message?: string }; message?: string };
-      toast.error(err.data?.message || err.message || 'Could not mark paid');
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not mark paid',
+        onAction: () => void handleMarkPaid(inv, confirmed),
+      });
     } finally {
       setPayingInvoiceId(null);
     }
@@ -685,7 +691,10 @@ export default function InvoicesPage() {
       await refetchCounterparties();
     } catch (e) {
       const err = e as { data?: { message?: string }; message?: string };
-      toast.error(err.data?.message || err.message || 'Could not delete');
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not delete invoice',
+        onAction: () => void handleDeleteCancelled(inv, confirmed),
+      });
     }
   };
   const handleDeleteCounterparty = async (
@@ -707,7 +716,10 @@ export default function InvoicesPage() {
       await refetchCounterparties();
     } catch (e) {
       const err = e as { data?: { message?: string }; message?: string };
-      toast.error(err.data?.message || err.message || 'Cannot delete yet');
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not delete contact',
+        onAction: () => void handleDeleteCounterparty(cp, confirmed),
+      });
     }
   };
 
@@ -757,7 +769,7 @@ export default function InvoicesPage() {
     if (e) e.preventDefault();
 
     if (!invoiceNumber.trim()) {
-      toast.error('Please specify an invoice number');
+      showFriendlyError(new Error('Please specify an invoice number'));
       return;
     }
 
@@ -769,11 +781,9 @@ export default function InvoicesPage() {
       if (!targetCounterpartyId || counterpartyMode === 'new') {
         const trimmedName = newCounterpartyName.trim();
         if (!trimmedName) {
-          toast.error(
-            formType === 'INVOICE'
-              ? 'Please enter or select a customer / client name'
-              : 'Please enter or select a vendor / supplier name',
-          );
+          showFriendlyError(new Error('name missing'), {
+            fallbackTitle: formType === 'INVOICE' ? 'Add a customer name' : 'Add a supplier name',
+          });
           return;
         }
 
@@ -810,11 +820,9 @@ export default function InvoicesPage() {
       }
 
       if (!targetCounterpartyId) {
-        toast.error(
-          formType === 'INVOICE'
-            ? 'Please select or specify a customer / client'
-            : 'Please select or specify a vendor / supplier',
-        );
+        showFriendlyError(new Error('name missing'), {
+          fallbackTitle: formType === 'INVOICE' ? 'Pick a customer' : 'Pick a supplier',
+        });
         return;
       }
 
@@ -858,10 +866,10 @@ export default function InvoicesPage() {
         await apiClient.post(`/invoices/${targetInvoiceId}/post`, {});
         toast.success(
           editingInvoiceId
-            ? 'Draft invoice updated and recorded to General Ledger!'
+            ? 'Draft invoice saved and recorded in your books.'
             : formType === 'INVOICE'
-              ? 'Customer invoice recorded to General Ledger!'
-              : 'Vendor bill recorded to General Ledger!',
+              ? 'Customer invoice recorded in your books.'
+              : 'Supplier bill recorded in your books.',
           { duration: 4000 },
         );
       } else {
@@ -870,7 +878,7 @@ export default function InvoicesPage() {
             ? 'Draft invoice updated'
             : formType === 'INVOICE'
               ? 'Customer invoice saved as draft'
-              : 'Vendor bill saved as draft',
+              : 'Supplier bill saved as draft',
         );
       }
 
@@ -890,13 +898,20 @@ export default function InvoicesPage() {
         errorObj?.message?.includes('expired') ||
         errorObj?.message?.includes('UNAUTHORIZED')
       ) {
-        toast.error('Session expired. Redirecting to login...');
+        showFriendlyError(new Error('Session expired'), {
+          onAction: () => {
+            window.location.href = '/login?expired=true';
+          },
+        });
         authStorage.clearAuthSession();
         setTimeout(() => {
           window.location.href = '/login?expired=true';
         }, 1200);
       } else {
-        toast.error(errorObj?.data?.message || errorObj?.message || 'Failed to record invoice');
+        showFriendlyError(err, {
+          fallbackTitle: 'Could not save invoice',
+          onAction: () => void handleCreateInvoice(undefined, shouldPostOverride),
+        });
       }
     } finally {
       setIsSubmitting(false);
@@ -919,14 +934,14 @@ export default function InvoicesPage() {
       await apiClient.post(`/invoices/${voidModal.invoiceId}/void`, {
         reason: voidModal.reason.trim(),
       });
-      toast.success(
-        `Invoice ${voidModal.invoiceNumber} voided. Ledger reversing entry (REV-...) recorded.`,
-      );
+      toast.success(`Invoice ${voidModal.invoiceNumber} cancelled. The book entry was reversed.`);
       setVoidModal({ isOpen: false, invoiceId: '', invoiceNumber: '', reason: '' });
       invalidateInvoices();
     } catch (err: unknown) {
-      const errorObj = err as { data?: { message?: string }; message?: string };
-      toast.error(errorObj?.data?.message || errorObj?.message || 'Failed to void invoice');
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not cancel invoice',
+        onAction: () => void handleConfirmVoid(),
+      });
     } finally {
       setVoidingInvoiceId(null);
     }
@@ -951,7 +966,7 @@ export default function InvoicesPage() {
     if (!sendModal.invoiceId) return;
     const email = sendModal.recipientEmail.trim();
     if (!email || !email.includes('@')) {
-      toast.error('Please enter a valid recipient email address');
+      showFriendlyError(new Error('Please enter a valid recipient email address'));
       return;
     }
 
@@ -964,8 +979,10 @@ export default function InvoicesPage() {
       toast.success(`Invoice ${sendModal.invoiceNumber} emailed successfully to ${email}`);
       setSendModal((prev) => ({ ...prev, isOpen: false }));
     } catch (err: unknown) {
-      const errorObj = err as { data?: { message?: string }; message?: string };
-      toast.error(errorObj?.data?.message || errorObj?.message || 'Failed to send invoice email');
+      showFriendlyError(err, {
+        fallbackTitle: 'Could not email invoice',
+        onAction: () => void handleConfirmSendInvoice(),
+      });
     } finally {
       setIsSendingInvoice(false);
     }
@@ -981,7 +998,7 @@ export default function InvoicesPage() {
       } catch {}
 
       await apiClient.post(`/invoices/${invoiceId}/post`, {});
-      toast.success('Invoice recorded to General Ledger successfully');
+      toast.success('Invoice recorded in your books');
       invalidateInvoices();
     } catch (err: unknown) {
       const errorObj = err as {
@@ -996,13 +1013,20 @@ export default function InvoicesPage() {
         errorObj?.message?.includes('expired') ||
         errorObj?.message?.includes('UNAUTHORIZED')
       ) {
-        toast.error('Session expired. Redirecting to login...');
+        showFriendlyError(new Error('Session expired'), {
+          onAction: () => {
+            window.location.href = '/login?expired=true';
+          },
+        });
         authStorage.clearAuthSession();
         setTimeout(() => {
           window.location.href = '/login?expired=true';
         }, 1200);
       } else {
-        toast.error(errorObj?.data?.message || errorObj?.message || 'Failed to post invoice');
+        showFriendlyError(err, {
+          fallbackTitle: 'Could not record invoice',
+          onAction: () => void handlePostDraftInvoice(invoiceId, invIssueDate),
+        });
       }
     } finally {
       setPostingInvoiceId(null);
@@ -1713,7 +1737,7 @@ export default function InvoicesPage() {
                               <div className="px-3 py-1.5 bg-muted/50 text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
                                 <span className="flex flex-wrap items-center gap-1.5">
                                   <Building className="w-3.5 h-3.5 text-emerald-500" />
-                                  Saved {formType === 'INVOICE' ? 'Clients' : 'Vendors'} (
+                                  Saved {formType === 'INVOICE' ? 'Clients' : 'Suppliers'} (
                                   {filteredSavedCounterparties.length})
                                 </span>
                               </div>

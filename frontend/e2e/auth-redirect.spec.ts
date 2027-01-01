@@ -109,7 +109,8 @@ test.describe('signed-in users never see login/register', () => {
     await page.goto('/login');
     await expect(page).toHaveURL(/\/login/, { timeout: 10000 });
     await expect(page.getByText(/your session ended\. please sign in again\./i)).toBeVisible();
-    await expect(page.getByRole('button', { name: /^sign in$/i })).toBeVisible();
+    // Form button (the friendly toast also has a Sign in button).
+    await expect(page.locator('form').getByRole('button', { name: /^sign in$/i })).toBeVisible();
     const stored = await page.evaluate(() => localStorage.getItem('agentic_os_token'));
     expect(stored).toBeNull();
   });

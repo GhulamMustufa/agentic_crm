@@ -37,18 +37,24 @@ export function selectionSummary(groups: SelectableGroup[]): SelectionSummary {
 
 export interface BulkAction {
   label: string;
-  /** Account code to approve with, or null = pick an expense category first. */
+  /** Account code, or null = pick what it was for first (direction list). */
   code: string | null;
+  /** When code is null, which direction list the confirm picker shows. */
+  pickDirection?: 'INFLOW' | 'OUTFLOW';
 }
 
 export function bulkActionsFor(summary: SelectionSummary): BulkAction[] {
   if (summary.groups === 0 || summary.mixedCurrency) return [];
   const personal: BulkAction = { label: 'Approve as Personal', code: '3020' };
   if (summary.direction === 'INFLOW') {
-    return [{ label: 'Approve as Sales', code: '4010' }, personal];
+    return [
+      { label: 'Approve as Sales', code: '4010' },
+      { label: 'Approve as other money in…', code: null, pickDirection: 'INFLOW' },
+      personal,
+    ];
   }
   if (summary.direction === 'OUTFLOW') {
-    return [{ label: 'Approve as Expense…', code: null }, personal];
+    return [{ label: 'Approve as Expense…', code: null, pickDirection: 'OUTFLOW' }, personal];
   }
   // Mixed money in + out: Personal only. Sales/Expense would record
   // some rows backwards.

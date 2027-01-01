@@ -160,7 +160,7 @@ test.describe('Profit report simple top', () => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto('/reports');
 
-    await expect(page.getByRole('heading', { name: 'Profit report' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '4 · Reports' })).toBeVisible();
     await expect(page.getByTestId('profit-month')).toContainText('November 2026');
     await expect(page.getByTestId('money-in')).toContainText(/RM\s*4,300\.00/);
     await expect(page.getByTestId('money-out')).toContainText(/RM\s*946\.50/);
@@ -179,9 +179,9 @@ test.describe('Profit report simple top', () => {
     await page.screenshot({ path: `${SHOT_DIR}/profit-desktop-1440.png`, fullPage: true });
 
     // Open balance sheet, then trial balance closes it (exclusive).
-    await page.getByRole('button', { name: /Balance sheet/ }).click();
+    await page.getByRole('button', { name: /balance sheet/i }).click();
     await expect(page.getByTestId('accountant-balance-sheet')).toBeVisible();
-    await page.getByRole('button', { name: /Trial balance/ }).click();
+    await page.getByRole('button', { name: /trial balance/i }).click();
     await expect(page.getByTestId('accountant-trial-balance')).toBeVisible();
     await expect(page.getByTestId('accountant-balance-sheet')).toBeHidden();
 
@@ -231,6 +231,7 @@ test.describe('Profit report simple top', () => {
     await mockApi(page, 'error');
     await page.goto('/reports');
     await expect(page.getByRole('alert').filter({ hasText: /could not load/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    // Inline button in main (the friendly toast also has Try again).
+    await expect(page.locator('main').getByRole('button', { name: 'Try again' })).toBeVisible();
   });
 });

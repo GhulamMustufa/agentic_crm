@@ -59,7 +59,7 @@ test.describe('Tap size 44px + inline errors that stay', () => {
     await page.locator('#password').fill('Password123!');
     await signUp.click();
 
-    const alert = page.getByRole('alert').filter({ hasText: /already has an account/i });
+    const alert = page.getByRole('alert').filter({ hasText: /this email has an account/i });
     await expect(alert).toBeVisible();
   });
 

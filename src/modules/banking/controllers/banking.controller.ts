@@ -666,7 +666,11 @@ export class BankingController {
       id,
       dto,
     );
-    return { data: serializeBigInt(exception) };
+    // Server truth for screen counts after approve/dismiss.
+    const remainingCount = await this.bankProcessingService.countExceptions(tenantId, {
+      status: 'OPEN',
+    });
+    return { data: serializeBigInt({ ...exception, remainingCount }) };
   }
 
   @Post('exceptions/:id/undo')

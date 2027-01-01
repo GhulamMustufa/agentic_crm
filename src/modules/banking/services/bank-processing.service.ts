@@ -60,6 +60,7 @@ import {
 import { CsvStatementParser } from '../parsers/csv-statement.parser';
 import { ImageStatementParser } from '../parsers/image-statement.parser';
 import { PdfStatementParser, MalformedPdfError } from '../parsers/pdf-statement.parser';
+import { isStatementSummaryLine, stripStatementSummarySuffix } from '../parsers/statement-summary';
 import { logMemoryDiagnostics } from '../utils/memory-diagnostics';
 import { cleanBankPayee } from '../utils/payee-cleaner';
 
@@ -901,6 +902,9 @@ export class BankProcessingService {
           await new Promise((resolve) => setImmediate(resolve));
         }
         const line = parsedData.transactions[idx]!;
+        // Footer totals glued to a memo are cut before hashing, so
+        // search and duplicate checks see the real row only.
+        line.description = stripStatementSummarySuffix(line.description);
         computedHashes.push(
           computeTransactionHash(
             tenantId,
@@ -933,6 +937,9 @@ export class BankProcessingService {
           await new Promise((resolve) => setImmediate(resolve));
         }
         const line = parsedData.transactions[idx]!;
+        if (!line.description && isStatementSummaryLine(line.rawPrimaryText || '')) {
+          continue;
+        }
         const sourceSequence = line.sourceSequence !== undefined ? line.sourceSequence : idx + 1;
         const pageNumber = line.pageNumber !== undefined ? line.pageNumber : 1;
         const txHash = computedHashes[idx]!;
@@ -1166,70 +1173,53 @@ export class BankProcessingService {
           const chunkExceptionInputs: CreateExceptionInput[] = [];
 
           for (let i = 0; i < chunkCreatedProposals.length; i++) {
-            let proposal = chunkCreatedProposals[i]!;
+            const proposal = chunkCreatedProposals[i]!;
             const tx = chunkTx[i]!;
             const evalResult = chunkEvalResults[i]!;
 
-            let passedGate = false;
-            if (
-              !this.reviewOnly &&
-              proposal.autoPostEligible &&
-              proposal.confidenceScore >= 0.95 &&
-              !evalResult.isAmbiguous
-            ) {
-              try {
-                await this.executeDeterministicGateAndPost(tenantId, userId, proposal, tx);
-                passedGate = true;
-                const reloaded = await this.bankingRepo.findProposalById(tenantId, proposal.id);
-                if (reloaded) {
-                  proposal = reloaded;
-                }
-              } catch {
-                passedGate = false;
-              }
-            }
+            // Safe AI: upload never records a row by itself, however
+            // sure the guess is. Every row waits for the user's OK
+            // (PR46 retest: 2 rows were Done again after clear-all +
+            // re-upload because this gate auto-posted them).
+            chunkProposedTxIds.push(tx.id);
+            const excType = evalResult.isAmbiguous
+              ? 'AMBIGUOUS_TRANSACTION'
+              : evalResult.proposalType === 'INVOICE_MATCH'
+                ? 'UNMATCHED_PAYMENT'
+                : 'EXTRACTION_UNCERTAIN';
 
-            if (!passedGate) {
-              chunkProposedTxIds.push(tx.id);
-              const excType = evalResult.isAmbiguous
-                ? 'AMBIGUOUS_TRANSACTION'
-                : evalResult.proposalType === 'INVOICE_MATCH'
-                  ? 'UNMATCHED_PAYMENT'
-                  : 'EXTRACTION_UNCERTAIN';
-
-              chunkExceptionInputs.push({
-                tenantId,
-                entityType: 'PROPOSAL',
-                entityId: proposal.id,
-                exceptionType: excType,
-                severity: evalResult.confidenceScore < 0.6 ? 'HIGH' : 'MEDIUM',
-                reason: `${evalResult.rationale} (Confidence: ${Math.round(evalResult.confidenceScore * 100)}%)`,
-                evidence: [
-                  ...evalResult.evidence,
-                  {
-                    source: 'TRANSACTION_CONTEXT',
-                    rawMemo: tx.rawDescription,
-                    pageNumber: tx.pageNumber,
-                    sourceSequence: tx.sourceSequence,
-                    reason: `Transaction amount: ${tx.amountCents.toString()}, currency: ${txCurrency}`,
-                    amountCents: tx.amountCents.toString(),
-                    signedAmountCents: tx.signedAmountCents.toString(),
-                    currency: txCurrency,
-                    transactionDate: tx.transactionDate,
-                    bankAccountId: bankAccount.id,
-                  },
-                ],
-                proposedResolution: {
-                  proposalId: proposal.id,
+            chunkExceptionInputs.push({
+              tenantId,
+              entityType: 'PROPOSAL',
+              entityId: proposal.id,
+              exceptionType: excType,
+              severity: evalResult.confidenceScore < 0.6 ? 'HIGH' : 'MEDIUM',
+              reason: `${evalResult.rationale} (Confidence: ${Math.round(evalResult.confidenceScore * 100)}%)`,
+              evidence: [
+                ...evalResult.evidence,
+                {
+                  source: 'TRANSACTION_CONTEXT',
+                  rawMemo: tx.rawDescription,
+                  pageNumber: tx.pageNumber,
+                  sourceSequence: tx.sourceSequence,
+                  reason: `Transaction amount: ${tx.amountCents.toString()}, currency: ${txCurrency}`,
                   amountCents: tx.amountCents.toString(),
                   signedAmountCents: tx.signedAmountCents.toString(),
                   currency: txCurrency,
                   transactionDate: tx.transactionDate,
-                  suggestedDebitAccountId: evalResult.suggestedDebitAccountId,
-                  suggestedCreditAccountId: evalResult.suggestedCreditAccountId,
+                  bankAccountId: bankAccount.id,
                 },
-              });
-            }
+              ],
+              proposedResolution: {
+                proposalId: proposal.id,
+                amountCents: tx.amountCents.toString(),
+                signedAmountCents: tx.signedAmountCents.toString(),
+                currency: txCurrency,
+                transactionDate: tx.transactionDate,
+                suggestedDebitAccountId: evalResult.suggestedDebitAccountId,
+                suggestedCreditAccountId: evalResult.suggestedCreditAccountId,
+              },
+            });
 
             if (!isLightweight) {
               generatedProposals.push(proposal);
@@ -1314,9 +1304,7 @@ export class BankProcessingService {
       await options?.onProgress?.({
         stage: 'RECONCILING',
         percent: 95,
-        message: this.reviewOnly
-          ? 'Preparing statement for review...'
-          : 'Finalizing ledger reconciliation and balance verification...',
+        message: 'Preparing statement for your review...',
         step: 4,
       });
 
@@ -1876,7 +1864,7 @@ export class BankProcessingService {
   // --- Failure Recovery & Retries ---
   async retryStatementProcessing(
     tenantId: string,
-    userId: string,
+    _userId: string,
     statementId: string,
   ): Promise<{ statement: BankStatementEntity }> {
     const statement = await this.bankingRepo.findBankStatementById(tenantId, statementId);
@@ -1943,14 +1931,7 @@ export class BankProcessingService {
           });
         }
 
-        if (
-          !this.reviewOnly &&
-          proposal.autoPostEligible &&
-          proposal.confidenceScore >= 0.95 &&
-          !evalResult.isAmbiguous
-        ) {
-          await this.executeDeterministicGateAndPost(tenantId, userId, proposal, tx);
-        }
+        // Retry/re-sort also never auto-posts: user approves first.
       } catch {
         // Continue with next
       }
@@ -2036,13 +2017,13 @@ export class BankProcessingService {
     }
     if (this.isDangerBulkCategory(account.name, code)) {
       throw new ValidationError(
-        'That category cannot be used here. Please pick a real income or expense category, or Personal. Nothing was recorded.',
+        'That category cannot be used here. Please pick what it was for, or Personal. Nothing was recorded.',
       );
     }
     if (isOutflow) {
       if (account.classification !== 'EXPENSE') {
         throw new ValidationError(
-          'This row is money out, so that category cannot be used. Pick an expense category or Personal. Nothing was recorded.',
+          'This row is money out, so that category cannot be used. Pick what it was for (money out), or Personal. Nothing was recorded.',
         );
       }
       return;
@@ -2051,7 +2032,7 @@ export class BankProcessingService {
       return;
     }
     throw new ValidationError(
-      'This row is money in, so that category cannot be used. Pick Sales, Customer Accounts Receivable, or Personal. Nothing was recorded.',
+      'This row is money in, so that category cannot be used. Pick what it was for (money in), or Personal. Nothing was recorded.',
     );
   }
 
@@ -2095,7 +2076,7 @@ export class BankProcessingService {
         }
         if (code === '3010' || code === '3999') {
           throw new ValidationError(
-            'That category cannot be used here. Please pick a real income or expense category, or Personal. Nothing was recorded.',
+            'That category cannot be used here. Please pick what it was for, or Personal. Nothing was recorded.',
           );
         }
         const acc =
@@ -2105,7 +2086,7 @@ export class BankProcessingService {
             : null);
         if (!acc) {
           throw new ValidationError(
-            `That category was not found (code ${code}). Nothing was recorded — please pick a category from the list.`,
+            `That category was not found (code ${code}). Nothing was recorded — please pick what it was for from the list.`,
           );
         }
       }
@@ -2143,12 +2124,12 @@ export class BankProcessingService {
           .catch(() => null);
         if (!acc) {
           throw new ValidationError(
-            'That category was not found. Nothing was recorded — please pick a category from the list.',
+            'That category was not found. Nothing was recorded — please pick what it was for from the list.',
           );
         }
         if (this.isDangerBulkCategory(acc.name, acc.accountCode)) {
           throw new ValidationError(
-            'That category cannot be used here. Please pick a real income or expense category, or Personal. Nothing was recorded.',
+            'That category cannot be used here. Please pick what it was for, or Personal. Nothing was recorded.',
           );
         }
       }
@@ -2178,7 +2159,7 @@ export class BankProcessingService {
           : null;
         if (!suggested || this.isDangerBulkCategory(suggested.name, suggested.accountCode)) {
           throw new ValidationError(
-            'We are not sure about this one yet. Please pick a category first, or tap Personal. Nothing was recorded.',
+            'We are not sure about this one yet. Please pick what it was for first, or tap Personal. Nothing was recorded.',
           );
         }
       }
@@ -2408,7 +2389,7 @@ export class BankProcessingService {
                 throw gateErr;
               }
               throw new ValidationError(
-                'We could not record this row. Nothing was recorded — please pick a category and try again.',
+                'We could not record this row. Nothing was recorded — please pick what it was for and try again.',
               );
             }
           }
@@ -2488,13 +2469,23 @@ export class BankProcessingService {
     tenantId: string,
     userId: string,
     exceptionId: string,
-  ): Promise<{ exception: ExceptionItemEntity; undone: boolean; message: string }> {
+  ): Promise<{
+    exception: ExceptionItemEntity;
+    undone: boolean;
+    message: string;
+    remainingCount: number;
+  }> {
     const exc = await this.bankingRepo.findExceptionItemById(tenantId, exceptionId);
     if (!exc) {
       throw new NotFoundError('Exception Item', exceptionId);
     }
     if (exc.status === 'OPEN') {
-      return { exception: exc, undone: false, message: 'Already back in your review list.' };
+      return {
+        exception: exc,
+        undone: false,
+        message: 'Already back in your review list.',
+        remainingCount: await this.countExceptions(tenantId, { status: 'OPEN' }),
+      };
     }
     if (exc.entityType !== 'PROPOSAL' || !exc.entityId) {
       throw new UnprocessableEntityError(
@@ -2555,6 +2546,7 @@ export class BankProcessingService {
         exception: exc,
         undone: false,
         message: 'Nothing to undo — this item is already back in review.',
+        remainingCount: await this.countExceptions(tenantId, { status: 'OPEN' }),
       };
     }
 
@@ -2573,6 +2565,7 @@ export class BankProcessingService {
       exception: reopened,
       undone: true,
       message: 'Undone. The entry was reversed and the card is back in your review list.',
+      remainingCount: await this.countExceptions(tenantId, { status: 'OPEN' }),
     };
   }
 
@@ -2606,6 +2599,13 @@ export class BankProcessingService {
     '6030': { name: 'Bank & Processing Fees', classification: 'EXPENSE' },
     '6040': { name: 'Professional Services', classification: 'EXPENSE' },
     '6050': { name: 'Travel, Meals & Entertainment', classification: 'EXPENSE' },
+    '6060': { name: 'Rent & Utilities', classification: 'EXPENSE' },
+    '6070': { name: 'Marketing & Advertising', classification: 'EXPENSE' },
+    '6080': { name: 'Delivery & Transport', classification: 'EXPENSE' },
+    '6090': { name: 'Staff Pay & Benefits', classification: 'EXPENSE' },
+    '4020': { name: 'Service Income', classification: 'REVENUE' },
+    '4030': { name: 'Other Income', classification: 'REVENUE' },
+    '4040': { name: 'Refunds & Money Back', classification: 'REVENUE' },
   };
 
   /** Find a picked category, creating standard pickable ones on demand. */
@@ -2786,11 +2786,11 @@ export class BankProcessingService {
       }
       if (group.categoryChosenByUser) {
         if (!target) {
-          throw new ValidationError('Pick a category for this group first. Nothing was recorded.');
+          throw new ValidationError('Pick what it was for first. Nothing was recorded.');
         }
         if (this.isDangerBulkCategory(target.name, target.accountCode)) {
           throw new ValidationError(
-            'That category cannot be used for group approve. Pick a real income or expense category, or Personal. Nothing was recorded.',
+            'That category cannot be used for group approve. Pick what it was for, or Personal. Nothing was recorded.',
           );
         }
         ruleTargets.push({ payee: group.payee, accountId: target.id });
@@ -2823,17 +2823,12 @@ export class BankProcessingService {
           const legacySigned = String(legacy?.signedAmountCents || '0');
           const legacyOutflow = legacySigned.startsWith('-');
           if (group.categoryChosenByUser && target) {
-            if (legacySigned !== '0' && target.accountCode !== '3020') {
-              if (target.classification === 'REVENUE' && legacyOutflow) {
-                throw new ValidationError(
-                  'Sales is only for money in. These rows are money out — pick an expense category or Personal. Nothing was recorded.',
-                );
-              }
-              if (target.classification === 'EXPENSE' && !legacyOutflow) {
-                throw new ValidationError(
-                  'An expense category is only for money out. These rows are money in — pick Sales or Personal. Nothing was recorded.',
-                );
-              }
+            // Same guard as single row: money-in codes (4010-4040,
+            // 1200, Personal) never post on money-out rows, and
+            // expense codes never post on money-in rows. Unknown
+            // signed amount (0) keeps the old simple-resolve path.
+            if (legacySigned !== '0') {
+              this.assertPickedCategoryDirection(target, legacyOutflow);
             }
           } else {
             const suggestedId = legacyOutflow
@@ -2842,14 +2837,14 @@ export class BankProcessingService {
             const suggested = suggestedId ? accountById.get(String(suggestedId)) : undefined;
             if (!suggested || this.isDangerBulkCategory(suggested.name, suggested.accountCode)) {
               throw new ValidationError(
-                'Suggested category is not safe for group approve. Pick a real category first. Nothing was recorded.',
+                'Suggested category is not safe for group approve. Pick what it was for first. Nothing was recorded.',
               );
             }
             const confMatch = exc.reason.match(/Confidence:\s*(\d+)%/i);
             const confidence = confMatch ? Number(confMatch[1]) / 100 : 0;
             if (confidence < 0.9) {
               throw new ValidationError(
-                'Not sure enough for group approve (needs 90%+ on every row). Pick a category for this group first. Nothing was recorded.',
+                'Not sure enough for group approve (needs 90%+ on every row). Pick what it was for first. Nothing was recorded.',
               );
             }
           }
@@ -2887,23 +2882,7 @@ export class BankProcessingService {
         let debitAccountId = proposal.debitAccountId;
         let creditAccountId = proposal.creditAccountId;
         if (group.categoryChosenByUser && target) {
-          if (target.accountCode !== '3020') {
-            if (target.classification === 'REVENUE' && isOutflow) {
-              throw new ValidationError(
-                'Sales is only for money in. These rows are money out — pick an expense category or Personal. Nothing was recorded.',
-              );
-            }
-            if (target.classification === 'EXPENSE' && !isOutflow) {
-              throw new ValidationError(
-                'An expense category is only for money out. These rows are money in — pick Sales or Personal. Nothing was recorded.',
-              );
-            }
-            if (target.classification !== 'REVENUE' && target.classification !== 'EXPENSE') {
-              throw new ValidationError(
-                'That category cannot be used for group approve. Pick Sales, an expense category, or Personal. Nothing was recorded.',
-              );
-            }
-          }
+          this.assertPickedCategoryDirection(target, isOutflow);
           // Picked category on the correct side (profit-sign fix, 22 Dec).
           if (isOutflow) {
             debitAccountId = target.id;
@@ -2915,19 +2894,19 @@ export class BankProcessingService {
           const suggested = accountById.get(suggestedId);
           if (!suggested || this.isDangerBulkCategory(suggested.name, suggested.accountCode)) {
             throw new ValidationError(
-              'Suggested category is not safe for group approve. Pick a real category first. Nothing was recorded.',
+              'Suggested category is not safe for group approve. Pick what it was for first. Nothing was recorded.',
             );
           }
           if (target && target.id !== suggested.id) {
             throw new ValidationError(
-              'Category does not match the suggestion. Pick the category for this group first. Nothing was recorded.',
+              'Category does not match the suggestion. Pick what it was for first. Nothing was recorded.',
             );
           }
           const confMatch = exc.reason.match(/Confidence:\s*(\d+)%/i);
           const confidence = confMatch ? Number(confMatch[1]) / 100 : 0;
           if (confidence < 0.9) {
             throw new ValidationError(
-              'Not sure enough for group approve (needs 90%+ on every row). Pick a category for this group first. Nothing was recorded.',
+              'Not sure enough for group approve (needs 90%+ on every row). Pick what it was for first. Nothing was recorded.',
             );
           }
         }
@@ -2936,7 +2915,7 @@ export class BankProcessingService {
           const account = accountById.get(accountId);
           if (!account || !account.isActive) {
             throw new ValidationError(
-              'A category for these rows is missing or inactive. Nothing was recorded — please pick a category and try again.',
+              'A category for these rows is missing or inactive. Nothing was recorded — please pick what it was for and try again.',
             );
           }
         }
@@ -3822,7 +3801,7 @@ export class BankProcessingService {
       accountCode = '3020';
     } else {
       if (!dto.accountCode) {
-        throw new ValidationError('Pick an expense category first. Nothing was recorded.');
+        throw new ValidationError('Pick what it was for first. Nothing was recorded.');
       }
       const picked =
         (await this.ledgerService.findAccountByCode(tenantId, dto.accountCode)) ??
@@ -3832,9 +3811,7 @@ export class BankProcessingService {
         picked.classification !== 'EXPENSE' ||
         this.isDangerBulkCategory(picked.name, picked.accountCode)
       ) {
-        throw new ValidationError(
-          'Pick a real expense category for money out. Nothing was recorded.',
-        );
+        throw new ValidationError('Pick what it was for (money out). Nothing was recorded.');
       }
       accountCode = dto.accountCode;
     }
@@ -4069,7 +4046,7 @@ export class BankProcessingService {
           bulkBlockReason: bulkSafe
             ? undefined
             : danger
-              ? 'Suggested category is not safe for group approve. Pick a real category first.'
+              ? 'Suggested category is not safe for group approve. Pick what it was for first.'
               : 'Not sure enough for group approve (needs 90%+ on every row). Pick a category first.',
           exceptionIds: c.exceptionIds,
           rowAmountsCents: [...c.rowAmounts],
@@ -4238,9 +4215,71 @@ export class BankProcessingService {
     if (!proposal) {
       throw new NotFoundError('Proposal', transactionId);
     }
-    const exc = await this.bankingRepo.findExceptionByEntity?.(tenantId, 'PROPOSAL', proposal.id);
+    let exc = await this.bankingRepo.findExceptionByEntity?.(tenantId, 'PROPOSAL', proposal.id);
     if (!exc) {
-      throw new UnprocessableEntityError('This row has no approval to undo.');
+      if (proposal.status !== 'APPROVED' && proposal.status !== 'REJECTED') {
+        // Calm answer, not an error: row is still waiting for OK.
+        const tx = await this.bankingRepo.findBankTransactionById(
+          tenantId,
+          proposal.bankTransactionId,
+        );
+        exc = await this.bankingRepo.createExceptionItem({
+          tenantId,
+          entityType: 'PROPOSAL',
+          entityId: proposal.id,
+          exceptionType: 'EXTRACTION_UNCERTAIN',
+          severity: 'MEDIUM',
+          reason: 'Waiting for your OK.',
+          evidence: [
+            {
+              source: 'TRANSACTION_CONTEXT',
+              rawMemo: tx?.rawDescription,
+              amountCents: tx?.amountCents.toString(),
+              signedAmountCents: tx?.signedAmountCents.toString(),
+              transactionDate: tx?.transactionDate,
+            },
+          ],
+          proposedResolution: { proposalId: proposal.id },
+        });
+        return {
+          exception: exc,
+          undone: false,
+          message: 'Already back in your review list.',
+          remainingCount: await this.countExceptions(tenantId, { status: 'OPEN' }),
+        };
+      }
+      // Done row with no review card: older uploads auto-recorded
+      // some rows, so no card was ever made and Undo said "no
+      // approval to undo" (PR46 retest). Make the card, mark it
+      // recorded, then undo through the normal path.
+      const tx = await this.bankingRepo.findBankTransactionById(
+        tenantId,
+        proposal.bankTransactionId,
+      );
+      exc = await this.bankingRepo.createExceptionItem({
+        tenantId,
+        entityType: 'PROPOSAL',
+        entityId: proposal.id,
+        exceptionType: 'EXTRACTION_UNCERTAIN',
+        severity: 'MEDIUM',
+        reason: 'Recorded before review cards existed. Undo puts it back for your OK.',
+        evidence: [
+          {
+            source: 'TRANSACTION_CONTEXT',
+            rawMemo: tx?.rawDescription,
+            amountCents: tx?.amountCents.toString(),
+            signedAmountCents: tx?.signedAmountCents.toString(),
+            transactionDate: tx?.transactionDate,
+          },
+        ],
+        proposedResolution: { proposalId: proposal.id },
+      });
+      exc = await this.bankingRepo.updateExceptionStatus(
+        tenantId,
+        exc.id,
+        proposal.status === 'REJECTED' ? 'DISMISSED' : 'RESOLVED',
+        userId,
+      );
     }
     return this.undoExceptionResolution(tenantId, userId, exc.id);
   }
