@@ -279,7 +279,7 @@ describe('Real-World End-to-End Master Scenarios (6 Variations & Object Storage)
     });
 
     expect(res.status).toBe(400);
-    expect(res.message).toContain('already uploaded');
+    expect(res.message).toContain('already in for this account');
   });
 
   it('Variation 5: Corrupt / Malformed PDF -> Non-Crash Resilience (400 Bad Request)', async () => {
