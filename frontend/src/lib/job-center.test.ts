@@ -63,7 +63,7 @@ describe('Phase2 Job Center pure helpers', () => {
       status: 'stopped',
       percent: null,
       canCancel: false,
-      canRetry: false,
+      canRetry: true, // retest: stopped-before-start can retry
       detail: 'Stopped before it starts — it will not run.',
       errorText: 'Stopped before it starts — it will not run.',
     });

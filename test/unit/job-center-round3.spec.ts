@@ -55,6 +55,16 @@ function queueOf(jobs: Record<string, unknown>[]) {
   };
 }
 
+/** Clear retry verifies current DB OWNER membership (round 2). */
+const ownerRepo = () => ({
+  findMembership: vi.fn(async () => ({
+    tenantId: 't1',
+    userId: 'owner1',
+    roleCode: 'OWNER',
+    status: 'ACTIVE',
+  })),
+});
+
 const hangingQueue = () => ({
   opts: { connection: { url: 'redis://localhost:6379' } },
   // Redis never answers: the scan promise never settles.
@@ -164,8 +174,9 @@ describe('round3-B2 cancelled waiting statement must not block clear forever (ap
     const svc = new JobsService(
       queueOf([waitingCancelled]) as never,
       queueOf([failedClear]) as never,
+      ownerRepo() as never,
     );
-    await expect(svc.retryJob('t1', 'clear', 'c1', 'OWNER')).resolves.toMatchObject({
+    await expect(svc.retryJob('t1', 'clear', 'c1', 'OWNER', 'owner1')).resolves.toMatchObject({
       status: 'waiting',
     });
   });
@@ -266,15 +277,17 @@ describe('round3 cheap: unrecoverable retry list + fresh attempts on manual retr
       expect(isRetryableJobError(reason)).toBe(false);
       const job = fakeJob({ getState: async () => 'failed', failedReason: reason });
       const svc = new JobsService(queueOf([job]) as never, queueOf([]) as never);
+      // Collisions stay Failed/actionable (reviewer round 2);
+      // blind retry still refuses with cannot-retry words.
       await expect(svc.retryJob('t1', 'statement', 'job-1', 'OWNER')).rejects.toThrow(
-        /cannot be retried/i,
+        /cannot be retried|already uploaded/i,
       );
       expect((await mapJob('statement', job as never)).canRetry).toBe(false);
     }
     expect(friendlyJobError('Object not found in memory or disk storage: tenants/t1/x')).toMatch(
       /did not finish uploading/i,
     );
-    expect(friendlyJobError('Date collision: period overlaps')).toMatch(/already uploaded/i);
+    expect(friendlyJobError('Date collision: period overlaps')).toMatch(/these dates/i);
   });
 
   it('manual retry resets attempts so a transient failure gets its auto-retries again', async () => {

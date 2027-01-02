@@ -129,7 +129,7 @@ describe('round4-1 listJobs scan timeout: bell fails fast, never hangs', () => {
 
 describe('round4-2 waiting + cancelled maps to Stopped, not running', () => {
   it.each(['waiting', 'delayed', 'prioritized', 'waiting-children'])(
-    '%s + cancelRequested: stopped, canRetry false, canCancel false, no generic error',
+    '%s + cancelRequested: stopped, canRetry true (retest), canCancel false, no generic error',
     async (state) => {
       const job = fakeJob({
         getState: async () => state,
@@ -137,7 +137,7 @@ describe('round4-2 waiting + cancelled maps to Stopped, not running', () => {
       });
       const mapped = await mapJob('statement', job as never, 'OWNER');
       expect(mapped.status).toBe('stopped');
-      expect(mapped.canRetry).toBe(false); // retry endpoint only retries failed records
+      expect(mapped.canRetry).toBe(true); // retest: retry clears the stop flag
       expect(mapped.canCancel).toBe(false);
       expect(mapped.percent).toBeNull(); // never started: no invented progress
       expect(mapped.detail).toMatch(/will not run/i);
@@ -146,7 +146,7 @@ describe('round4-2 waiting + cancelled maps to Stopped, not running', () => {
     },
   );
 
-  it('clear waiting + cancelled: stopped and no retry even for the owner', async () => {
+  it('clear waiting + cancelled: stopped, owner can retry (retest), non-owner cannot', async () => {
     const job = fakeJob({
       id: 'c1',
       name: 'clear-all-data',
@@ -155,7 +155,7 @@ describe('round4-2 waiting + cancelled maps to Stopped, not running', () => {
     });
     const mapped = await mapJob('clear', job as never, 'OWNER');
     expect(mapped.status).toBe('stopped');
-    expect(mapped.canRetry).toBe(false);
+    expect(mapped.canRetry).toBe(true);
     expect(mapped.canCancel).toBe(false);
     expect(mapped.errorText).not.toMatch(/something went wrong/i);
   });

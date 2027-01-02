@@ -56,6 +56,7 @@ export class JobsController {
       kind,
       id,
       user.roleCode,
+      user.userId,
     );
     return { data: result };
   }

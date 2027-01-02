@@ -324,9 +324,12 @@ export async function getPendingExceptions(
       let suggestedAccountCode = dirSuggestion.code;
 
       if (isUnassignedStatement) {
+        // No assign tap exists (round 4 BLOCK): honest
+        // delete/choose/upload path, same words everywhere.
         friendlyTypeLabel = 'Bank Account Needed';
-        friendlyQuestion = 'Which bank account does this statement belong to?';
-        suggestedCategory = 'No category yet — assign a bank account first';
+        friendlyQuestion =
+          'Delete the Needs Review copy in Statement History, choose the bank account on the upload screen, then upload it again.';
+        suggestedCategory = 'No category yet — this statement needs a bank account';
         suggestedAccountCode = '';
       } else if (
         isInflow &&
@@ -344,7 +347,7 @@ export async function getPendingExceptions(
         item.suggestedAction ||
         item.aiRecommendation ||
         (isUnassignedStatement
-          ? 'We could not tell which bank account this statement belongs to. Assign it to a bank account to continue.'
+          ? 'This statement needs a bank account, and no rows were added. Delete the Needs Review copy in Statement History, choose the bank account on the upload screen, then upload it again.'
           : `We detected a ${currencySymbol} ${amount.toFixed(2)} transfer to ${cleanPayee}. Confirm the category below to record it to your accounting books.`);
 
       return {

@@ -292,7 +292,11 @@ export class S3StorageService implements IObjectStorage {
         throw new Error('Expected a readable statement object');
       }
       try {
-        validateStatementSize(response.ContentLength ?? 0);
+        // Missing length header is unknown, not empty: the stream
+        // read below still stops a truly empty file friendly.
+        if (typeof response.ContentLength === 'number') {
+          validateStatementSize(response.ContentLength);
+        }
         return await readStatementStream(body);
       } finally {
         body.destroy();

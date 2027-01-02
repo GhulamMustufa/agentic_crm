@@ -143,8 +143,49 @@ export function translateError(
       'ERR-EMAIL-USED',
     );
   }
-  // File problems: retrying the same file cannot help.
-  if (m.includes('already uploaded') || (m.includes('duplicate') && m.includes('statement'))) {
+  // Actionable duplicates first (reviewer round 2): these stay
+  // Failed with a next step, never calm already-uploaded Done.
+  if (m.includes('needs a bank account')) {
+    // No assign tap exists (round 3): honest delete/choose/upload
+    // path, and retrying the same job cannot help.
+    return make(
+      'This file needs a bank account',
+      'No rows were added. Delete the Needs Review copy in Statement History, choose the bank account on the upload screen, then upload it again.',
+      'Open it',
+      false,
+      'ERR-NEEDS-ACCOUNT',
+    );
+  }
+  if (m.includes('already in but did not finish')) {
+    return make(
+      'This file did not finish before',
+      'Check Statement History first — delete that copy if you want to upload it again. No rows were doubled.',
+      'Open it',
+      false,
+      'ERR-UNFINISHED-STATEMENT',
+    );
+  }
+  if (
+    m.includes('date collision') ||
+    m.includes('period collision') ||
+    m.includes('covering period') ||
+    /statement for .* was already uploaded for this account/.test(m)
+  ) {
+    return make(
+      'A statement for these dates is already in',
+      'Check Statement History first — the other copy may still need finishing. No rows were doubled.',
+      'Open it',
+      false,
+      'ERR-PERIOD-COLLISION',
+    );
+  }
+  // File problems: retrying the same file cannot help. Exact
+  // duplicate only — the same file is already fully in.
+  if (
+    /this statement was already uploaded(?!\s+and\b)\.?( check statement history( below)?( — no need to upload it again)?\.)?(\s|$)/.test(
+      m,
+    )
+  ) {
     return make(
       'You added this file before',
       'No rows were doubled. Open the first copy.',
