@@ -25,6 +25,13 @@ import { authStorage, AuthUser } from '@/lib/auth-storage';
 import { apiClient } from '@/lib/api-client';
 import { BrandLogo } from '@/components/brand/brand-logo';
 import { isNavItemActive, NAV_STEPS } from '@/lib/easy-words';
+import {
+  checkStoredSession,
+  SESSION_CHECK_TIMEOUT_MS,
+  SESSION_ERROR_BODY,
+  SESSION_ERROR_TITLE,
+  withSessionTimeout,
+} from '@/lib/session-check';
 
 const NAV_ICONS: Record<string, typeof LayoutDashboard> = {
   '/banking': Building2,
@@ -53,6 +60,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [currentUser, setCurrentUser] = React.useState<AuthUser | null>(null);
   const [isCheckingAuth, setIsCheckingAuth] = React.useState(true);
+  const [sessionError, setSessionError] = React.useState(false);
+  const [sessionAttempt, setSessionAttempt] = React.useState(0);
   const [isAdmin, setIsAdmin] = React.useState(false);
   const [announcement, setAnnouncement] = React.useState('');
   const [hash, setHash] = React.useState('');
@@ -70,40 +79,104 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, []);
 
   React.useEffect(() => {
-    if (!authStorage.isAuthenticated()) {
-      router.push('/login');
-    } else {
-      const user = authStorage.getAuthUser();
-      setCurrentUser(user);
-      setIsCheckingAuth(false);
+    let cancelled = false;
+    setIsCheckingAuth(true);
+    setSessionError(false);
+    // Hard cap: whatever goes wrong (stale session, blocked storage,
+    // navigation that never lands), the user gets a friendly card with
+    // Try again / Sign out instead of "Verifying session..." forever.
+    const cap = setTimeout(() => {
+      if (!cancelled) setSessionError(true);
+    }, SESSION_CHECK_TIMEOUT_MS);
 
-      apiClient
-        .get('/admin/overview', { silent: true })
-        .then(() => setIsAdmin(true))
-        .catch(() => {});
-      const tenantId = authStorage.getActiveTenantId() || user?.tenantId;
-      if (tenantId) {
+    withSessionTimeout(
+      Promise.resolve().then(() =>
+        checkStoredSession({
+          accessToken: authStorage.getAuthToken(),
+          refreshToken: authStorage.getRefreshToken(),
+          user: authStorage.getAuthUser(),
+        }),
+      ),
+      SESSION_CHECK_TIMEOUT_MS,
+    )
+      .then((result) => {
+        if (cancelled) return;
+        if (result.status !== 'ok') {
+          if (result.clearStale) authStorage.clearAuthSession();
+          router.replace(result.status === 'stale' ? '/login?expired=true' : '/login');
+          return;
+        }
+        clearTimeout(cap);
+        const user = result.user;
+        setCurrentUser(user);
+        setIsCheckingAuth(false);
+
         apiClient
-          .get<{ data: { baseCurrency?: string } }>(`/organizations/${tenantId}`, { silent: true })
-          .then((res) => {
-            if (res.data?.baseCurrency) {
-              authStorage.setTenantCurrency(res.data.baseCurrency);
-            }
-          })
+          .get('/admin/overview', { silent: true })
+          .then(() => setIsAdmin(true))
           .catch(() => {});
-      }
-    }
-  }, [router]);
+        const tenantId = authStorage.getActiveTenantId() || user.tenantId;
+        if (tenantId) {
+          apiClient
+            .get<{ data: { baseCurrency?: string } }>(`/organizations/${tenantId}`, {
+              silent: true,
+            })
+            .then((res) => {
+              if (res.data?.baseCurrency) {
+                authStorage.setTenantCurrency(res.data.baseCurrency);
+              }
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSessionError(true);
+      });
+
+    return () => {
+      cancelled = true;
+      clearTimeout(cap);
+    };
+  }, [router, sessionAttempt]);
 
   const handleLogout = () => {
     authStorage.clearAuthSession();
     router.push('/login');
   };
 
+  const handleSignOutHard = () => {
+    authStorage.clearAuthSession();
+    // Hard navigation escapes a stuck router/session state.
+    window.location.href = '/login';
+  };
+
+  if (sessionError) {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-background px-4">
+        <div
+          className="flex w-full max-w-sm flex-col items-center gap-3 rounded-xl border bg-card p-6 text-center shadow-sm"
+          role="alert"
+        >
+          <BrandLogo size={40} />
+          <h1 className="text-base font-semibold">{SESSION_ERROR_TITLE}</h1>
+          <p className="text-sm text-muted-foreground">{SESSION_ERROR_BODY}</p>
+          <div className="flex w-full flex-col gap-2 sm:flex-row">
+            <Button className="min-h-11 flex-1" onClick={() => setSessionAttempt((n) => n + 1)}>
+              Try again
+            </Button>
+            <Button variant="outline" className="min-h-11 flex-1" onClick={handleSignOutHard}>
+              Sign out
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (isCheckingAuth) {
     return (
       <div className="flex h-screen w-screen items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-2">
+        <div className="flex flex-col items-center gap-2" role="status" aria-live="polite">
           <BrandLogo size={40} className="animate-pulse" />
           <p className="text-sm text-muted-foreground font-medium">Verifying session...</p>
         </div>

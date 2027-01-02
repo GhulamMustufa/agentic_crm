@@ -184,10 +184,13 @@ export const apiClient = {
             isRefreshing = true;
 
             try {
+              // Hard cap: a refresh that never answers must not hang every
+              // queued request (and the session check) forever.
               const refreshResponse = await window.fetch(`${requireApiBaseUrl()}/auth/refresh`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ refreshToken }),
+                signal: AbortSignal.timeout(15_000),
               });
 
               if (!refreshResponse.ok) {
