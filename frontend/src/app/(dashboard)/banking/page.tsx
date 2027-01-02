@@ -2225,7 +2225,8 @@ export default function BankingPage() {
                             <span className="text-amber-700 dark:text-amber-300">
                               {stmt.bankDetected ? (
                                 <>
-                                  <span className="capitalize">{stmt.bankDetected}</span> found —{' '}
+                                  <span className="capitalize">{stmt.bankDetected}</span> found
+                                  —{' '}
                                 </>
                               ) : null}
                               No bank account yet — delete this copy, choose the account above, then

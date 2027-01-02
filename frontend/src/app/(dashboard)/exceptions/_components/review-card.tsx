@@ -185,9 +185,9 @@ export function ReviewCard({
           {needsAccount ? (
             <div className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
               <p className="text-sm font-medium text-foreground">
-                This statement needs a bank account, and no rows were added. Delete the Needs
-                Review copy in Statement History, choose the bank account on the upload screen,
-                then upload it again.
+                This statement needs a bank account, and no rows were added. Delete the Needs Review
+                copy in Statement History, choose the bank account on the upload screen, then upload
+                it again.
               </p>
               <Button asChild size="sm" variant="outline">
                 <Link href="/banking#bank-files">
