@@ -6,6 +6,11 @@ import { EmailService } from '../../../core/email/email.service';
 import { PrismaService } from '../../../core/prisma/prisma.service';
 import { isStatementUploadKey } from '../../../core/storage/statement-upload';
 import { OBJECT_STORAGE_TOKEN } from '../../../core/storage/storage.service';
+import {
+  ExactDuplicateStatementError,
+  NEEDS_BANK_ACCOUNT_MESSAGE,
+  isExactDuplicateStatementError,
+} from '../duplicate-statement';
 import { BankProcessingService } from '../services/bank-processing.service';
 import { logMemoryDiagnostics } from '../utils/memory-diagnostics';
 
@@ -17,6 +22,9 @@ interface StatementJobData {
   userId: string;
   dto: QueueStatementUploadInput;
   cancelRequested?: boolean;
+  cancelRequestedAt?: number;
+  /** Round 3 B2: when the user tapped Retry on a stopped job. */
+  retryRequestedAt?: number;
 }
 
 export const STATEMENT_STOPPED_MESSAGE =
@@ -54,7 +62,10 @@ export class StatementProcessor extends WorkerHost {
     try {
       // Cancelled while waiting: stop before touching anything,
       // leaving a true Stopped record that can retry (round 2).
-      if (job.data.cancelRequested || (await this.isCancelRequested(job))) {
+      // Fresh Redis flag is truth (reviewer round 2): a retry may
+      // have cleared it after this worker took its snapshot, and
+      // the stale snapshot must not kill the retried job.
+      if (await this.isCancelRequested(job)) {
         throw new UnrecoverableError(STATEMENT_STOPPED_MESSAGE);
       }
       // 1. Download from S3/Neon Object Storage
@@ -69,6 +80,11 @@ export class StatementProcessor extends WorkerHost {
         throw new UnrecoverableError('Statement upload is outside the active workspace');
       }
       const buffer = await this.storageService.getObject(dto.objectKey, true);
+      if (buffer.length === 0) {
+        throw new UnrecoverableError(
+          'This file is empty. Nothing was added. Choose a PDF or CSV with rows.',
+        );
+      }
       logMemoryDiagnostics(this.logger, { stage: 'DOWNLOAD_COMPLETE', jobId: job.id });
 
       // 2. Format content for parser (pass Buffer directly for PDF to prevent Base64 heap amplification)
@@ -114,6 +130,11 @@ export class StatementProcessor extends WorkerHost {
         },
       );
 
+      // Round 3: NEEDS_REVIEW added zero rows — never Done
+      // "0 rows sorted". Fail actionable needs-account instead.
+      if (result.statement.status === 'NEEDS_REVIEW') {
+        throw new UnrecoverableError(NEEDS_BANK_ACCOUNT_MESSAGE);
+      }
       // Final cancel check: a stop that landed during the last
       // batch is honoured instead of claiming Done (round 2).
       if (await this.isCancelRequested(job)) {
@@ -163,9 +184,29 @@ export class StatementProcessor extends WorkerHost {
       if (await this.isCancelRequested(job)) {
         throw new UnrecoverableError(STATEMENT_STOPPED_MESSAGE);
       }
-      // Prevent retrying non-retryable domain exceptions (e.g. duplicate files, missing storage objects, validation errors, OOM crashes)
       const errorMsg = String(err?.message || '');
+      // Duplicate race (retest): same file/dates already in. That
+      // is calm Done/already-uploaded, never false Failed, no
+      // failed email, no rows doubled. The bell and banking card
+      // say "already uploaded" with Open it.
+      if (
+        error instanceof ExactDuplicateStatementError ||
+        isExactDuplicateStatementError(errorMsg)
+      ) {
+        this.logger.log(`Statement job ${job.id} was already uploaded; completing calmly.`);
+        await this.reportProgress(job, { stage: 'COMPLETE', percent: 100, step: 4 });
+        return {
+          alreadyUploaded: true,
+          statement: { id: '', fileName: dto.fileName, status: 'ALREADY_UPLOADED' },
+          transactionCount: 0,
+          proposalsCount: 0,
+          exceptionsCount: 0,
+        };
+      }
+      // Prevent retrying non-retryable domain exceptions (e.g. missing storage objects, validation errors, OOM crashes)
       const isUnrecoverable =
+        error instanceof UnrecoverableError ||
+        /needs a bank account|already in but did not finish/i.test(errorMsg) ||
         errorMsg.includes('Stopped by you') ||
         errorMsg.includes('Duplicate statement') ||
         errorMsg.includes('Date collision') ||
@@ -213,10 +254,25 @@ export class StatementProcessor extends WorkerHost {
   private async isCancelRequested(job: Job<StatementJobData>): Promise<boolean> {
     try {
       const fresh = await this.queue?.getJob(String(job.id));
-      return Boolean((fresh?.data as StatementJobData | undefined)?.cancelRequested);
+      if (fresh) {
+        // Fresh flag wins over the worker's snapshot either way:
+        // cancel set after pickup stops it, retry clearing it
+        // after pickup lets it run (reviewer round 2). A retry
+        // marker newer than the cancel also wins (round 3 B2),
+        // so a stale cancel write cannot kill the retried job.
+        const data = fresh.data as StatementJobData | undefined;
+        if (!data?.cancelRequested) {
+          return false;
+        }
+        return !(
+          typeof data.retryRequestedAt === 'number' &&
+          data.retryRequestedAt > (data.cancelRequestedAt ?? 0)
+        );
+      }
     } catch {
-      return false;
+      // Cannot verify: fall through to the snapshot.
     }
+    return Boolean(job.data.cancelRequested);
   }
 
   /** Best-effort email. Never fails the job; no key = EmailService logs only. */

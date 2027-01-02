@@ -11,6 +11,9 @@ export interface ClearJobData {
   /** When the owner confirmed. Confirm words are never stored. */
   authorizedAt?: number;
   cancelRequested?: boolean;
+  cancelRequestedAt?: number;
+  /** Round 3 B2: when the owner tapped Retry on a stopped clear. */
+  retryRequestedAt?: number;
 }
 
 type WorkerFactory = (
@@ -75,6 +78,26 @@ export class WorkspaceClearProcessor extends WorkerHost implements OnModuleDestr
     await this.standaloneWorker?.close().catch(() => undefined);
   }
 
+  private async isCancelRequested(job: Job<ClearJobData>): Promise<boolean> {
+    try {
+      const fresh = await this.queue.getJob(String(job.id));
+      if (fresh) {
+        const data = fresh.data as ClearJobData | undefined;
+        if (!data?.cancelRequested) {
+          return false;
+        }
+        // Round 3 B2: a retry marker newer than the cancel wins.
+        return !(
+          typeof data.retryRequestedAt === 'number' &&
+          data.retryRequestedAt > (data.cancelRequestedAt ?? 0)
+        );
+      }
+    } catch {
+      // Cannot verify: fall through to the snapshot.
+    }
+    return Boolean(job.data.cancelRequested);
+  }
+
   async process(job: Job<ClearJobData>): Promise<unknown> {
     if (job.name !== 'clear-all-data') {
       throw new UnrecoverableError('Unknown workspace job');
@@ -83,8 +106,10 @@ export class WorkspaceClearProcessor extends WorkerHost implements OnModuleDestr
     this.logger.warn(`WORKSPACE CLEAR JOB ${job.id} tenant=${tenantId} by=${userId}`);
     try {
       // Cancelled while waiting: stop before deleting anything,
-      // leaving a true Stopped record that can retry.
-      if (job.data.cancelRequested) {
+      // leaving a true Stopped record that can retry. Fresh
+      // Redis flag is truth (reviewer round 2): a retry may have
+      // cleared it after this worker took its snapshot.
+      if (await this.isCancelRequested(job)) {
         throw new UnrecoverableError('Stopped by you. Nothing was deleted.');
       }
       // Recheck at run time: a statement job that started after
@@ -103,10 +128,7 @@ export class WorkspaceClearProcessor extends WorkerHost implements OnModuleDestr
             // Best-effort: progress must never fail the delete.
             await job.updateProgress({ ...p, stage: 'DELETING' }).catch(() => undefined);
           },
-          shouldCancel: async () => {
-            const fresh = await this.queue.getJob(String(job.id));
-            return Boolean((fresh?.data as ClearJobData | undefined)?.cancelRequested);
-          },
+          shouldCancel: () => this.isCancelRequested(job),
         },
       );
       await job.updateProgress({ percent: 100, stage: 'COMPLETE' }).catch(() => undefined);

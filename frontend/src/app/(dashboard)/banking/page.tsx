@@ -56,6 +56,7 @@ import {
 import { apiClient } from '@/lib/api-client';
 import { ConfirmModal } from '@/components/shared/confirm-modal';
 import { refreshJobCenter } from '@/components/shared/job-center';
+import { isAlreadyUploadedMessage, monotonicPercent } from '@/lib/job-center';
 import { formatCurrency, formatIsoDate } from '@/lib/formatters';
 import { BATCH_QUEUE_STORAGE_KEY, pruneFinishedQueue } from '@/lib/heavy-e2e';
 import { useTenantCurrency } from '@/hooks/use-tenant-currency';
@@ -84,6 +85,7 @@ interface LedgerAccount {
 }
 
 interface UploadResult {
+  alreadyUploaded?: boolean;
   transactionCount?: number;
   proposalsCount?: number;
   exceptionsCount?: number;
@@ -143,6 +145,10 @@ interface BatchQueueItem {
   completedAt?: number;
   /** Loaded from storage on a later visit: its review count may be stale. */
   restoredFromStorage?: boolean;
+  /** Duplicate upload: calm already-uploaded card, never Failed. */
+  alreadyUploaded?: boolean;
+  /** User stopped it: calm Stopped card, never false Failed. */
+  stopped?: boolean;
 }
 
 function formatFileSize(bytes: number): string {
@@ -211,33 +217,38 @@ export default function BankingPage() {
 
   // Multi-File Batch Upload Queue State
   const [isDragging, setIsDragging] = React.useState(false);
-  const [batchQueue, setBatchQueue] = React.useState<BatchQueueItem[]>(() => {
-    if (typeof window === 'undefined') return [];
+  // First render matches the server (empty); the saved queue is
+  // restored after mount, so there is no hydration mismatch.
+  const [batchQueue, setBatchQueue] = React.useState<BatchQueueItem[]>([]);
+  const [queueRestored, setQueueRestored] = React.useState(false);
+  React.useEffect(() => {
     try {
       const raw = localStorage.getItem(BATCH_QUEUE_STORAGE_KEY);
-      if (!raw) return [];
-      const parsed: BatchQueueItem[] = JSON.parse(raw);
-      const now = Date.now();
-      void now;
-      // Finished cards never restore — stale list auto-clears on load.
-      return pruneFinishedQueue(parsed.map((item) => ({ ...item, restoredFromStorage: true })));
+      if (raw) {
+        const parsed: BatchQueueItem[] = JSON.parse(raw);
+        // Finished cards never restore — stale list auto-clears on load.
+        setBatchQueue(
+          pruneFinishedQueue(parsed.map((item) => ({ ...item, restoredFromStorage: true }))),
+        );
+      }
     } catch {
-      return [];
+      // ignore
     }
-  });
+    setQueueRestored(true);
+  }, []);
   const inFlightIdsRef = React.useRef<Set<string>>(new Set());
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   // Persist batch queue state across page navigation and refreshes
   React.useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !queueRestored) return;
     try {
       const serializable = batchQueue.map(({ file, ...rest }) => rest);
       localStorage.setItem(BATCH_QUEUE_STORAGE_KEY, JSON.stringify(serializable));
     } catch {
       // ignore
     }
-  }, [batchQueue]);
+  }, [batchQueue, queueRestored]);
 
   // Always refresh statement history immediately whenever user navigates to the banking screen
   React.useEffect(() => {
@@ -359,7 +370,19 @@ export default function BankingPage() {
 
       const updateItem = (updater: Partial<BatchQueueItem>) => {
         if (!isMountedRef.current) return;
-        setBatchQueue((prev) => prev.map((q) => (q.id === item.id ? { ...q, ...updater } : q)));
+        setBatchQueue((prev) =>
+          prev.map((q) =>
+            q.id === item.id
+              ? {
+                  ...q,
+                  ...updater,
+                  // Percent the user sees never goes backwards.
+                  progress:
+                    monotonicPercent(q.progress, updater.progress ?? q.progress) ?? q.progress,
+                }
+              : q,
+          ),
+        );
       };
       let attempts = 0;
       let completed = false;
@@ -428,49 +451,155 @@ export default function BankingPage() {
               updateItem({ progress: percent || item.progress, progressDetail });
             }
           }
-          if (state === 'completed' && result) {
-            const uploadStatus =
-              result.statement?.status === 'RECONCILED' ? 'Reconciled' : 'Ready to review';
+          if (state === 'completed' && result?.statement?.status === 'NEEDS_REVIEW') {
+            // Round 3: zero rows added is not Done. Failed card
+            // with the honest delete/choose/upload path.
+            const needsAccount =
+              'This statement needs a bank account, and no rows were added. Delete the Needs Review copy in Statement History, choose the bank account on the upload screen, then upload it again.';
+            updateItem({
+              status: 'FAILED',
+              stageName: 'Failed',
+              progress: 100,
+              errorMessage: needsAccount,
+            });
+            invalidateBanking();
+            refetchStatements();
+            toast.error(needsAccount, {
+              id: `job-statement:${jobId}`,
+              duration: 8000,
+              action: {
+                label: 'Open it',
+                onClick: () =>
+                  document
+                    .getElementById('bank-files')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+              },
+            });
+            refreshJobCenter();
+            completed = true;
+            break;
+          } else if (state === 'completed' && result) {
+            // Duplicate race: calm already-uploaded, never Failed.
+            const alreadyUploaded =
+              result.alreadyUploaded === true || result.statement?.status === 'ALREADY_UPLOADED';
+            const uploadStatus = alreadyUploaded
+              ? 'Already uploaded'
+              : result.statement?.status === 'RECONCILED'
+                ? 'Reconciled'
+                : 'Ready to review';
             updateItem({
               status: 'COMPLETED',
               stageName: uploadStatus,
               progress: 100,
               step: 4,
-              statementId: result.statement?.id,
+              alreadyUploaded,
+              statementId: result.statement?.id || undefined,
               transactionsCount: result.transactionCount ?? result.transactions?.length ?? 0,
               result,
               completedAt: Date.now(),
             });
             invalidateBanking();
             refetchStatements();
-            toast.success(`Statement "${item.fileName}" ${uploadStatus.toLowerCase()}.`);
+            if (alreadyUploaded) {
+              toast.info('Already uploaded — no rows were doubled. Open the first copy.', {
+                id: `job-statement:${jobId}`,
+                duration: 8000,
+                action: {
+                  label: 'Open it',
+                  onClick: () =>
+                    document
+                      .getElementById('bank-files')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+                },
+              });
+            } else {
+              // Same toast id as the bell: done shows once only.
+              toast.success(`Statement "${item.fileName}" ${uploadStatus.toLowerCase()}.`, {
+                id: `job-statement:${jobId}`,
+                duration: 8000,
+              });
+            }
+            refreshJobCenter();
+            completed = true;
+            break;
+          } else if (state === 'failed' && isAlreadyUploadedMessage(failedReason || '')) {
+            // Older server shape: still calm, never false Failed.
+            updateItem({
+              status: 'COMPLETED',
+              stageName: 'Already uploaded',
+              progress: 100,
+              step: 4,
+              alreadyUploaded: true,
+              completedAt: Date.now(),
+            });
+            invalidateBanking();
+            refetchStatements();
+            toast.info('Already uploaded — no rows were doubled. Open the first copy.', {
+              id: `job-statement:${jobId}`,
+              duration: 8000,
+              action: {
+                label: 'Open it',
+                onClick: () =>
+                  document
+                    .getElementById('bank-files')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+              },
+            });
+            refreshJobCenter();
             completed = true;
             break;
           } else if (state === 'failed') {
+            const stopped = /stopped by you/i.test(failedReason || '');
             updateItem({
               status: 'FAILED',
-              stageName: 'Failed',
+              stageName: stopped ? 'Stopped' : 'Failed',
+              stopped,
               progress: 100,
               errorMessage: plainUploadError(failedReason || 'Processing failed'),
             });
             invalidateBanking();
             refetchStatements();
-            showFriendlyError(new Error(failedReason || 'Statement parsing failed'), {
-              upload: true,
-              onAction: () => {
-                const label = translateError(failedReason || '', undefined, {
-                  upload: true,
-                }).actionLabel;
-                if (label === 'Open it') {
-                  document
-                    .getElementById('bank-files')
-                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                } else if (fileInputRef.current) {
-                  fileInputRef.current.value = '';
-                  fileInputRef.current.click();
-                }
-              },
-            });
+            // Reviewer round 2: emit the failure here too, under
+            // the SAME job-statement:<id> toast id as the bell. Sonner
+            // dedupes by id, so it still shows once — but if the
+            // bell's first load missed the change, the failure is
+            // never hidden. Stopped stays calm, not red.
+            // Round 3 LOW: this toast shares the bell's job-statement:<id>
+            // id, so it must carry the same Retry action — the
+            // second emitter must not replace and lose it.
+            const retryAction =
+              stopped || isRetryableUploadError(failedReason || '')
+                ? {
+                    label: 'Retry',
+                    onClick: () => {
+                      void apiClient
+                        .post(`/jobs/statement/${encodeURIComponent(jobId)}/retry`, {})
+                        .then(() => {
+                          toast.info('Trying again in the background.', {
+                            id: `job-statement:${jobId}`,
+                          });
+                          refreshJobCenter();
+                        })
+                        .catch((retryErr: unknown) =>
+                          showFriendlyError(retryErr, { fallbackTitle: 'Could not retry' }),
+                        );
+                    },
+                  }
+                : undefined;
+            if (stopped) {
+              toast.info(plainUploadError(failedReason || 'Stopped.'), {
+                id: `job-statement:${jobId}`,
+                duration: 8000,
+                action: retryAction,
+              });
+            } else {
+              toast.error(plainUploadError(failedReason || 'Processing failed'), {
+                id: `job-statement:${jobId}`,
+                duration: 8000,
+                action: retryAction,
+              });
+            }
+            refreshJobCenter();
             completed = true;
             break;
           } else if (state === 'active' && !(progress && typeof progress === 'object')) {
@@ -532,7 +661,18 @@ export default function BankingPage() {
       const targetAccountId = selectedAccountId || undefined;
 
       const updateItem = (updater: Partial<BatchQueueItem>) => {
-        setBatchQueue((prev) => prev.map((q) => (q.id === item.id ? { ...q, ...updater } : q)));
+        setBatchQueue((prev) =>
+          prev.map((q) =>
+            q.id === item.id
+              ? {
+                  ...q,
+                  ...updater,
+                  progress:
+                    monotonicPercent(q.progress, updater.progress ?? q.progress) ?? q.progress,
+                }
+              : q,
+          ),
+        );
       };
 
       try {
@@ -641,6 +781,42 @@ export default function BankingPage() {
 
         await pollStatementJob(jobId, { ...item, jobId });
       } catch (err: unknown) {
+        // Duplicate pre-check (retest): calm already-uploaded card
+        // + Open it, never a false Failed card or red toast. No
+        // background job was created, so no bell entry either.
+        if (isAlreadyUploadedMessage(err)) {
+          updateItem({
+            status: 'COMPLETED',
+            stageName: 'Already uploaded',
+            progress: 100,
+            alreadyUploaded: true,
+            completedAt: Date.now(),
+          });
+          invalidateBanking();
+          refetchStatements();
+          toast.info('Already uploaded — no rows were doubled. Open the first copy.', {
+            id: `upload-duplicate-${item.id}`,
+            duration: 8000,
+            action: {
+              label: 'Open it',
+              onClick: () =>
+                document
+                  .getElementById('bank-files')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+            },
+          });
+          return;
+        }
+        // Empty file slipped past the picker check: blocked
+        // friendly, no Failed card, no background job.
+        if (/empty/i.test(plainUploadError(err)) && item.file?.size === 0) {
+          setBatchQueue((prev) => prev.filter((q) => q.id !== item.id));
+          showFriendlyError(new Error('This file is empty'), {
+            upload: true,
+            onAction: () => fileInputRef.current?.click(),
+          });
+          return;
+        }
         const errorMsg = plainUploadError(err);
         updateItem({
           status: 'FAILED',
@@ -680,6 +856,7 @@ export default function BankingPage() {
       manualAccountType,
       manualLast4,
       invalidateBanking,
+      refetchStatements,
       pollStatementJob,
     ],
   );
@@ -945,11 +1122,7 @@ export default function BankingPage() {
 
   const handleRemoveQueueItem = (id: string) => {
     const item = batchQueue.find((q) => q.id === id);
-    const running =
-      item &&
-      item.status !== 'COMPLETED' &&
-      item.status !== 'FAILED' &&
-      item.jobId;
+    const running = item && item.status !== 'COMPLETED' && item.status !== 'FAILED' && item.jobId;
     inFlightIdsRef.current.delete(id);
     setBatchQueue((prev) => prev.filter((q) => q.id !== id));
     if (running) {
@@ -1520,14 +1693,22 @@ export default function BankingPage() {
                               {item.stageName}
                             </Badge>
                           )}
-                          {isFail && (
-                            <Badge
-                              variant="destructive"
-                              className="text-xs px-2 py-0.5 font-semibold"
-                            >
-                              Failed
-                            </Badge>
-                          )}
+                          {isFail &&
+                            (item.stopped ? (
+                              <Badge
+                                variant="outline"
+                                className="text-xs bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 px-2 py-0.5 font-semibold"
+                              >
+                                Stopped
+                              </Badge>
+                            ) : (
+                              <Badge
+                                variant="destructive"
+                                className="text-xs px-2 py-0.5 font-semibold"
+                              >
+                                Failed
+                              </Badge>
+                            ))}
 
                           <Button
                             variant="ghost"
@@ -1555,7 +1736,27 @@ export default function BankingPage() {
                       )}
 
                       {/* Completed Summary & Action Buttons */}
-                      {isDone && (
+                      {isDone && item.alreadyUploaded && (
+                        <div className="mt-3 pt-2.5 border-t border-emerald-500/20 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="text-sm text-muted-foreground">
+                            <strong className="text-foreground">Already uploaded.</strong> No rows
+                            were doubled.
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="min-h-11 text-xs"
+                            onClick={() =>
+                              document
+                                .getElementById('bank-files')
+                                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                            }
+                          >
+                            Open it <ArrowRight className="w-3 h-3 ml-1" />
+                          </Button>
+                        </div>
+                      )}
+                      {isDone && !item.alreadyUploaded && (
                         <div className="mt-3 pt-2.5 border-t border-emerald-500/20 flex flex-wrap items-center justify-between gap-2 text-xs">
                           <div className="flex items-center gap-3 text-muted-foreground">
                             <span className="text-sm">
@@ -1614,7 +1815,9 @@ export default function BankingPage() {
                       {/* Failure Message & Action */}
                       {isFail && (
                         <div className="mt-2.5 pt-2 border-t border-destructive/20 flex items-center justify-between gap-2 text-xs">
-                          <span className="text-destructive font-medium break-words min-w-0">
+                          <span
+                            className={`font-medium break-words min-w-0 ${item.stopped ? 'text-muted-foreground' : 'text-destructive'}`}
+                          >
                             {plainUploadError(item.errorMessage || 'Statement processing failed')}
                           </span>
                           {isRetryableUploadError(item.errorMessage || '') ? (
@@ -2015,6 +2218,18 @@ export default function BankingPage() {
                             <span>
                               {linkedAccount.institutionName} ••••{' '}
                               {linkedAccount.accountNumberLast4}
+                            </span>
+                          ) : stmt.status === 'NEEDS_REVIEW' || !stmt.bankAccountId ? (
+                            // Round 4 LOW: hint first — a detected bank
+                            // name must not hide the next step.
+                            <span className="text-amber-700 dark:text-amber-300">
+                              {stmt.bankDetected ? (
+                                <>
+                                  <span className="capitalize">{stmt.bankDetected}</span> found —{' '}
+                                </>
+                              ) : null}
+                              No bank account yet — delete this copy, choose the account above, then
+                              upload again
                             </span>
                           ) : stmt.bankDetected ? (
                             <span className="capitalize">{stmt.bankDetected}</span>

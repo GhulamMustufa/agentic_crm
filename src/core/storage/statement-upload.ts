@@ -30,6 +30,13 @@ export function isStatementUploadKey(tenantId: string, key: string): boolean {
 }
 
 export function validateStatementSize(size: number, mimeType?: string): void {
+  // Empty file: stop friendly before any background job exists,
+  // so the bell never shows a false Failed entry for it (retest).
+  if (!Number.isFinite(size) || size <= 0) {
+    throw new ValidationError(
+      'This file is empty. Nothing was added. Choose a PDF or CSV with rows.',
+    );
+  }
   if (mimeType?.startsWith('image/') && size > MAX_IMAGE_STATEMENT_BYTES) {
     throw new ValidationError(
       'This image is over 10 MB. Please upload a smaller photo or a PDF/CSV statement instead.',
@@ -48,8 +55,11 @@ export async function readStatementStream(stream: Readable): Promise<Buffer> {
   for await (const chunk of stream.iterator({ destroyOnReturn: false })) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buffer.length;
-    validateStatementSize(size);
+    if (size > 0) {
+      validateStatementSize(size);
+    }
     chunks.push(buffer);
   }
+  validateStatementSize(size);
   return Buffer.concat(chunks, size);
 }

@@ -68,6 +68,16 @@ function queueOf(jobs: Record<string, unknown>[]) {
   };
 }
 
+/** Clear retry verifies current DB OWNER membership (round 2). */
+const ownerRepo = () => ({
+  findMembership: vi.fn(async () => ({
+    tenantId: 't1',
+    userId: 'owner1',
+    roleCode: 'OWNER',
+    status: 'ACTIVE',
+  })),
+});
+
 describe('round2-1 owner-only clear cancel/retry', () => {
   it('non-owner cannot cancel or retry a clear job; owner can', async () => {
     const clear = fakeJob({
@@ -267,8 +277,9 @@ describe('round2-5 write/upload guard during clear; clear blocked while statemen
     const svc2 = new JobsService(
       queueOf([statementRunning]) as never,
       queueOf([failedClear]) as never,
+      ownerRepo() as never,
     );
-    await expect(svc2.retryJob('t1', 'clear', 'c2', 'OWNER')).rejects.toThrow(
+    await expect(svc2.retryJob('t1', 'clear', 'c2', 'OWNER', 'owner1')).rejects.toThrow(
       /bank file is still being read/i,
     );
   });

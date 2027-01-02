@@ -57,6 +57,14 @@ import {
   resolvePatternBulkSchema,
   PATTERN_BULK_MAX_ROWS,
 } from '../dto/banking.dto';
+import {
+  ExactDuplicateStatementError,
+  NEEDS_BANK_ACCOUNT_MESSAGE,
+  NeedsBankAccountStatementError,
+  UnfinishedStatementError,
+  classifyExistingStatement,
+  existingStatementError,
+} from '../duplicate-statement';
 import { CsvStatementParser } from '../parsers/csv-statement.parser';
 import { ImageStatementParser } from '../parsers/image-statement.parser';
 import { PdfStatementParser, MalformedPdfError } from '../parsers/pdf-statement.parser';
@@ -441,27 +449,42 @@ export class BankProcessingService {
           return this.resumeStatementProcessing(tenantId, userId, existingByHash, options);
         }
       }
-      if (
-        existingByHash &&
-        !(await this.bankingRepo.deleteFailedBankStatementWithoutTransactions(
-          tenantId,
-          existingByHash.id,
-        ))
-      ) {
-        // Flag Duplicate Statement Exception
-        const exception = await this.bankingRepo.createExceptionItem({
-          tenantId,
-          entityType: 'STATEMENT',
-          entityId: existingByHash.id,
-          exceptionType: 'DUPLICATE_STATEMENT',
-          severity: 'HIGH',
-          reason: `Bank statement with identical cryptographic hash (${fileSha256}) was previously uploaded on ${existingByHash.createdAt.toISOString()}`,
-          evidence: [{ fileSha256, previousStatementId: existingByHash.id }],
-        });
-        void exception;
-        throw new ConflictError(
-          'This statement was already uploaded. Check Statement History — no need to upload it again.',
-        );
+      if (existingByHash) {
+        // Round 3: calm exact-duplicate ONLY when truly finished
+        // with an account. NEEDS_REVIEW/unassigned and unfinished
+        // copies are actionable failures, never false Done.
+        const duplicateError = existingStatementError(existingByHash);
+        if (duplicateError) {
+          if (classifyExistingStatement(existingByHash) === 'exact') {
+            // Flag Duplicate Statement Exception (exact copy only;
+            // needs-account already has its UNASSIGNED item).
+            const exception = await this.bankingRepo.createExceptionItem({
+              tenantId,
+              entityType: 'STATEMENT',
+              entityId: existingByHash.id,
+              exceptionType: 'DUPLICATE_STATEMENT',
+              severity: 'HIGH',
+              reason: `Bank statement with identical cryptographic hash (${fileSha256}) was previously uploaded on ${existingByHash.createdAt.toISOString()}`,
+              evidence: [{ fileSha256, previousStatementId: existingByHash.id }],
+            });
+            void exception;
+          }
+          throw duplicateError;
+        }
+        // FAILED/PROCESSING with no saved rows: replace the dead
+        // copy. If it cannot be replaced, surface its true kind.
+        if (
+          !(await this.bankingRepo.deleteFailedBankStatementWithoutTransactions(
+            tenantId,
+            existingByHash.id,
+          ))
+        ) {
+          throw !existingByHash.bankAccountId
+            ? new NeedsBankAccountStatementError()
+            : existingByHash.status === 'PROCESSING'
+              ? new UnfinishedStatementError()
+              : new ExactDuplicateStatementError();
+        }
       }
 
       // Free-plan limit: sample never counts; failed uploads never count
@@ -837,16 +860,14 @@ export class BankProcessingService {
           entityId: statement.id,
           exceptionType: 'UNASSIGNED_STATEMENT',
           severity: 'HIGH',
-          reason:
-            'Could not automatically determine the bank account for this statement. Please review and assign manually.',
+          // Honest words (round 4): no assign tap exists.
+          reason: NEEDS_BANK_ACCOUNT_MESSAGE,
         });
-        // We stop here if it needs review. The transactions are not extracted into the ledger yet.
-        return {
-          statement,
-          transactions: [],
-          proposals: [],
-          exceptions: [],
-        };
+        // Round 3: zero rows were added, so this is not Done.
+        // Fail actionable with the honest path (no assign tap
+        // exists): delete this copy, choose the account, re-upload.
+        // The NEEDS_REVIEW record + exception above stay visible.
+        throw new NeedsBankAccountStatementError();
       }
 
       // Archive raw document to Object Storage (Neon S3). In the queue flow
@@ -1407,9 +1428,7 @@ export class BankProcessingService {
     exceptionsCount: number;
   }> {
     if (!statement.bankAccountId) {
-      throw new ConflictError(
-        'This statement was already uploaded and needs a bank account assigned. Check Statement History.',
-      );
+      throw new NeedsBankAccountStatementError();
     }
     const bankAccount = await this.bankingRepo.findBankAccountById(
       tenantId,

@@ -18,7 +18,7 @@ import { SkipThrottle } from '@nestjs/throttler';
 import { Queue } from 'bullmq';
 import { Observable } from 'rxjs';
 
-import { AuthorizationError, ConflictError, ValidationError } from '../../../core/errors/app-error';
+import { AuthorizationError, ValidationError } from '../../../core/errors/app-error';
 import { CurrentUser } from '../../../core/security/decorators/auth.decorators';
 import { JwtAuthGuard } from '../../../core/security/guards/jwt-auth.guard';
 import {
@@ -28,6 +28,15 @@ import {
 } from '../../../core/storage/statement-upload';
 import { OBJECT_STORAGE_TOKEN } from '../../../core/storage/storage.service';
 import { presignedUrlSchema, queueStatementUploadSchema } from '../dto/banking.dto';
+import {
+  NEEDS_BANK_ACCOUNT_MESSAGE,
+  UNFINISHED_STATEMENT_MESSAGE,
+  existingStatementError,
+  isExactDuplicateStatementError,
+  isNeedsBankAccountError,
+  isPeriodCollisionError,
+  isUnfinishedStatementError,
+} from '../duplicate-statement';
 import { BankProcessingService } from '../services/bank-processing.service';
 
 import type { TenantSessionContext } from '../../../core/context/tenant-context.service';
@@ -69,7 +78,25 @@ function serializeBigInt(obj: unknown): unknown {
 /** Strip hashes, IDs and raw internals from errors shown to users. */
 export function plainStatementError(message: string): string {
   const lower = message.toLowerCase();
-  if (lower.includes('duplicate') || lower.includes('already uploaded')) {
+  if (lower.includes('file is empty')) {
+    return 'This file is empty. Nothing was added. Choose a PDF or CSV with rows.';
+  }
+  // Actionable duplicates first (reviewer round 2): needs-account
+  // and period collisions keep their true next step, never the
+  // calm exact-duplicate words.
+  if (isNeedsBankAccountError(message)) {
+    // No assign tap exists (round 3): honest delete/choose/upload path.
+    return NEEDS_BANK_ACCOUNT_MESSAGE;
+  }
+  if (isUnfinishedStatementError(message)) {
+    return UNFINISHED_STATEMENT_MESSAGE;
+  }
+  if (isPeriodCollisionError(message)) {
+    return 'A statement for these dates is already in for this account. Check Statement History first — the other copy may still need finishing. No rows were doubled.';
+  }
+  if (isExactDuplicateStatementError(message) || lower.includes('duplicate statement')) {
+    // Legacy internal duplicate words (hash/IDs stripped). Display
+    // only — Done classification stays exact-sentence only.
     return 'This statement was already uploaded. Check Statement History below — no need to upload it again.';
   }
   if (lower.includes('password') || lower.includes('encrypt')) {
@@ -179,6 +206,12 @@ export class BankingController {
   @HttpCode(HttpStatus.OK)
   async getPresignedUrl(@CurrentUser() user: TenantSessionContext, @Body() dto: PresignedUrlInput) {
     const tenantId = this.requireTenant(user);
+    // Empty file: friendly words before any job can exist (retest).
+    if ((dto as PresignedUrlInput)?.fileSize === 0) {
+      throw new ValidationError(
+        'This file is empty. Nothing was added. Choose a PDF or CSV with rows.',
+      );
+    }
     const input = presignedUrlSchema.safeParse(dto);
     if (!input.success) {
       throw new ValidationError('Invalid statement upload request');
@@ -214,18 +247,19 @@ export class BankingController {
     if (!input.success) {
       throw new ValidationError('Invalid statement processing request');
     }
-    // Duplicate pre-check: same file already fully processed -> plain
-    // message now, before queueing any work. FAILED/PROCESSING statements
-    // are allowed through: processing resumes from saved rows.
+    // Duplicate pre-check (round 3): calm exact-duplicate ONLY when
+    // truly finished (PARSED/RECONCILED) with an account assigned.
+    // NEEDS_REVIEW/unassigned and unfinished copies surface as
+    // actionable needs-account/unfinished, never false Done.
+    // FAILED/PROCESSING are allowed through: processing resumes.
     if (input.data.fileSha256) {
       const existing = await this.bankProcessingService.findStatementByHash(
         tenantId,
         input.data.fileSha256,
       );
-      if (existing && existing.status !== 'FAILED' && existing.status !== 'PROCESSING') {
-        throw new ConflictError(
-          'This statement was already uploaded. Check Statement History — no need to upload it again.',
-        );
+      const duplicateError = existing ? existingStatementError(existing) : null;
+      if (duplicateError) {
+        throw duplicateError;
       }
     }
     await this.bankProcessingService.assertFreePlanAllowsUpload(
@@ -247,6 +281,20 @@ export class BankingController {
         validateStatementSize(objectSize, input.data.mimeType);
       } catch (err) {
         await this.storageService.deleteObject(input.data.objectKey).catch(() => undefined);
+        throw err;
+      }
+    } else {
+      // Size unknown (S3 Head gave no length): verify the real
+      // bytes before queueing (reviewer round 2 LOW), so an empty
+      // or oversized file is refused here with friendly words
+      // instead of becoming a false Failed job in the bell.
+      try {
+        const buffer = await this.storageService.getObject(input.data.objectKey, true);
+        validateStatementSize(buffer.length, input.data.mimeType);
+      } catch (err) {
+        if (err instanceof ValidationError) {
+          await this.storageService.deleteObject(input.data.objectKey).catch(() => undefined);
+        }
         throw err;
       }
     }
@@ -283,13 +331,40 @@ export class BankingController {
       return { data: { id, state: 'not_found' } };
     }
     const state = await job.getState();
+    // Duplicate race is calm Done/already-uploaded, never false
+    // Failed, whichever screen polls it (retest).
+    const duplicateDone = state === 'failed' && isExactDuplicateStatementError(job.failedReason);
+    // Round 3: a legacy job that "completed" as NEEDS_REVIEW with
+    // zero rows added is not Done. Surface needs-account Failed.
+    const needsAccountDone =
+      state === 'completed' &&
+      (job.returnvalue as { statement?: { status?: string } } | undefined)?.statement?.status ===
+        'NEEDS_REVIEW';
     return {
       data: {
         id: job.id,
-        state,
-        progress: job.progress,
-        result: state === 'completed' ? serializeBigInt(job.returnvalue) : null,
-        failedReason: job.failedReason ? plainStatementError(job.failedReason) : job.failedReason,
+        state: duplicateDone ? 'completed' : needsAccountDone ? 'failed' : state,
+        progress: duplicateDone ? { percent: 100, stage: 'COMPLETE' } : job.progress,
+        result: duplicateDone
+          ? {
+              alreadyUploaded: true,
+              statement: {
+                id: '',
+                fileName: job.data?.dto?.fileName || 'bank file',
+                status: 'ALREADY_UPLOADED',
+              },
+              transactionCount: 0,
+              proposalsCount: 0,
+              exceptionsCount: 0,
+            }
+          : state === 'completed' && !needsAccountDone
+            ? serializeBigInt(job.returnvalue)
+            : null,
+        failedReason: needsAccountDone
+          ? NEEDS_BANK_ACCOUNT_MESSAGE
+          : !duplicateDone && job.failedReason
+            ? plainStatementError(job.failedReason)
+            : undefined,
       },
     };
   }

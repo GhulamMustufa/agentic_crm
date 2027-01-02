@@ -1,5 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Job, Queue } from 'bullmq';
 
 import { AuthorizationError, ConflictError, ValidationError } from '../../core/errors/app-error';
@@ -12,6 +12,18 @@ import {
   withScanTimeout,
 } from '../../core/queue/tenant-jobs';
 import { plainStatementError } from '../banking/controllers/banking.controller';
+import {
+  NEEDS_BANK_ACCOUNT_MESSAGE,
+  UNFINISHED_STATEMENT_MESSAGE,
+  isExactDuplicateStatementError,
+  isNeedsBankAccountError,
+  isPeriodCollisionError,
+  isUnfinishedStatementError,
+} from '../banking/duplicate-statement';
+import {
+  TENANT_REPOSITORY_TOKEN,
+  type ITenantRepository,
+} from '../organization/domain/tenant.repository.interface';
 
 /**
  * Job Center (Phase 2): one honest list of long background work.
@@ -43,10 +55,15 @@ interface JobData {
   tenantId?: string;
   userId?: string;
   cancelRequested?: boolean;
+  /** When the user stopped it: lets a stopped-before-start job
+   * show a true finished time for the unread dot (retest). */
+  cancelRequestedAt?: number;
   /** Clear jobs only: when the owner confirmed. Confirm words are
    * never stored in Redis (round 2). Legacy fields are stripped
    * on retry so old jobs cannot keep them either. */
   authorizedAt?: number;
+  /** Round 3 B2: when the user tapped Retry on a stopped job. */
+  retryRequestedAt?: number;
   confirmName?: string;
   confirmPhrase?: string;
   dto?: { fileName?: string };
@@ -84,6 +101,9 @@ function resultText(kind: JobKind, returnvalue: unknown): string | undefined {
   }
   const r = returnvalue as Record<string, unknown>;
   if (kind === 'statement') {
+    if (r.alreadyUploaded === true) {
+      return ALREADY_UPLOADED_RESULT_TEXT;
+    }
     const rows = r.transactionCount as number | undefined;
     const needOk = r.exceptionsCount as number | undefined;
     if (typeof rows === 'number') {
@@ -102,12 +122,27 @@ function resultText(kind: JobKind, returnvalue: unknown): string | undefined {
   return undefined;
 }
 
+/** Duplicate upload is calm, not a failure (retest): the first
+ * copy is already in, no rows were doubled, nothing to retry. */
+export const ALREADY_UPLOADED_RESULT_TEXT =
+  'Already uploaded — no rows were doubled. Open the first copy in Statement History.';
+
+export function isAlreadyUploadedJobError(reason?: string): boolean {
+  // Exact duplicate only (reviewer round 2). Needs-account and
+  // period collisions stay Failed/actionable, never calm Done.
+  return isExactDuplicateStatementError(reason);
+}
+
 /** Easy errors we wrote ourselves and may show as-is. Anything
  * else (database, network, stack words) becomes one safe line —
  * an allowlist, never a passthrough (round 2). */
 const FRIENDLY_ERROR_PATTERNS = [
   /^Stopped by you\./,
+  /needs a bank account/i,
+  /already in but did not finish/i,
+  /statement for these dates/i,
   /already uploaded/i,
+  /file is empty/i,
   /password-protected/i,
   /scanned PDF/i,
   /free statements/i,
@@ -144,8 +179,15 @@ export function friendlyJobError(reason?: string): string {
   if (/exact company name|CLEAR ALL DATA/.test(raw)) {
     return 'The confirm words did not match. Nothing was deleted. Please confirm again in Settings.';
   }
-  if (/date collision|period collision|covering period.*already exists/i.test(raw)) {
-    return 'A statement for these dates was already uploaded for this account. Check Statement History below — no need to upload it again.';
+  if (isNeedsBankAccountError(raw)) {
+    // No assign tap exists (round 3): honest delete/choose/upload.
+    return NEEDS_BANK_ACCOUNT_MESSAGE;
+  }
+  if (isUnfinishedStatementError(raw)) {
+    return UNFINISHED_STATEMENT_MESSAGE;
+  }
+  if (isPeriodCollisionError(raw)) {
+    return 'A statement for these dates is already in for this account. Check Statement History first — the other copy may still need finishing. No rows were doubled.';
   }
   if (/could not check background jobs/i.test(raw)) {
     return 'We could not check background jobs just now. Wait a moment, then try again. Nothing was changed.';
@@ -161,7 +203,13 @@ export function friendlyJobError(reason?: string): string {
  * password, scanned or damaged file fails the same way forever;
  * the fix is a new upload, not Retry (round 2). */
 const UNRECOVERABLE_PATTERNS = [
-  /already uploaded/i,
+  // Exact duplicate, needs-account and unfinished: retrying the
+  // same job cannot fix any of them (round 3 — there is no assign
+  // tap; the fix is delete the copy, choose account, re-upload).
+  /^This statement was already uploaded(?!\s+and\b)/i,
+  /needs a bank account/i,
+  /already in but did not finish/i,
+  /file is empty/i,
   /password-protected/i,
   /scanned PDF/i,
   /free statements/i,
@@ -182,6 +230,7 @@ const UNRECOVERABLE_PATTERNS = [
   /did not finish uploading/i,
   /date collision|period collision/i,
   /covering period.*already exists/i,
+  /statement for .* was already uploaded for this account/i,
 ];
 
 export function isRetryableJobError(reason?: string): boolean {
@@ -213,16 +262,30 @@ export async function mapJob(
   // processors check the flag first; in api-only mode no worker
   // may ever mark it failed). Calling it 'waiting' made the bell
   // pulse/poll as if work was running forever. It is Stopped.
-  // No Retry: the retry endpoint only retries failed records, so
-  // offering it here would promise a button that always refuses.
+  // Retest: Retry IS offered and works — retryJob clears the stop
+  // flag (the job is still queued), with fresh owner authorization
+  // for clear. It used to refuse, leaving no way back.
   const stoppedBeforeStart =
     (NOT_STARTED_JOB_STATES as string[]).includes(state) && Boolean(data.cancelRequested);
+  // Retest: a duplicate that raced past the pre-check and failed
+  // in the processor is not a failure — the first copy is in.
+  // Show Done/already-uploaded, never false Failed, no Retry.
+  const duplicateDone =
+    kind === 'statement' && state === 'failed' && isAlreadyUploadedJobError(job.failedReason);
+  // Round 3: a legacy job that "completed" as NEEDS_REVIEW added
+  // zero rows. That is Failed needs-account, never Done.
+  const needsAccountDone =
+    kind === 'statement' &&
+    state === 'completed' &&
+    (job.returnvalue as { statement?: { status?: string } } | undefined)?.statement?.status ===
+      'NEEDS_REVIEW';
   // Round 4: 'unknown' means BullMQ cannot place the job in any
   // state. Never fake 'waiting' (running) for it; say plainly we
   // could not check it, with no Cancel/Retry promise.
   const unknown = state === 'unknown';
-  const status: JobStatus =
-    state === 'completed'
+  const status: JobStatus = needsAccountDone
+    ? 'failed'
+    : state === 'completed' || duplicateDone
       ? 'done'
       : stopped || stoppedBeforeStart
         ? 'stopped'
@@ -242,7 +305,7 @@ export async function mapJob(
     percent:
       status === 'done'
         ? 100
-        : stoppedBeforeStart || unknown || rawPercent === null
+        : needsAccountDone || stoppedBeforeStart || unknown || rawPercent === null
           ? null
           : Math.min(99, Math.max(0, Math.round(rawPercent))),
     detail: stoppedBeforeStart
@@ -252,32 +315,59 @@ export async function mapJob(
           ? 'Stopping at the next safe point…'
           : progressDetail(progress)
         : undefined,
-    resultText: status === 'done' ? resultText(kind, job.returnvalue) : undefined,
+    resultText: duplicateDone
+      ? ALREADY_UPLOADED_RESULT_TEXT
+      : status === 'done'
+        ? resultText(kind, job.returnvalue)
+        : undefined,
     // Stopped-before-start and unknown get their own true words,
     // never the generic "something went wrong" line (round 4).
-    errorText: stoppedBeforeStart
-      ? stoppedBeforeStartText
-      : unknown
-        ? 'We could not check this job just now. Your data is safe. Wait a moment, then check again.'
-        : status === 'failed' || status === 'stopped'
-          ? friendlyJobError(job.failedReason)
-          : undefined,
+    errorText: needsAccountDone
+      ? NEEDS_BANK_ACCOUNT_MESSAGE
+      : stoppedBeforeStart
+        ? stoppedBeforeStartText
+        : unknown
+          ? 'We could not check this job just now. Your data is safe. Wait a moment, then check again.'
+          : status === 'failed' || status === 'stopped'
+            ? friendlyJobError(job.failedReason)
+            : undefined,
     // Clear-all is owner-only end to end: non-owners are not even
     // offered Cancel/Retry for it (round 2).
     canCancel:
       (status === 'waiting' || status === 'working') &&
       !data.cancelRequested &&
       (kind !== 'clear' || roleCode === 'OWNER'),
-    // Only a real failed record can retry (retryJob refuses any
-    // other state): stopped-before-start and unknown cannot.
+    // Failed recoverable jobs retry via BullMQ; stopped-before-
+    // start retries by clearing the stop flag (retest). Unknown
+    // and duplicate-done never offer Retry.
     canRetry:
-      state === 'failed' &&
-      isRetryableJobError(job.failedReason) &&
+      ((state === 'failed' && isRetryableJobError(job.failedReason)) || stoppedBeforeStart) &&
       (kind !== 'clear' || roleCode === 'OWNER'),
     createdAt: job.timestamp || Date.now(),
     startedAt: job.processedOn || undefined,
-    finishedAt: job.finishedOn || undefined,
+    // Stopped-before-start has no BullMQ finished time; the stop
+    // time is its true finish, so the unread dot works (retest).
+    finishedAt: job.finishedOn || (stoppedBeforeStart ? data.cancelRequestedAt : undefined),
   };
+}
+
+/** Round 3 B2: how long retry watches for a stale-snapshot
+ * stopped-failed record after clearing the stop flag. Longer
+ * than the old 500ms (a clear rollback can take longer), still
+ * bounded so the tap never hangs. */
+export const RETRY_RECHECK_WINDOW_MS = 5000;
+
+function isStoppedByYouReason(reason?: string): boolean {
+  return /^Stopped by you\./i.test((reason || '').trim());
+}
+
+/** Clear only: failures from the worker's stale snapshot (old
+ * confirm time / old owner). The retry already re-authorized
+ * fresh as the verified owner, so retrying these is safe. */
+function isClearStaleSnapshotReason(reason?: string): boolean {
+  return /confirmation is too old|confirm again|authorization.*old|only the workspace owner|exact company name|CLEAR ALL DATA/i.test(
+    reason || '',
+  );
 }
 
 @Injectable()
@@ -285,6 +375,9 @@ export class JobsService {
   constructor(
     @InjectQueue('statement-processing') private readonly statementQueue: Queue,
     @InjectQueue('workspace-jobs') private readonly workspaceQueue: Queue,
+    @Optional()
+    @Inject(TENANT_REPOSITORY_TOKEN)
+    private readonly tenantRepo?: ITenantRepository,
   ) {}
 
   private queueFor(kind: JobKind): Queue {
@@ -315,11 +408,24 @@ export class JobsService {
           ...statementFinished.map((j) => mapJob('statement', j as Job<JobData>, roleCode)),
           ...clearFinished.map((j) => mapJob('clear', j as Job<JobData>, roleCode)),
         ]);
+        // Retest: a job changing state between the running and
+        // finished scans must appear once only; finished truth wins.
+        const byKey = new Map<string, JobCenterItem>();
+        for (const item of mapped) {
+          const key = `${item.kind}:${item.id}`;
+          const prev = byKey.get(key);
+          const prevRunning = prev && (prev.status === 'waiting' || prev.status === 'working');
+          const itemRunning = item.status === 'waiting' || item.status === 'working';
+          if (!prev || (prevRunning && !itemRunning)) {
+            byKey.set(key, item);
+          }
+        }
+        const deduped = [...byKey.values()];
         // Partition by mapped truth, not scan bucket: a waiting
         // job the user stopped maps to Stopped (round 4), so it
         // must not eat the running guarantee or sort as running.
-        const running = mapped.filter((j) => j.status === 'waiting' || j.status === 'working');
-        const finished = mapped.filter((j) => j.status !== 'waiting' && j.status !== 'working');
+        const running = deduped.filter((j) => j.status === 'waiting' || j.status === 'working');
+        const finished = deduped.filter((j) => j.status !== 'waiting' && j.status !== 'working');
         running.sort((a, b) => a.createdAt - b.createdAt);
         finished.sort((a, b) => (b.finishedAt ?? b.createdAt) - (a.finishedAt ?? a.createdAt));
         return [...running, ...finished.slice(0, Math.max(0, 20 - running.length))];
@@ -350,8 +456,8 @@ export class JobsService {
    * safe point (waiting jobs stop before they start). The job
    * record stays, so Background jobs shows a true Stopped entry
    * — deleting the record hid it (round 2). A job stopped before
-   * it starts shows Stopped with no Retry (round 4); only a job
-   * that ran and stopped as a failed record can retry.
+   * it starts shows Stopped with Retry (retest: retry clears the
+   * stop flag). Double-tap cancel is calm, never an error.
    * We never pretend it stopped before it did.
    */
   async cancelJob(
@@ -370,7 +476,13 @@ export class JobsService {
       state === 'waiting-children' ||
       state === 'active'
     ) {
-      await job.updateData({ ...job.data, cancelRequested: true });
+      if (!(job.data as JobData)?.cancelRequested) {
+        await job.updateData({
+          ...job.data,
+          cancelRequested: true,
+          cancelRequestedAt: Date.now(),
+        });
+      }
       return {
         status: 'stopping',
         message:
@@ -381,6 +493,10 @@ export class JobsService {
               // True now: it will not run and blocks nothing.
               'Stopping before it starts. It will not run, and it will not block other work.',
       };
+    }
+    // Double-tap after it already stopped: calm, it is stopped.
+    if (state === 'failed' && (job.failedReason || '').toLowerCase().includes('stopped by you')) {
+      return { status: 'stopped', message: 'Already stopped. Nothing more to stop.' };
     }
     throw new ConflictError('This job already finished. Nothing to stop.');
   }
@@ -396,33 +512,157 @@ export class JobsService {
     kind: JobKind,
     id: string,
     roleCode?: string,
+    userId?: string,
+    opts?: { recheckWindowMs?: number; recheckPollMs?: number },
   ): Promise<{ status: 'waiting'; message: string }> {
     this.assertClearOwner(kind, roleCode);
     const job = await this.ownJob(tenantId, kind, id);
+    if (kind === 'clear') {
+      // Reviewer round 2: retry is a fresh owner authorization by
+      // the RETRYING user. Verify current DB membership (a stale
+      // OWNER role / demoted user is refused), fail closed with
+      // no actor, and record the retrying owner below so the
+      // worker rechecks the right person. Confirm words are
+      // never stored in Redis.
+      const membership =
+        userId && this.tenantRepo ? await this.tenantRepo.findMembership(tenantId, userId) : null;
+      if (!membership || membership.status !== 'ACTIVE' || membership.roleCode !== 'OWNER') {
+        throw new AuthorizationError(
+          'Only the workspace owner can retry deleting all data. Nothing was deleted.',
+        );
+      }
+    }
     const state = await job.getState();
-    if (state !== 'failed') {
+    const stoppedBeforeStart =
+      (NOT_STARTED_JOB_STATES as string[]).includes(state) &&
+      Boolean((job.data as JobData)?.cancelRequested);
+    if (state !== 'failed' && !stoppedBeforeStart) {
+      // Double-tap / stale screen: already queued or working is
+      // calm success, not an error toast (retest). Done still refuses.
+      if (
+        state === 'waiting' ||
+        state === 'delayed' ||
+        state === 'prioritized' ||
+        state === 'waiting-children' ||
+        state === 'active'
+      ) {
+        return { status: 'waiting', message: 'Already working in the background.' };
+      }
       throw new ConflictError('Only a failed or stopped job can retry.');
     }
-    if (!isRetryableJobError(job.failedReason)) {
+    if (state === 'failed' && !isRetryableJobError(job.failedReason)) {
       throw new ConflictError(
         kind === 'clear'
           ? 'This one cannot be retried. Start the delete again from Settings.'
-          : 'This one cannot be retried. Please fix the file and upload it again.',
+          : isAlreadyUploadedJobError(job.failedReason)
+            ? ALREADY_UPLOADED_RESULT_TEXT
+            : 'This one cannot be retried. Please fix the file and upload it again.',
       );
     }
+    // Write guards first, before changing anything: a refused
+    // retry must leave the stopped job exactly as it was.
     if (kind === 'statement' && (await hasTenantRunningJob(this.workspaceQueue, tenantId))) {
       throw new ConflictError(CLEAR_RUNNING_MESSAGE);
     }
     if (kind === 'clear' && (await hasTenantRunningJob(this.statementQueue, tenantId))) {
       throw new ConflictError(STATEMENT_RUNNING_MESSAGE);
     }
-    const data: JobData = { ...job.data, cancelRequested: false };
+    const retryRequestedAt = Date.now();
+    const data: JobData = { ...job.data, cancelRequested: false, retryRequestedAt };
+    delete data.cancelRequestedAt;
     delete data.confirmName;
     delete data.confirmPhrase;
     if (kind === 'clear') {
-      data.authorizedAt = Date.now();
+      // Fresh owner authorization by the retrying owner (verified
+      // above); confirm words never in Redis.
+      data.authorizedAt = retryRequestedAt;
+      data.userId = userId;
     }
     await job.updateData(data);
+    if (stoppedBeforeStart) {
+      // Still queued: clearing the stop flag is the retry. Race
+      // (rounds 2-3): a worker may have grabbed it with the stale
+      // cancel snapshot and mark it stopped-failed just after we
+      // clear the flag. Watch a longer bounded window, re-fetching
+      // the FRESH job/reason each time, and retry ONLY a true
+      // stopped-by-you record (clear: stale confirm/owner snapshot
+      // too, since this retry re-authorized fresh). A fast
+      // unrecoverable failure is never resurrected, and a cancel
+      // tapped after this retry is never overridden.
+      const deadline = Date.now() + (opts?.recheckWindowMs ?? RETRY_RECHECK_WINDOW_MS);
+      const pollMs = opts?.recheckPollMs ?? 100;
+      for (;;) {
+        const fresh = await this.queueFor(kind)
+          .getJob(id)
+          .catch(() => null);
+        if (!fresh || (fresh.data as JobData)?.tenantId !== tenantId) {
+          throw new ConflictError(
+            'We could not check this job just now. Your data is safe. Wait a moment, then tap Retry again.',
+          );
+        }
+        const nowState = await fresh.getState().catch(() => 'unknown');
+        if (nowState === 'failed') {
+          const reason = fresh.failedReason || '';
+          const freshData = (fresh.data || {}) as JobData;
+          const cancelledAgain =
+            Boolean(freshData.cancelRequested) &&
+            (freshData.cancelRequestedAt ?? 0) > retryRequestedAt;
+          const retryableRecord =
+            isStoppedByYouReason(reason) ||
+            (kind === 'clear' && isClearStaleSnapshotReason(reason));
+          if (cancelledAgain || !retryableRecord) {
+            // Truthful refusal: say what really happened.
+            throw new ConflictError(
+              cancelledAgain
+                ? 'Stopped by you. Tap Retry in Background jobs if you want it to run.'
+                : friendlyJobError(reason),
+            );
+          }
+          // Re-apply the retry marker / fresh owner auth on the
+          // fresh record in case a stale write lost them.
+          const freshRetryData: JobData = {
+            ...freshData,
+            cancelRequested: false,
+            retryRequestedAt,
+          };
+          delete freshRetryData.cancelRequestedAt;
+          delete freshRetryData.confirmName;
+          delete freshRetryData.confirmPhrase;
+          if (kind === 'clear') {
+            freshRetryData.authorizedAt = retryRequestedAt;
+            freshRetryData.userId = userId;
+          }
+          await fresh.updateData(freshRetryData);
+          await fresh.retry('failed', { resetAttemptsMade: true, resetAttemptsStarted: true });
+          return { status: 'waiting', message: 'Trying again in the background.' };
+        }
+        if (nowState === 'completed') {
+          return {
+            status: 'waiting',
+            message: 'It finished — check Background jobs for the result.',
+          };
+        }
+        if (nowState !== 'active' && nowState !== 'unknown') {
+          break; // still queued: will run with the flag cleared
+        }
+        if (Date.now() >= deadline) {
+          if (nowState === 'unknown') {
+            throw new ConflictError(
+              'We could not check this job just now. Your data is safe. Wait a moment, then tap Retry again.',
+            );
+          }
+          // Still working with the stop cleared; the marker stays
+          // so processors honour the retry. Say so plainly.
+          return {
+            status: 'waiting',
+            message:
+              'Still working in the background. If it shows Stopped in a moment, tap Retry again.',
+          };
+        }
+        await new Promise((r) => setTimeout(r, Math.min(pollMs, deadline - Date.now())));
+      }
+      return { status: 'waiting', message: 'Trying again in the background.' };
+    }
     // Round 3 cheap: a manual retry is a fresh start, so give it
     // its auto-retries back (statement attempts=2). Safe: statement
     // resumes from saved rows with no duplicates, clear delete is

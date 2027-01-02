@@ -173,6 +173,8 @@ export function chunkIds(ids: string[], size = 200): string[][] {
 
 const NON_RETRYABLE = [
   'empty',
+  'needs a bank account',
+  'already in but did not finish',
   'already uploaded',
   'duplicate',
   'damaged',

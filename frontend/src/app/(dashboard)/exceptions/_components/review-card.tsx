@@ -32,7 +32,8 @@ function plainCategoryName(item: ExceptionItem): string {
 
 function plainReason(item: ExceptionItem): string {
   if (item.type === 'UNASSIGNED_STATEMENT') {
-    return 'We could not tell which bank account this statement belongs to. Add the account first, then review.';
+    // No assign tap exists (round 4 BLOCK): honest delete/choose/upload path.
+    return 'This statement needs a bank account, and no rows were added. Delete the Needs Review copy in Statement History, choose the bank account on the upload screen, then upload it again.';
   }
   if (/duplicate/i.test(item.description)) {
     return 'This looks like it may have been paid twice. Check before approving.';
@@ -184,11 +185,13 @@ export function ReviewCard({
           {needsAccount ? (
             <div className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
               <p className="text-sm font-medium text-foreground">
-                No choice yet — add a bank account first.
+                This statement needs a bank account, and no rows were added. Delete the Needs
+                Review copy in Statement History, choose the bank account on the upload screen,
+                then upload it again.
               </p>
               <Button asChild size="sm" variant="outline">
-                <Link href="/banking">
-                  Go to Upload <ArrowRight className="ml-1 h-3.5 w-3.5" />
+                <Link href="/banking#bank-files">
+                  Open Statement History <ArrowRight className="ml-1 h-3.5 w-3.5" />
                 </Link>
               </Button>
             </div>
